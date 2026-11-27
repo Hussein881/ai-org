@@ -29,7 +29,7 @@ Answer: ACCEPT-DEFAULTS (founder, 2026-11-24)
 ### G4. Constitution filled (needed by S05); career targets only when backlog P2 is added
 `constitution/founder.md` (S05) is final. `config/career.yaml` is needed only when you add the Career project (Project backlog P2, D-038). Claude can interview you to draft them (bootstrap step B9). Options: `FINAL` · `CONSTITUTION-ONLY` (S05 can run, S06 waits).
 
-Answer: <unanswered>
+Answer: FINAL (2026-11-27, founder: "Final"). Constitution v1 in constitution/founder.md.
 
 ### G5. P-3: LinkedIn job alerts by email (needed only when backlog P2, Career, is added; D-038)
 CHANGES.md §P-3. Career Intelligence would parse LinkedIn job-alert emails sent to a dedicated mailbox, instead of only official company job boards. About half a slice more in S06. If yes, you also create that mailbox and add its IMAP details to `/srv/aiorg/secrets/notify.env` (S06 names the variables).

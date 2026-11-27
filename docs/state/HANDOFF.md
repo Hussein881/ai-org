@@ -3,8 +3,7 @@
 ## Now
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md)
 - Phase B done: S03 + S04 `[x]` (founder-accepted deferral), merged to main, tag phase-b-done. Not pushed
-- Next slice: S05. It needs G4 (constitution): DRAFT in constitution/founder.md (uncommitted on purpose,
-  from the founder interview 2026-11-26); founder hasn't said final -> NEEDS_FOUNDER S05 G4 until he does
+- Next slice: S05 (Constitution, briefing, alerts). G4 FINAL 2026-11-27: constitution/founder.md v1 is final and committed
 - The live worker (aiorg-worker.service) runs from this working tree, now on main code (epoch 10)
 
 ## Last session
@@ -27,11 +26,11 @@
   worker against it; clear its model_usage first (5h call limit). LD_LIBRARY_PATH=~/.local/pwlibs/root/usr/lib/x86_64-linux-gnu
 
 ## Open issues / blockers
-- S05 needs G4 (constitution): draft ready, founder approval pending. S05 onward depends on it
+- None blocking S05. Post-implementation checks (plans/post-implementation-checks.md) before S14
 - DEFERRED: build runner (slices/S00.md); installed units stale; keep stopped. Optional bubblewrap
 
 ## Founder decisions pending
-- G1 answered. G3 ACCEPT-DEFAULTS. G4 constitution, G5 and G6 (only with P2/P-4), G7 backups. G2 N/A.
+- G1, G3 (ACCEPT-DEFAULTS), G4 (FINAL) answered. G5 and G6 (only with P2/P-4), G7 backups. G2 N/A.
 
 ## Do not
 - Don't run `sudo` (beyond D-036 lines) or read /srv/aiorg/secrets.
