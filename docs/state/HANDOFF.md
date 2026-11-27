@@ -12,6 +12,14 @@
   Open items -> docs/state/plans/post-implementation-checks.md (re-check before S14; none breaks normal use)
 - E2E 16 pass/1 skip/1 flaky (passed on rerun). Live API rebuilt, worker restarted, health 200
 
+## In progress: build runner fix (founder asked for hands-free slices, 2026-11-27)
+- Branch slice/S00-runner-fix, worktree .claude/worktrees/runner-fix. Tier T2. NO code changed yet
+- Plan: docs/state/plans/S00-runner-fix-plan.md (on that branch). Codex plan review round 1 FAIL, items listed
+  at the end of the plan. Next: revise plan (code-architect, opus) -> Codex re-review -> implement -> review
+- Critical: runner can't parse annotated headers (S01-S04), so today it would never start S05
+- Then founder: add NOTION_FOUNDER_USER_ID to notify.env, `sudo bash scripts/ops/install-units.sh`
+- Until then slices run by hand: S05 is next (G4 FINAL)
+
 ## Post-implementation checks (deferred, founder decision)
 - docs/state/plans/post-implementation-checks.md: H1 stop fence, H2 watcher restart, M8 maybe-sent requeue first
 - Founder priorities in the draft constitution: React dashboard creator, then easy create/delete of
