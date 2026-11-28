@@ -1,0 +1,37 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { api } from '@/lib/api'
+import { alertsQuery } from './AlertBell'
+import { AlertRows } from './AlertList'
+
+export function AlertsPage() {
+  const qc = useQueryClient()
+  const alerts = useQuery(alertsQuery)
+  const read = useMutation({
+    mutationFn: () => api.markRead(),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }),
+  })
+  return (
+    <div className="mx-auto h-full max-w-3xl overflow-y-auto p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold tracking-tight">Alerts</h1>
+        <Button variant="outline" size="sm" disabled={!alerts.data?.unread || read.isPending} onClick={() => read.mutate()}>
+          Mark all read
+        </Button>
+      </div>
+      <p className="mb-3 text-sm text-muted-foreground">
+        Everything here is also mirrored to the Notion AI Org Inbox. If Notion is down, delivery retries on its own.
+      </p>
+      {alerts.isPending && <Skeleton className="h-40 w-full" />}
+      {alerts.isError && (
+        <Alert variant="destructive">
+          <AlertDescription>Couldn't load alerts: {alerts.error.message}</AlertDescription>
+        </Alert>
+      )}
+      {alerts.data?.items.length === 0 && <p className="text-muted-foreground">No alerts yet.</p>}
+      {alerts.data && alerts.data.items.length > 0 && <AlertRows items={alerts.data.items} />}
+    </div>
+  )
+}

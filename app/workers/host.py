@@ -20,6 +20,7 @@ from app.db.session import engine
 from app.gateway.factory import build_gateway
 from app.gateway.procs import REGISTRY, ProcRegistry
 from app.gateway.redact import install_log_redaction, redact_text
+from app.org import constitution
 from app.workers import echo, queue
 from app.workers.lock import ExecutorLock
 from app.workers.supervisor import (
@@ -30,7 +31,7 @@ from app.workers.supervisor import (
 )
 
 log = logging.getLogger("aiorg.worker")
-SCHEMA_HEAD = "0004"
+SCHEMA_HEAD = "0005"
 
 
 def describe(error: BaseException) -> str:
@@ -71,6 +72,7 @@ async def serve(lock: ExecutorLock) -> int:
     settings = get_settings()
     with Session(engine()) as db:
         epoch = control.bump_epoch(db)
+        constitution.load_file(db, settings.constitution_path)
         recovered = echo.reconcile(db)
         jobs = clear_dead_jobs(db)
         stopped = control.get(db).stopped

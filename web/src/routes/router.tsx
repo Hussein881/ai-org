@@ -7,6 +7,10 @@ import { TaskDetailPage } from '@/features/tasks/TaskDetailPage'
 import { TasksPage } from '@/features/tasks/TasksPage'
 import { OrgPage } from '@/features/org/OrgPage'
 import { DeadLetterPage } from '@/features/admin/DeadLetterPage'
+import { BriefingsPage, BriefingDetailPage } from '@/features/briefings/BriefingsPage'
+import { AlertsPage } from '@/features/alerts/AlertsPage'
+import { SettingsPage } from '@/features/settings/SettingsPage'
+import { EvidencePage } from '@/features/evidence/EvidencePage'
 
 const root = createRootRouteWithContext<{ queryClient: QueryClient }>()()
 
@@ -33,7 +37,20 @@ const taskDetail = createRoute({ getParentRoute: () => shell, path: '/tasks/$tas
 
 const failedTasks = createRoute({ getParentRoute: () => shell, path: '/failed', component: DeadLetterPage })
 
-const routeTree = root.addChildren([login, shell.addChildren([home, tasks, taskDetail, failedTasks])])
+const briefings = createRoute({ getParentRoute: () => shell, path: '/briefings', component: BriefingsPage })
+const briefingDetail = createRoute({
+  getParentRoute: () => shell,
+  path: '/briefings/$briefingId',
+  component: BriefingDetailPage,
+})
+const alertsPage = createRoute({ getParentRoute: () => shell, path: '/alerts', component: AlertsPage })
+const settings = createRoute({ getParentRoute: () => shell, path: '/settings', component: SettingsPage })
+const evidence = createRoute({ getParentRoute: () => shell, path: '/evidence/$kind/$recordId', component: EvidencePage })
+
+const routeTree = root.addChildren([
+  login,
+  shell.addChildren([home, tasks, taskDetail, failedTasks, briefings, briefingDetail, alertsPage, settings, evidence]),
+])
 export const router = createRouter({ routeTree, context: { queryClient: undefined! } })
 
 declare module '@tanstack/react-router' {

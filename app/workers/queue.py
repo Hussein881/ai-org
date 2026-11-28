@@ -10,6 +10,10 @@ class Runtime(Protocol):
 
     async def sweep(self) -> None: ...
 
+    async def briefing_tick(self) -> None: ...
+
+    async def deliver(self) -> None: ...
+
 
 _runtime: Runtime | None = None
 blueprint = Blueprint()
@@ -35,6 +39,18 @@ async def run_task(task_id: str) -> None:
 @blueprint.task(name="sweep", queue="system", queueing_lock="sweep")
 async def sweep(timestamp: int) -> None:
     await runtime().sweep()
+
+
+@blueprint.periodic(cron="* * * * *")
+@blueprint.task(name="briefing_tick", queue="system", queueing_lock="briefing_tick")
+async def briefing_tick(timestamp: int) -> None:
+    await runtime().briefing_tick()
+
+
+@blueprint.periodic(cron="* * * * *")
+@blueprint.task(name="deliver_outbox", queue="system", queueing_lock="deliver_outbox")
+async def deliver_outbox(timestamp: int) -> None:
+    await runtime().deliver()
 
 
 def conninfo(database_url: str) -> str:

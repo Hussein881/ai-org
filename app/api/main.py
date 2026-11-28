@@ -10,9 +10,10 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api import admin, auth, roles, tasks, usage
+from app.api import admin, auth, briefings, roles, tasks, usage
 from app.config import get_settings
 from app.db.session import engine
+from app.org import constitution
 from app.org.seed import seed_roles
 from app.workers import echo
 
@@ -24,6 +25,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     with Session(engine()) as db:
         n = seed_roles(db, settings.roles_dir)
+        constitution.load_file(db, settings.constitution_path)
     log.info("seeded/updated %d roles", n)
     worker = asyncio.create_task(echo.loop()) if settings.worker_enabled else None
     yield
@@ -37,6 +39,7 @@ app.include_router(roles.router)
 app.include_router(tasks.router)
 app.include_router(usage.router)
 app.include_router(admin.router)
+app.include_router(briefings.router)
 
 
 @app.get("/api/health", tags=["ops"])

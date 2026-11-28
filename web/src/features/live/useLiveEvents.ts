@@ -33,6 +33,9 @@ export function useLiveEvents() {
         void qc.invalidateQueries({ queryKey: ['admin'] })
       }
       if (e.kind === 'role.status') void qc.invalidateQueries({ queryKey: ['roles'] })
+      if (e.kind === 'alert.created') void qc.invalidateQueries({ queryKey: ['alerts'] })
+      if (e.kind === 'briefing.written') void qc.invalidateQueries({ queryKey: ['briefings'] })
+      if (e.kind === 'constitution.version') void qc.invalidateQueries({ queryKey: ['constitution'] })
       if (e.kind.startsWith('task.') || e.kind.startsWith('run.')) {
         void qc.invalidateQueries({ queryKey: ['tasks'] })
         if (e.task_id) void qc.invalidateQueries({ queryKey: ['task', e.task_id] })

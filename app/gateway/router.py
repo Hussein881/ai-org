@@ -108,6 +108,20 @@ class Gateway:
             return False
         return data_class in pp_classes
 
+    def _with_constitution(self, parts: Sequence[PromptPart]) -> list[PromptPart]:
+        """Every prompt starts with the current Constitution (founder_private), unless the caller
+        already passed one. No version stored yet (fresh DB) means nothing to inject."""
+        if any(p.kind == "constitution" for p in parts):
+            return list(parts)
+        from app.org import constitution  # deferred: app.org imports gateway modules
+
+        with self.sf() as db:
+            row = constitution.current(db)
+            text = row.text if row is not None else None
+        if text is None:
+            return list(parts)
+        return [PromptPart("constitution", text, constitution.DATA_CLASS), *parts]
+
     # ---- main entry ----------------------------------------------------------
     def complete(
         self,
@@ -127,6 +141,7 @@ class Gateway:
         declared = check_class(data_class)
         if declared == "secret":
             raise DataClassRefused("secret data is never sent to any model")
+        prompt_parts = self._with_constitution(prompt_parts)
         # secret parts are stripped BEFORE assembly; they never reach any prompt
         parts = [
             PromptPart(p.kind, "[REDACTED:secret]", "secret", False)

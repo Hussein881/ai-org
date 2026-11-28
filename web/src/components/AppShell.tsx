@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { WorkerControls } from '@/features/admin/WorkerControls'
 import { FuelGauges } from '@/features/usage/FuelGauges'
+import { AlertBell } from '@/features/alerts/AlertBell'
 import { LiveProvider, useLive } from '@/features/live/LiveContext'
 import { api, setCsrf } from '@/lib/api'
 
@@ -45,10 +46,13 @@ export function AppShell() {
           <Link to="/" className="text-sm text-muted-foreground hover:text-foreground [&.active]:font-medium [&.active]:text-foreground">Org chart</Link>
           <Link to="/tasks" className="text-sm text-muted-foreground hover:text-foreground [&.active]:font-medium [&.active]:text-foreground">Tasks</Link>
           <Link to="/failed" className="text-sm text-muted-foreground hover:text-foreground [&.active]:font-medium [&.active]:text-foreground">Failed</Link>
+          <Link to="/briefings" className="text-sm text-muted-foreground hover:text-foreground [&.active]:font-medium [&.active]:text-foreground">Briefings</Link>
+          <Link to="/settings" className="text-sm text-muted-foreground hover:text-foreground [&.active]:font-medium [&.active]:text-foreground">Settings</Link>
         </nav>
         <div className="flex flex-wrap items-center gap-2">
           <FuelGauges />
           <WorkerControls />
+          <AlertBell />
           <ConnDot />
           <Button variant="ghost" size="sm" onClick={toggle} aria-pressed={dark}>
             {dark ? 'Light mode' : 'Dark mode'}
