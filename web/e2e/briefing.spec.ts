@@ -42,7 +42,7 @@ test('briefing, alerts bell, settings and evidence', async ({ page }, info) => {
   await expect(bell).not.toHaveAccessibleName('Alerts, 0 unread')
   await bell.click()
   await expect(page.getByRole('link', { name: 'Test alert from the AI Org' }).first()).toBeVisible()
-  await page.screenshot({ path: `${SHOTS}/bell-${info.project.name}.png` })
+  await page.screenshot({ path: `${SHOTS}/bell-${info.project.name}.png`, animations: 'disabled' })
   await page.keyboard.press('Escape')
   if (!phone) {
     await page.goto('/alerts')
