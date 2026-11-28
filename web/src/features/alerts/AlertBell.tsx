@@ -15,7 +15,7 @@ export function AlertBell() {
   const shown = alerts.data?.items.slice(0, 8) ?? []
   const read = useMutation({
     // only what the founder saw: an alert that arrives meanwhile stays unread
-    mutationFn: () => api.markRead(shown.filter((a) => !a.read_at).map((a) => a.id)),
+    mutationFn: (ids: string[]) => api.markRead(ids), // ids fixed at click time
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }),
   })
   const unread = alerts.data?.unread ?? 0
@@ -36,7 +36,7 @@ export function AlertBell() {
       <PopoverContent align="end" className="w-[min(24rem,calc(100vw-1rem))] p-3">
         <div className="mb-1 flex items-center justify-between">
           <h2 className="text-sm font-semibold">Alerts</h2>
-          <Button variant="ghost" size="sm" disabled={!shown.some((a) => !a.read_at) || read.isPending} onClick={() => read.mutate()}>
+          <Button variant="ghost" size="sm" disabled={!shown.some((a) => !a.read_at) || read.isPending} onClick={() => read.mutate(shown.filter((a) => !a.read_at).map((a) => a.id))}>
             Mark all read
           </Button>
         </div>

@@ -257,13 +257,16 @@ def list_alerts(limit: int = 50, db: Session = Depends(get_db)) -> AlertList:
 
 class ReadIn(BaseModel):
     ids: list[str] = Field(default_factory=list, max_length=200)
+    all: bool = False  # explicit: an empty id list never means "everything"
 
 
 @router.post("/alerts/read", status_code=204)
 def mark_read(body: ReadIn, db: Session = Depends(get_db)) -> None:
-    """Marks the given alerts read, or all of them when no ids are sent."""
+    """Marks the given alerts read; every unread alert only with `all: true`."""
+    if not body.all and not body.ids:
+        return
     stmt = update(Alert).where(Alert.read_at.is_(None))
-    if body.ids:
+    if not body.all:
         stmt = stmt.where(Alert.id.in_(body.ids))
     db.execute(stmt.values(read_at=utcnow()))
     db.commit()

@@ -278,7 +278,7 @@ def test_notion_outage_does_not_block_and_escalates_after_an_hour(db):
     b = briefing.build(db, DAY1, "manual")  # writes the briefing alert + outbox row
     assert b is not None
     down = Recorder(fail="http_503")
-    now = datetime.now(UTC)
+    now = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)  # fixed: dedupe is one per calendar day
     r = delivery.deliver_due(db, now, {"notion": down}, "")
     assert (r.sent, r.failed) == (0, 1)
     row = db.scalar(select(Outbox))
@@ -406,7 +406,9 @@ def test_api_constitution_settings_briefings_alerts(client):
     assert client.get("/api/evidence/users/x").status_code == 404
     assert client.post("/api/alerts/read", json={"ids": [t["id"]]}, headers=h).status_code == 204
     assert client.get("/api/alerts").json()["unread"] == 1
-    client.post("/api/alerts/read", json={}, headers=h)
+    assert client.post("/api/alerts/read", json={}, headers=h).status_code == 204  # no-op
+    assert client.get("/api/alerts").json()["unread"] == 1
+    client.post("/api/alerts/read", json={"all": True}, headers=h)
     assert client.get("/api/alerts").json()["unread"] == 0
 
 
@@ -600,3 +602,65 @@ def test_stop_reason_text_stays_out_of_the_briefing(db):
     b = briefing.build(db, datetime.now(UTC) + timedelta(seconds=1), "manual")
     texts = db.scalars(select(BriefingItem.text).where(BriefingItem.briefing_id == b.id)).all()
     assert "Emergency stop by f@x.io" in texts and not any("XYZ123" in t for t in texts)
+
+
+# ---------------- repair round 3 ----------------
+def test_timezone_switch_west_skips_instead_of_colliding(db):
+    notify.put(
+        db, notify.NotifySettings(briefing_time="06:30", timezone="Pacific/Kiritimati"), "f@x.io"
+    )
+    # 06:30 on 30 Nov in Kiritimati (UTC+14) is 16:30 UTC on 29 Nov
+    b = briefing.tick(db, datetime(2026, 11, 29, 16, 30, tzinfo=UTC), None)
+    assert b is not None and b.day.isoformat() == "2026-11-30"
+    notify.put(db, notify.NotifySettings(briefing_time="06:30", timezone="UTC"), "f@x.io")
+    now = datetime(2026, 11, 30, 6, 30, tzinfo=UTC)
+    assert briefing.due(db, now) is False  # 30 Nov already has its scheduled briefing
+    assert briefing.tick(db, now, None) is None
+    assert briefing.tick(db, now + timedelta(days=1), None) is not None
+
+
+def test_short_quiet_hours_between_failures_restart_the_outage_clock(db):
+    notify.put(db, notify.NotifySettings(quiet_start="22:00", quiet_end="22:15"), "f@x.io")
+    _alert(db, severity="critical")  # critical rows are never held, so attempts span quiet hours
+    down = Recorder(fail="http_502")
+    t0 = datetime(2026, 12, 1, 21, 10, tzinfo=UTC)  # 49 min before the next failure
+    delivery.deliver_due(db, t0, {"notion": down}, "")
+    row = db.scalar(select(Outbox))
+    row.next_attempt_at = datetime(2026, 12, 1, 21, 59, tzinfo=UTC)
+    db.commit()
+    delivery.deliver_due(db, datetime(2026, 12, 1, 21, 59, tzinfo=UTC), {"notion": down}, "")
+    row = db.scalar(select(Outbox).where(Outbox.id == row.id))
+    row.next_attempt_at = datetime(2026, 12, 1, 22, 59, tzinfo=UTC)
+    db.commit()
+    delivery.deliver_due(db, datetime(2026, 12, 1, 22, 59, tzinfo=UTC), {"notion": down}, "")
+    row = db.scalar(
+        select(Outbox).where(Outbox.id == row.id).execution_options(populate_existing=True)
+    )
+    assert row.failing_since == datetime(2026, 12, 1, 22, 59, tzinfo=UTC)
+    assert db.scalar(select(Alert).where(Alert.kind == "notion.unreachable")) is None
+
+
+def test_quiet_between():
+    s = notify.NotifySettings(quiet_start="22:00", quiet_end="06:30")
+    d = datetime(2026, 12, 1, tzinfo=UTC)
+    assert s.quiet_between(d.replace(hour=21), d.replace(hour=23))
+    assert not s.quiet_between(d.replace(hour=7), d.replace(hour=21, minute=59))
+    assert s.quiet_between(d.replace(hour=23), d.replace(hour=23, minute=30))
+
+
+def test_notion_lookup_with_unknown_shape_does_not_post(db):
+    a = _alert(db)
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req.url.path)
+        if req.url.path.endswith("/databases/db1"):
+            return httpx.Response(200, json={"properties": {"Name": {"type": "title"}}})
+        return httpx.Response(200, json={})
+
+    inbox = NotionInbox(
+        "tok", "db1", "u1", http=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    with pytest.raises(ChannelError) as e:
+        inbox.write(a, "", retry=True)
+    assert e.value.kind == "bad_response" and not any(p.endswith("/pages") for p in calls)

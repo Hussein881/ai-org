@@ -86,7 +86,7 @@ export const api = {
   briefing: (id: string) => request<BriefingDetail>(`/api/briefings/${encodeURIComponent(id)}`),
   runBriefing: () => request<Briefing>('/api/briefings', { method: 'POST' }),
   alerts: () => request<AlertList>('/api/alerts'),
-  markRead: (ids: string[] = []) =>
+  markRead: (ids: string[]) =>
     request<void>('/api/alerts/read', { method: 'POST', body: JSON.stringify({ ids }) }),
   testAlert: () => request<AlertItem>('/api/alerts/test', { method: 'POST' }),
   evidence: (kind: string, id: string) =>

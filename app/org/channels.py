@@ -124,8 +124,10 @@ class NotionInbox:
             f"/databases/{self.database_id}/query",
             {"filter": {"property": "Record", "rich_text": {"equals": alert_id}}, "page_size": 1},
         )
-        pages = res.get("results") or []
-        first = pages[0] if isinstance(pages, list) and pages else None
+        pages = res.get("results")
+        if not isinstance(pages, list):  # unknown shape: don't guess "no page" and post a duplicate
+            raise ChannelError("bad_response")
+        first = pages[0] if pages else None
         page_id = first.get("id") if isinstance(first, dict) else None
         return str(page_id) if page_id else None
 

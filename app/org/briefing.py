@@ -425,7 +425,12 @@ def due(db: Session, now: datetime) -> bool:
     )
     # compare in the CURRENT timezone: after a timezone change, the last briefing may fall on
     # "today" there even though its stored day differs (no second briefing that morning)
-    return last is None or last.window_end.astimezone(s.tz).date() < local.date()
+    if last is None:
+        return True
+    taken = db.scalar(
+        select(Briefing.id).where(Briefing.trigger == "scheduler", Briefing.day == local.date())
+    )
+    return taken is None and last.window_end.astimezone(s.tz).date() < local.date()
 
 
 def tick(db: Session, now: datetime, gateway: Gateway | None) -> Briefing | None:

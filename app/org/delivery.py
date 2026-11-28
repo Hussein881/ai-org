@@ -75,6 +75,7 @@ def deliver_due(
             out.deferred += 1
             continue
         # record the attempt first: a crash after the send must be retried as a retry
+        previous = row.last_attempt_at
         row.attempts += 1
         row.last_attempt_at, row.next_attempt_at = now, now + backoff(row.attempts)
         retry, row_id = row.attempts > 1, row.id
@@ -92,7 +93,8 @@ def deliver_due(
             continue
         if kind:
             row.last_error = kind[:200]
-            row.failing_since = row.failing_since or now
+            restart = previous is None or settings.quiet_between(previous, now)
+            row.failing_since = now if restart or row.failing_since is None else row.failing_since
             out.failed += 1
             log.warning("%s delivery of alert %s failed (%s)", row.channel, row.alert_id, kind)
         else:

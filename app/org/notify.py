@@ -1,6 +1,6 @@
 """Founder-editable delivery settings: briefing time, timezone, quiet hours (app_settings)."""
 
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, field_validator
@@ -52,16 +52,22 @@ class NotifySettings(BaseModel):
             return False
         return start <= t < end if start < end else (t >= start or t < end)
 
-    def quiet_ends_after(self, now: datetime) -> datetime:
-        """The first moment at or after `now` outside quiet hours (minute resolution)."""
+    def _next(self, now: datetime, hhmm: str) -> datetime:
+        """The next local `hhmm` strictly after `now`."""
         local = self.local(now)
-        end = time.fromisoformat(self.quiet_end)
-        candidate = local.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0)
-        if candidate <= local:
-            from datetime import timedelta
+        t = time.fromisoformat(hhmm)
+        candidate = local.replace(hour=t.hour, minute=t.minute, second=0, microsecond=0)
+        return candidate if candidate > local else candidate + timedelta(days=1)
 
-            candidate += timedelta(days=1)
-        return candidate
+    def quiet_ends_after(self, now: datetime) -> datetime:
+        """The first moment after `now` outside quiet hours (minute resolution)."""
+        return self._next(now, self.quiet_end)
+
+    def quiet_between(self, a: datetime, b: datetime) -> bool:
+        """Did quiet hours (when nothing non-critical is attempted) overlap (a, b]?"""
+        if not self.quiet_enabled or self.quiet_start == self.quiet_end:
+            return False
+        return self.in_quiet_hours(a) or self._next(a, self.quiet_start) <= b
 
 
 def get(db: Session) -> NotifySettings:

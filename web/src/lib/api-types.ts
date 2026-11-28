@@ -117,7 +117,7 @@ export interface paths {
         put?: never;
         /**
          * Mark Read
-         * @description Marks the given alerts read, or all of them when no ids are sent.
+         * @description Marks the given alerts read; every unread alert only with `all: true`.
          */
         post: operations["mark_read_api_alerts_read_post"];
         delete?: never;
@@ -804,6 +804,11 @@ export interface components {
         };
         /** ReadIn */
         ReadIn: {
+            /**
+             * All
+             * @default false
+             */
+            all: boolean;
             /** Ids */
             ids?: string[];
         };
