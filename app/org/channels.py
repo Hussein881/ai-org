@@ -127,9 +127,12 @@ class NotionInbox:
         pages = res.get("results")
         if not isinstance(pages, list):  # unknown shape: don't guess "no page" and post a duplicate
             raise ChannelError("bad_response")
-        first = pages[0] if pages else None
-        page_id = first.get("id") if isinstance(first, dict) else None
-        return str(page_id) if page_id else None
+        if not pages:
+            return None
+        page_id = pages[0].get("id") if isinstance(pages[0], dict) else None
+        if not page_id:  # a match we can't read is not a miss: never post a duplicate
+            raise ChannelError("bad_response")
+        return str(page_id)
 
     def write(self, alert: Alert, base_url: str, retry: bool) -> str:
         self.ensure_schema()

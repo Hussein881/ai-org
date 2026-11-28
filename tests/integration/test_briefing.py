@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import tasks
@@ -253,6 +253,12 @@ class Recorder:
         return f"page-{alert.id[:8]}"
 
 
+def _due_from_the_past(db) -> None:
+    """Outbox rows default to due at the real "now"; tests use fixed clocks (some before it)."""
+    db.execute(update(Outbox).values(next_attempt_at=datetime(2000, 1, 1, tzinfo=UTC)))
+    db.commit()
+
+
 def _alert(db, **kw) -> Alert:
     args = {
         "kind": "test",
@@ -266,6 +272,7 @@ def _alert(db, **kw) -> Alert:
     args.update(kw)
     a = alerts.raise_alert(db, **args)
     db.commit()
+    _due_from_the_past(db)
     return a
 
 
@@ -276,6 +283,7 @@ def _no_quiet(db):
 def test_notion_outage_does_not_block_and_escalates_after_an_hour(db):
     _no_quiet(db)
     b = briefing.build(db, DAY1, "manual")  # writes the briefing alert + outbox row
+    _due_from_the_past(db)
     assert b is not None
     down = Recorder(fail="http_503")
     now = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)  # fixed: dedupe is one per calendar day
@@ -664,3 +672,23 @@ def test_notion_lookup_with_unknown_shape_does_not_post(db):
     with pytest.raises(ChannelError) as e:
         inbox.write(a, "", retry=True)
     assert e.value.kind == "bad_response" and not any(p.endswith("/pages") for p in calls)
+
+
+def test_notion_lookup_match_without_id_does_not_post(db):
+    a = _alert(db)
+    client, calls = notion_mock(existing=None)
+    calls.clear()
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/databases/db1"):
+            return httpx.Response(200, json={"properties": {"Name": {"type": "title"}}})
+        if req.url.path.endswith("/query"):
+            return httpx.Response(200, json={"results": [{}]})
+        return httpx.Response(200, json={"id": "page-dup"})
+
+    inbox = NotionInbox(
+        "tok", "db1", "u1", http=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    with pytest.raises(ChannelError) as e:
+        inbox.write(a, "", retry=True)
+    assert e.value.kind == "bad_response"
