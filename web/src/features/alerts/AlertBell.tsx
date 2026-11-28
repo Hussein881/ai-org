@@ -12,8 +12,10 @@ export const alertsQuery = { queryKey: ['alerts'], queryFn: api.alerts }
 export function AlertBell() {
   const qc = useQueryClient()
   const alerts = useQuery(alertsQuery)
+  const shown = alerts.data?.items.slice(0, 8) ?? []
   const read = useMutation({
-    mutationFn: () => api.markRead(),
+    // only what the founder saw: an alert that arrives meanwhile stays unread
+    mutationFn: () => api.markRead(shown.filter((a) => !a.read_at).map((a) => a.id)),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }),
   })
   const unread = alerts.data?.unread ?? 0
@@ -34,10 +36,11 @@ export function AlertBell() {
       <PopoverContent align="end" className="w-[min(24rem,calc(100vw-1rem))] p-3">
         <div className="mb-1 flex items-center justify-between">
           <h2 className="text-sm font-semibold">Alerts</h2>
-          <Button variant="ghost" size="sm" disabled={unread === 0 || read.isPending} onClick={() => read.mutate()}>
+          <Button variant="ghost" size="sm" disabled={!shown.some((a) => !a.read_at) || read.isPending} onClick={() => read.mutate()}>
             Mark all read
           </Button>
         </div>
+        {read.isError && <p className="text-sm text-status-blocked">Couldn't mark read: {read.error.message}</p>}
         {alerts.isPending && <Skeleton className="h-24 w-full" />}
         {alerts.isError && <p className="text-sm text-status-blocked">Couldn't load alerts.</p>}
         {alerts.data?.items.length === 0 && (
@@ -45,7 +48,7 @@ export function AlertBell() {
         )}
         {alerts.data && alerts.data.items.length > 0 && (
           <div className="max-h-80 overflow-y-auto">
-            <AlertRows items={alerts.data.items.slice(0, 8)} compact />
+            <AlertRows items={shown} compact />
           </div>
         )}
         <Link to="/alerts" className="mt-2 block text-sm text-muted-foreground hover:text-foreground">

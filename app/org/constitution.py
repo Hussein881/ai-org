@@ -1,6 +1,7 @@
 """Constitution: founder-owned, versioned in the DB, injected into every gateway prompt prefix."""
 
 import hashlib
+import logging
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -11,7 +12,9 @@ from app.core import tasks
 from app.db.models import ConstitutionVersion
 from app.gateway.assemble import estimate_tokens
 from app.gateway.types import DataClass
+from app.org import alerts
 
+log = logging.getLogger("aiorg.constitution")
 MAX_TOKENS = 4000  # ARCH §Memory: <=4,000 tokens (conservative estimate)
 DATA_CLASS: DataClass = "founder_private"  # it describes the founder
 
@@ -55,8 +58,12 @@ def _add(db: Session, text: str, source: str, actor: str) -> ConstitutionVersion
 
 def save(db: Session, text: str, actor: str) -> ConstitutionVersion:
     """A founder edit from the Settings page."""
-    row = _add(db, text, "founder", actor)
-    db.commit()
+    try:
+        row = _add(db, text, "founder", actor)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise ConstitutionError("someone else saved a version at the same time; reload") from None
     return row
 
 
@@ -80,4 +87,23 @@ def load_file(db: Session, path: str | Path) -> ConstitutionVersion | None:
         return row
     except IntegrityError:  # the API and the worker started together; the other one won
         db.rollback()
+        return current(db)
+    except ConstitutionError as e:  # never block startup: keep the current version, tell him
+        db.rollback()
+        log.error("constitution file not loaded: %s", e)
+        alert = alerts.raise_alert(
+            db,
+            kind="constitution.rejected",
+            severity="warning",
+            title="constitution/founder.md was not loaded",
+            body=f"{e}. Agents keep using the current version until the file is fixed.",
+            link="/settings",
+            evidence_kind="alert",
+            evidence_id="self",
+            action_needed=True,
+            dedupe_key=f"constitution-rejected:{_sha(text)}",
+        )
+        if alert is not None:
+            alert.evidence_id = alert.id  # the alert is its own record
+        db.commit()
         return current(db)

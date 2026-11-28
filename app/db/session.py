@@ -9,7 +9,7 @@ from app.config import get_settings
 
 @lru_cache
 def engine() -> Engine:
-    return create_engine(get_settings().database_url, pool_pre_ping=True)
+    return create_engine(get_settings().database_url, pool_pre_ping=True, hide_parameters=True)
 
 
 def get_db() -> Iterator[Session]:

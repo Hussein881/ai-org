@@ -117,6 +117,8 @@ def upgrade() -> None:
         sa.Column("attempts", sa.Integer, nullable=False),
         sa.Column("next_attempt_at", TS, nullable=False),
         sa.Column("last_error", sa.String(200), nullable=True),
+        sa.Column("last_attempt_at", TS, nullable=True),
+        sa.Column("failing_since", TS, nullable=True),
         sa.Column("external_id", sa.String(100), nullable=True),
         sa.Column("sent_at", TS, nullable=True),
         sa.UniqueConstraint("alert_id", "channel", name="uq_outbox_alert_channel"),

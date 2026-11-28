@@ -1,11 +1,15 @@
-"""Outbox delivery: retried with backoff, never blocks the caller. Postgres stays the truth."""
+"""Outbox delivery: retried with backoff, never blocks the caller. Postgres stays the truth.
+
+Each row is claimed and its attempt recorded (committed) BEFORE the external call, so a crash after
+a successful send is retried as a retry: the Notion channel then looks for the page it already
+wrote instead of writing a second one."""
 
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Alert, Outbox
@@ -33,59 +37,88 @@ def backoff(attempts: int) -> timedelta:
     return timedelta(seconds=min(60 * 2 ** max(attempts - 1, 0), MAX_BACKOFF_S))
 
 
+def _claim(db: Session, now: datetime) -> Outbox | None:
+    return db.scalar(
+        select(Outbox)
+        .where(Outbox.status == "pending", Outbox.next_attempt_at <= now)
+        .order_by(Outbox.next_attempt_at)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+
+
 def deliver_due(
     db: Session, now: datetime, channels: dict[str, Channel | None], base_url: str
 ) -> Delivered:
     out = Delivered()
     settings = notify.get(db)
     quiet = settings.in_quiet_hours(now)
-    rows = db.scalars(
-        select(Outbox)
-        .where(Outbox.status == "pending", Outbox.next_attempt_at <= now)
-        .order_by(Outbox.next_attempt_at)
-        .limit(BATCH)
-        .with_for_update(skip_locked=True)
-    ).all()
-    for row in rows:
+    for _ in range(BATCH):
+        row = _claim(db, now)
+        if row is None:
+            break
         alert = db.get(Alert, row.alert_id)
-        if alert is None:  # FK with cascade: cannot happen
-            continue
         channel = channels.get(row.channel)
+        if alert is None:  # FK with cascade: cannot happen
+            row.status = "sent"
+            db.commit()
+            continue
         if quiet and alert.severity != "critical":
             row.next_attempt_at = settings.quiet_ends_after(now)  # critical bypasses quiet hours
+            db.commit()
             out.deferred += 1
             continue
         if channel is None:
             row.last_error, row.next_attempt_at = "not_configured", now + timedelta(hours=1)
+            db.commit()
             out.deferred += 1
             continue
-        try:
-            external = channel.write(alert, base_url, retry=row.attempts > 0)
-        except ChannelError as e:
-            row.attempts += 1
-            row.last_error, row.next_attempt_at = e.kind[:200], now + backoff(row.attempts)
-            out.failed += 1
-            log.warning("%s delivery of alert %s failed (%s)", row.channel, alert.id, e.kind)
-            continue
+        # record the attempt first: a crash after the send must be retried as a retry
         row.attempts += 1
-        row.status, row.sent_at, row.external_id, row.last_error = "sent", now, external[:100], None
-        out.sent += 1
-    db.commit()
+        row.last_attempt_at, row.next_attempt_at = now, now + backoff(row.attempts)
+        retry, row_id = row.attempts > 1, row.id
+        db.commit()
+        try:
+            external = channel.write(alert, base_url, retry=retry)
+        except ChannelError as e:
+            kind = e.kind
+        except Exception as e:  # a bug or odd response must not roll back other rows
+            kind = f"error_{type(e).__name__}"
+        else:
+            kind = ""
+        row = db.get(Outbox, row_id, populate_existing=True)
+        if row is None:
+            continue
+        if kind:
+            row.last_error = kind[:200]
+            row.failing_since = row.failing_since or now
+            out.failed += 1
+            log.warning("%s delivery of alert %s failed (%s)", row.channel, row.alert_id, kind)
+        else:
+            row.status, row.sent_at, row.external_id = "sent", now, external[:100]
+            row.last_error = row.failing_since = None
+            out.sent += 1
+        db.commit()
     _escalate_notion_outage(db, now)
     return out
 
 
 def _escalate_notion_outage(db: Session, now: datetime) -> None:
-    """Notion failing for over an hour is itself a critical alert (which also goes to ntfy)."""
+    """Notion failing for over an hour is a critical alert (which also goes to ntfy). It needs a
+    row that has kept failing for an hour AND failed again in the last hour (rows held back by
+    quiet hours are not attempts), and no Notion write succeeding meanwhile. One per day at most."""
+    hour_ago = now - NOTION_DOWN_AFTER
+    recent_success = exists().where(Outbox.channel == "notion", Outbox.sent_at > hour_ago)
     stuck = db.scalar(
         select(Outbox)
         .where(
             Outbox.channel == "notion",
             Outbox.status == "pending",
-            Outbox.attempts > 0,
-            Outbox.created_at < now - NOTION_DOWN_AFTER,
+            Outbox.failing_since < hour_ago,
+            Outbox.last_attempt_at > hour_ago,
+            ~recent_success,
         )
-        .order_by(Outbox.created_at)
+        .order_by(Outbox.failing_since)
     )
     if stuck is None:
         return
@@ -98,6 +131,6 @@ def _escalate_notion_outage(db: Session, now: datetime) -> None:
         link="/alerts",
         evidence_kind="alert",
         evidence_id=stuck.alert_id,
-        dedupe_key=f"notion-unreachable:{stuck.id}",
+        dedupe_key=f"notion-unreachable:{now:%Y-%m-%d}",
     )
     db.commit()

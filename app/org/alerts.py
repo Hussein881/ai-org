@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core import tasks
 from app.db.models import Alert, Outbox
 from app.gateway.redact import redact_text
+from app.org import notify
 from app.org.channels import ntfy_configured
 
 Severity = Literal["info", "warning", "critical"]
@@ -53,7 +54,8 @@ def raise_alert(
     except IntegrityError:
         return None
     db.add(Outbox(alert_id=alert.id, channel="notion", data_class=alert.data_class))
-    if severity == "critical" and (ntfy if ntfy is not None else ntfy_configured()):
+    wants_ntfy = severity == "critical" or (action_needed and notify.get(db).ntfy_action_items)
+    if wants_ntfy and (ntfy if ntfy is not None else ntfy_configured()):
         db.add(Outbox(alert_id=alert.id, channel="ntfy", data_class=alert.data_class))
     tasks.emit(
         db, "alert.created", role, payload={"id": alert.id, "severity": severity, "kind": kind}

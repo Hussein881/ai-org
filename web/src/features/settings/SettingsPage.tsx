@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -128,15 +129,24 @@ function DeliveryForm({ initial }: { initial: NotifySettings }) {
         </div>
         {field('quiet_start', 'Quiet hours from')}
         {field('quiet_end', 'Quiet hours until')}
-        <label className="flex items-center gap-2 text-sm sm:col-span-2">
-          <input
-            type="checkbox"
-            className="size-4 accent-[var(--status-working)]"
+        <div className="flex items-center gap-2 sm:col-span-2">
+          <Checkbox
+            id="quiet_enabled"
             checked={s.quiet_enabled ?? true}
-            onChange={(e) => setS({ ...s, quiet_enabled: e.target.checked })}
+            onCheckedChange={(v) => setS({ ...s, quiet_enabled: v })}
           />
-          Hold non-critical items during quiet hours
-        </label>
+          <Label htmlFor="quiet_enabled" className="font-normal">Hold non-critical items during quiet hours</Label>
+        </div>
+        <div className="flex items-center gap-2 sm:col-span-2">
+          <Checkbox
+            id="ntfy_action_items"
+            checked={s.ntfy_action_items ?? false}
+            onCheckedChange={(v) => setS({ ...s, ntfy_action_items: v })}
+          />
+          <Label htmlFor="ntfy_action_items" className="font-normal">
+            Also push items that need action to ntfy (if Notion mentions don't reach your phone)
+          </Label>
+        </div>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
           <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
           <Button type="button" variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>

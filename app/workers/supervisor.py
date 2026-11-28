@@ -143,10 +143,8 @@ class Supervisor:
             }
         chans = self._channels
 
-        def run() -> None:
+        def run() -> None:  # runs during an emergency stop too: it makes no model calls
             with Session(self.engine) as db:
-                if self.registry.halted() or control.get(db).stopped:
-                    return
                 delivery.deliver_due(db, utcnow(), chans, self.settings.public_base_url)
 
         await asyncio.to_thread(run)

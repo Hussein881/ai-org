@@ -42,13 +42,13 @@ async def sweep(timestamp: int) -> None:
 
 
 @blueprint.periodic(cron="* * * * *")
-@blueprint.task(name="briefing_tick", queue="system", queueing_lock="briefing_tick")
+@blueprint.task(name="briefing_tick", queue="briefing", queueing_lock="briefing_tick")
 async def briefing_tick(timestamp: int) -> None:
     await runtime().briefing_tick()
 
 
 @blueprint.periodic(cron="* * * * *")
-@blueprint.task(name="deliver_outbox", queue="system", queueing_lock="deliver_outbox")
+@blueprint.task(name="deliver_outbox", queue="notify", queueing_lock="deliver_outbox")
 async def deliver_outbox(timestamp: int) -> None:
     await runtime().deliver()
 

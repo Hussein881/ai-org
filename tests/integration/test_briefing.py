@@ -172,18 +172,33 @@ def test_registered_fixture_section_appears(db):
 
 
 def test_qa_flags_items_without_evidence_or_outside_window(db):
+    old = Event(kind="old.thing", actor="t", payload={}, created_at=DAY1 - timedelta(days=9))
+    good = Event(kind="new.thing", actor="t", payload={})
+    db.add_all([old, good])
+    db.commit()
+
     @briefing.register("bad", "Bad section", 100)
     def _bad(s, w):
         return [
             briefing.Item("ghost", "task", "no-such-id", w.end),
-            briefing.Item("old", "task", "no-such-2", w.start - timedelta(days=3)),
+            briefing.Item("stale claim", "task", "no-such-2", w.start - timedelta(days=3)),
+            briefing.Item("old record, fresh claim", "event", old.id, w.end),
+            briefing.Item("fine", "event", good.id, good.created_at),
+            briefing.Item("same again", "event", good.id, good.created_at),
         ]
 
     try:
-        b = briefing.build(db, datetime.now(UTC), "manual")
+        b = briefing.build(db, datetime.now(UTC) + timedelta(seconds=1), "manual")
         assert b.status == "qa_failed"
         problems = " ".join(b.qa["problems"])
-        assert "missing evidence task:no-such-id" in problems and "outside the window" in problems
+        assert "missing evidence task:no-such-id" in problems
+        assert f"evidence outside the window event:{old.id}" in problems
+        assert "time outside the window" in problems
+        # failing items are kept out; the in-section duplicate was dropped before QA
+        texts = db.scalars(select(BriefingItem.text).where(BriefingItem.section == "bad")).all()
+        assert texts == ["fine"] and b.qa["items"] == len(
+            db.scalars(select(BriefingItem).where(BriefingItem.briefing_id == b.id)).all()
+        )
         assert db.scalar(select(Alert.severity).where(Alert.kind == "briefing")) == "warning"
     finally:
         briefing.unregister("bad")
@@ -197,6 +212,7 @@ def test_broken_section_does_not_lose_the_briefing(db):
     try:
         b = briefing.build(db, datetime.now(UTC), "manual")
         assert b is not None and b.qa["overflow"]["boom"] == -1
+        assert b.status == "qa_failed" and "boom: section failed to load" in b.qa["problems"]
     finally:
         briefing.unregister("boom")
 
@@ -277,7 +293,7 @@ def test_notion_outage_does_not_block_and_escalates_after_an_hour(db):
     up = Recorder()
     delivery.deliver_due(db, later + timedelta(hours=3), {"notion": up}, "")
     assert db.scalar(select(Outbox).where(Outbox.alert_id == row.alert_id)).status == "sent"
-    assert up.retries[0] is True  # a retry first looks for a page written earlier
+    assert True in up.retries  # a retry first looks for a page written earlier
 
 
 def test_quiet_hours_defer_but_critical_bypasses(db):
@@ -397,3 +413,128 @@ def test_api_constitution_settings_briefings_alerts(client):
 def test_constitution_row_is_founder_private(db):
     constitution.save(db, "x", "f@x.io")
     assert db.scalar(select(ConstitutionVersion.data_class)) == "founder_private"
+
+
+# ---------------- review repairs ----------------
+def test_window_is_half_open_so_edges_are_reported_once(db):
+    notify.put(db, notify.NotifySettings(briefing_time="06:30"), "f@x.io")
+    b1 = briefing.tick(db, DAY1 + timedelta(minutes=30), None)
+    tid = _task(db, "Edge task")
+    edge = Event(
+        kind="task.created", actor="founder", task_id=tid, payload={}, created_at=b1.window_end
+    )  # exactly on the boundary
+    db.add(edge)
+    db.commit()
+    b2 = briefing.tick(db, DAY1 + timedelta(days=1, minutes=30), None)
+    ids = lambda b: set(  # noqa: E731
+        db.scalars(select(BriefingItem.evidence_id).where(BriefingItem.briefing_id == b.id))
+    )
+    assert edge.id not in ids(b1) and edge.id in ids(b2)
+
+
+def test_timezone_change_does_not_write_a_second_morning_briefing(db):
+    notify.put(db, notify.NotifySettings(briefing_time="06:30", timezone="UTC"), "f@x.io")
+    assert briefing.tick(db, DAY1 + timedelta(minutes=30), None) is not None
+    notify.put(db, notify.NotifySettings(timezone="America/Los_Angeles"), "f@x.io")
+    # 07:00 UTC is 23:00 on the previous local day in Los Angeles: past 06:30, no row for that day
+    assert briefing.tick(db, DAY1 + timedelta(hours=1), None) is None
+
+
+def test_role_status_left_alone_while_chief_of_staff_runs_a_task(db):
+    t = tasks.create_task(
+        db, title="CoS work", description="", assignee="chief-of-staff", actor="founder"
+    )
+    t.status = "running"
+    tasks.set_role_status(db, "chief-of-staff", "working", t.id)
+    db.commit()
+    briefing.build(db, datetime.now(UTC), "manual")
+    assert db.scalar(select(Role.status).where(Role.slug == "chief-of-staff")) == "working"
+
+
+def test_oversized_constitution_file_does_not_block_startup(db, tmp_path):
+    f = tmp_path / "c.md"
+    f.write_text("## ok\n")
+    constitution.load_file(db, f)
+    f.write_text("x" * 13000)
+    row = constitution.load_file(db, f)  # no exception
+    assert row.version == 1
+    alert = db.scalar(select(Alert).where(Alert.kind == "constitution.rejected"))
+    assert alert is not None and alert.action_needed and alert.evidence_id == alert.id
+    constitution.load_file(db, f)
+    assert len(db.scalars(select(Alert).where(Alert.kind == "constitution.rejected")).all()) == 1
+
+
+class Crash(BaseException):
+    pass
+
+
+def test_crash_after_send_is_retried_as_a_retry(db):
+    _no_quiet(db)
+    _alert(db)
+
+    class DiesAfterSend:
+        def write(self, alert, base_url, retry):
+            raise Crash  # e.g. the worker is killed right after Notion accepted the page
+
+    with pytest.raises(Crash):
+        delivery.deliver_due(db, DAY1, {"notion": DiesAfterSend()}, "")
+    db.rollback()
+    row = db.scalar(select(Outbox))
+    assert row.attempts == 1 and row.status == "pending"  # the attempt was committed first
+    rec = Recorder()
+    delivery.deliver_due(db, DAY1 + timedelta(minutes=5), {"notion": rec}, "")
+    assert rec.retries == [True]
+
+
+def test_unexpected_error_fails_one_row_only(db):
+    _no_quiet(db)
+    first, second = _alert(db, title="one"), _alert(db, title="two")
+
+    class Picky:
+        sent: list[str] = []
+
+        def write(self, alert, base_url, retry):
+            if alert.id == first.id:
+                raise KeyError("id")
+            self.sent.append(alert.id)
+            return "p"
+
+    r = delivery.deliver_due(db, datetime.now(UTC), {"notion": Picky()}, "")
+    assert (r.sent, r.failed) == (1, 1)
+    rows = {o.alert_id: o for o in db.scalars(select(Outbox))}
+    assert rows[second.id].status == "sent"
+    assert rows[first.id].status == "pending" and rows[first.id].last_error == "error_KeyError"
+
+
+def test_no_false_outage_alert_while_quiet_hours_hold_rows(db):
+    notify.put(db, notify.NotifySettings(quiet_start="22:00", quiet_end="06:30"), "f@x.io")
+    _alert(db)
+    t0 = datetime(2026, 12, 1, 21, 59, tzinfo=UTC)
+    delivery.deliver_due(db, t0, {"notion": Recorder(fail="http_502")}, "")  # one blip
+    for minutes in (61, 120, 300):  # quiet hours: held, not attempted
+        delivery.deliver_due(db, t0 + timedelta(minutes=minutes), {"notion": Recorder()}, "")
+    assert db.scalar(select(Alert).where(Alert.kind == "notion.unreachable")) is None
+
+
+def test_ntfy_for_action_items_when_enabled(db):
+    notify.put(db, notify.NotifySettings(ntfy_action_items=True), "f@x.io")
+    a = _alert(db, action_needed=True, ntfy=True)
+    channels = set(db.scalars(select(Outbox.channel).where(Outbox.alert_id == a.id)))
+    assert channels == {"notion", "ntfy"}
+
+
+def test_notion_odd_responses_are_channel_errors(db):
+    a = _alert(db, action_needed=True)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/databases/db1"):
+            return httpx.Response(200, json={"properties": {"Name": {"type": "title"}}})
+        if req.url.path.endswith("/users"):
+            return httpx.Response(403, json={})  # no user-information capability
+        return httpx.Response(200, text="<html>not json</html>")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    inbox = NotionInbox("tok", "db1", http=client)
+    with pytest.raises(ChannelError) as e:
+        inbox.write(a, "", retry=False)
+    assert e.value.kind == "bad_response" and inbox.founder_user_id == ""

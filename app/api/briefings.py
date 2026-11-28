@@ -60,7 +60,7 @@ def put_constitution(
     try:
         return _const_out(constitution.save(db, body.text, session["email"]))
     except constitution.ConstitutionError as e:
-        raise HTTPException(422, str(e)) from None
+        raise HTTPException(409 if "same time" in str(e) else 422, str(e)) from None
 
 
 @router.get("/constitution/versions", response_model=list[ConstitutionVersionOut])

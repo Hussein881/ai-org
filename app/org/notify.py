@@ -17,6 +17,7 @@ class NotifySettings(BaseModel):
     quiet_start: str = "22:00"
     quiet_end: str = "06:30"
     quiet_enabled: bool = True
+    ntfy_action_items: bool = False  # also push action-needed items to ntfy (if configured)
 
     @field_validator("briefing_time", "quiet_start", "quiet_end")
     @classmethod

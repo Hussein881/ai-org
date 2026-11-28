@@ -43,7 +43,15 @@ def _check(r: httpx.Response) -> dict[str, Any]:
         raise ChannelError("rate_limited")
     if r.status_code >= 400:
         raise ChannelError(f"http_{r.status_code}")
-    return r.json() if r.content else {}
+    if not r.content:
+        return {}
+    try:
+        body = r.json()
+    except ValueError:
+        raise ChannelError("bad_response") from None
+    if not isinstance(body, dict):
+        raise ChannelError("bad_response")
+    return body
 
 
 def link_for(alert: Alert, base_url: str) -> str | None:
@@ -69,7 +77,7 @@ class NotionInbox:
         return cls(token, db_id, _env("NOTION_FOUNDER_USER_ID"))
 
     def _req(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-        client = self.http or httpx.Client(timeout=20)
+        client = self.http or httpx.Client(timeout=10)
         headers = {
             "Authorization": f"Bearer {self.token}",
             "Notion-Version": NOTION_VERSION,
@@ -99,9 +107,15 @@ class NotionInbox:
         self._schema_ok = True
 
     def _find_founder(self) -> str:
-        """Without NOTION_FOUNDER_USER_ID: the workspace's only person user, if there is one."""
-        users = self._req("GET", "/users?page_size=100").get("results", [])
-        people = [u["id"] for u in users if u.get("type") == "person"]
+        """Without NOTION_FOUNDER_USER_ID: the workspace's only person user, if there is one.
+        Optional: without the user-information capability pages are written without a mention."""
+        try:
+            users = self._req("GET", "/users?page_size=100").get("results", [])
+        except ChannelError:
+            return ""
+        people = [
+            u.get("id", "") for u in users if isinstance(u, dict) and u.get("type") == "person"
+        ]
         return people[0] if len(people) == 1 else ""
 
     def find_page(self, alert_id: str) -> str | None:
@@ -110,8 +124,9 @@ class NotionInbox:
             f"/databases/{self.database_id}/query",
             {"filter": {"property": "Record", "rich_text": {"equals": alert_id}}, "page_size": 1},
         )
-        pages = res.get("results", [])
-        return pages[0]["id"] if pages else None
+        pages = res.get("results") or []
+        page_id = pages[0].get("id") if isinstance(pages[0], dict) else None
+        return str(page_id) if page_id else None
 
     def write(self, alert: Alert, base_url: str, retry: bool) -> str:
         self.ensure_schema()
@@ -173,7 +188,7 @@ class Ntfy:
             headers["Authorization"] = f"Bearer {self.token}"
         if url := link_for(alert, base_url):
             headers["Click"] = url
-        client = self.http or httpx.Client(timeout=20)
+        client = self.http or httpx.Client(timeout=10)
         try:
             r = client.post(
                 f"{self.url}/{self.topic}",

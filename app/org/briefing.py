@@ -91,7 +91,8 @@ def sections() -> list[Section]:
 
 # ---- core sections -------------------------------------------------------------------------
 def _in(col: Any, w: Window) -> Any:
-    return col.between(w.start, w.end)
+    """Half-open [start, end): the next window starts at this one's end, so nothing repeats."""
+    return (col >= w.start) & (col < w.end)
 
 
 @register("decisions", "Decisions needed", 10)
@@ -217,47 +218,67 @@ def _quota(db: Session, w: Window) -> list[Item]:
 
 
 # ---- assembly and QA ----------------------------------------------------------------------
+TIMELINE = ("event", "model_usage", "alert")  # records that happened at one moment
+
+
+def _in_window(t: datetime, w: Window) -> bool:
+    return w.start <= t <= w.end  # snapshot items are stamped exactly w.end ("as of")
+
+
 def qa_check(db: Session, items: list[tuple[str, Item]], w: Window) -> list[str]:
-    """Deterministic checks. Returns problems (empty = pass)."""
+    """Deterministic checks: evidence exists, no duplicates, times (claimed AND, for timeline
+    records, the record's own) inside the window. Returns problems (empty = pass). Each problem
+    ends with the evidence reference `kind:id`."""
     problems: list[str] = []
     seen: set[tuple[str, str]] = set()
     for section, it in items:
         key = (it.evidence_kind, it.evidence_id)
+        ref = f"{it.evidence_kind}:{it.evidence_id}"
         if key in seen:
-            problems.append(f"{section}: duplicate evidence {it.evidence_kind}:{it.evidence_id}")
+            problems.append(f"{section}: duplicate evidence {ref}")
         seen.add(key)
         model = EVIDENCE.get(it.evidence_kind)
-        if model is None or db.get(model, it.evidence_id) is None:
-            problems.append(f"{section}: missing evidence {it.evidence_kind}:{it.evidence_id}")
-        if not (w.start <= it.occurred_at <= w.end):
-            problems.append(f"{section}: time outside the window for {it.evidence_id}")
+        row = db.get(model, it.evidence_id) if model is not None else None
+        if row is None:
+            problems.append(f"{section}: missing evidence {ref}")
+        elif it.evidence_kind in TIMELINE and not _in_window(row.created_at, w):
+            problems.append(f"{section}: evidence outside the window {ref}")
+        if not _in_window(it.occurred_at, w):
+            problems.append(f"{section}: time outside the window for {ref}")
     return problems
 
 
-def collect(db: Session, w: Window) -> tuple[list[tuple[str, Item]], dict[str, int]]:
-    """Runs every registered section; the first section to claim an evidence record keeps it."""
+def collect(db: Session, w: Window) -> tuple[list[tuple[str, Item]], dict[str, int], list[str]]:
+    """Runs every registered section; the first item to claim an evidence record keeps it."""
     taken: set[tuple[str, str]] = set()
     picked: list[tuple[str, Item]] = []
     overflow: dict[str, int] = {}
+    failed: list[str] = []
     for s in sections():
         try:
-            found = s.collect(db, w)
+            with db.begin_nested():  # a failing section rolls back only itself
+                found = s.collect(db, w)
         except Exception:  # one broken section must not lose the whole briefing
             log.exception("briefing section %s failed", s.key)
-            db.rollback()
             overflow[s.key] = -1
+            failed.append(f"{s.key}: section failed to load")
             continue
-        fresh = [i for i in found if (i.evidence_kind, i.evidence_id) not in taken]
-        for i in fresh[:SECTION_CAP]:
-            taken.add((i.evidence_kind, i.evidence_id))
+        kept = 0
+        for i in found:
+            key = (i.evidence_kind, i.evidence_id)
+            if key in taken:
+                continue
+            if kept == SECTION_CAP:
+                overflow[s.key] = overflow.get(s.key, 0) + 1
+                continue
+            taken.add(key)
             picked.append((s.key, i))
-        if len(fresh) > SECTION_CAP:
-            overflow[s.key] = len(fresh) - SECTION_CAP
-    return picked, overflow
+            kept += 1
+    return picked, overflow, failed
 
 
 def _summary(
-    db: Session, gateway: Gateway | None, picked: list[tuple[str, Item]]
+    gateway: Gateway | None, picked: list[tuple[str, Item]]
 ) -> tuple[str | None, str | None, str | None]:
     if gateway is None:
         return None, None, "no gateway in this process"
@@ -293,6 +314,12 @@ def _summary(
     return res.text.strip()[:2000] or None, res.usage_id, None
 
 
+def _role_busy(db: Session) -> bool:
+    """True if the Chief of Staff is running a real task (its card already shows that)."""
+    running = select(Task.id).where(Task.assignee == ROLE, Task.status == "running").limit(1)
+    return db.scalar(running) is not None
+
+
 def build(
     db: Session,
     now: datetime,
@@ -300,7 +327,8 @@ def build(
     gateway: Gateway | None = None,
     window: Window | None = None,
 ) -> Briefing | None:
-    """Writes one briefing. Returns None if a scheduled briefing for that day already exists."""
+    """Writes one briefing. Returns None if a scheduled briefing for that day already exists.
+    Items that fail QA are kept out of the briefing (listed under problems instead)."""
     settings = notify.get(db)
     day = settings.local(now).date()
     if window is None:
@@ -310,12 +338,17 @@ def build(
             .order_by(Briefing.window_end.desc())
         )
         window = Window(last if last and last < now else now - timedelta(hours=24), now)
-    tasks.set_role_status(db, ROLE, "working")
+    lit = not _role_busy(db)
+    if lit:
+        tasks.set_role_status(db, ROLE, "working")
     db.commit()
     try:
-        picked, overflow = collect(db, window)
-        problems = qa_check(db, picked, window)
-        summary, usage_id, summary_note = _summary(db, gateway, picked)
+        picked, overflow, failed = collect(db, window)
+        problems = failed + qa_check(db, picked, window)
+        bad = {p.rsplit(" ", 1)[-1] for p in problems}
+        good = [(k, i) for k, i in picked if f"{i.evidence_kind}:{i.evidence_id}" not in bad]
+        db.commit()  # end the read transaction: the model call below may take minutes
+        summary, usage_id, summary_note = _summary(gateway, good)
         b = Briefing(
             day=day,
             trigger=trigger,
@@ -329,7 +362,7 @@ def build(
                 "problems": problems,
                 "overflow": overflow,
                 "summary_note": summary_note,
-                "items": len(picked),
+                "items": len(good),
             },
             data_class="founder_private",
         )
@@ -338,9 +371,8 @@ def build(
                 db.add(b)
                 db.flush()
         except IntegrityError:  # another tick wrote today's scheduled briefing first
-            db.rollback()
             return None
-        for pos, (key, it) in enumerate(picked):
+        for pos, (key, it) in enumerate(good):
             db.add(
                 BriefingItem(
                     briefing_id=b.id,
@@ -353,14 +385,14 @@ def build(
                     data_class="founder_private",
                 )
             )
-        n_decisions = sum(1 for k, _ in picked if k == "decisions")
+        n_decisions = sum(1 for k, _ in good if k == "decisions")
         alerts.raise_alert(
             db,
             kind="briefing",
             severity="warning" if problems else "info",
             title=f"Status briefing {day:%a %d %b}"
             + (f": {n_decisions} decision(s) needed" if n_decisions else ""),
-            body=summary or f"{len(picked)} item(s). Open the dashboard for the full briefing.",
+            body=summary or f"{len(good)} item(s). Open the dashboard for the full briefing.",
             link=f"/briefings/{b.id}",
             evidence_kind="briefing",
             evidence_id=b.id,
@@ -371,8 +403,13 @@ def build(
         db.commit()
         return b
     finally:
-        tasks.set_role_status(db, ROLE, "idle")
+        db.rollback()  # anything left half-done above
+        if lit and not _role_busy(db):
+            tasks.set_role_status(db, ROLE, "idle")
         db.commit()
+
+
+SCHEDULED_GAP = timedelta(hours=20)  # a timezone change must not yield a second morning briefing
 
 
 def due(db: Session, now: datetime) -> bool:
@@ -381,14 +418,18 @@ def due(db: Session, now: datetime) -> bool:
     hh, mm = (int(x) for x in s.briefing_time.split(":"))
     if (local.hour, local.minute) < (hh, mm):
         return False
-    exists = db.scalar(
-        select(Briefing.id).where(Briefing.trigger == "scheduler", Briefing.day == local.date())
+    last = db.scalar(
+        select(Briefing).where(Briefing.trigger == "scheduler").order_by(Briefing.window_end.desc())
     )
-    return exists is None
+    if last is None:
+        return True
+    return last.day != local.date() and now - last.window_end >= SCHEDULED_GAP
 
 
 def tick(db: Session, now: datetime, gateway: Gateway | None) -> Briefing | None:
-    """Called every minute by the scheduler. Catches up if the worker was down at briefing time."""
+    """Called every minute by the scheduler. Catches up if the worker was down at briefing time
+    (within the same local day; a fully missed day is covered by the next window, which always
+    starts where the last scheduled briefing ended)."""
     if not due(db, now):
         return None
     return build(db, now, "scheduler", gateway)

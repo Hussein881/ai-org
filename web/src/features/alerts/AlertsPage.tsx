@@ -10,7 +10,7 @@ export function AlertsPage() {
   const qc = useQueryClient()
   const alerts = useQuery(alertsQuery)
   const read = useMutation({
-    mutationFn: () => api.markRead(),
+    mutationFn: () => api.markRead((alerts.data?.items ?? []).filter((a) => !a.read_at).map((a) => a.id)),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }),
   })
   return (
@@ -24,6 +24,11 @@ export function AlertsPage() {
       <p className="mb-3 text-sm text-muted-foreground">
         Everything here is also mirrored to the Notion AI Org Inbox. If Notion is down, delivery retries on its own.
       </p>
+      {read.isError && (
+        <Alert variant="destructive" className="mb-3">
+          <AlertDescription>Couldn't mark alerts read: {read.error.message}</AlertDescription>
+        </Alert>
+      )}
       {alerts.isPending && <Skeleton className="h-40 w-full" />}
       {alerts.isError && (
         <Alert variant="destructive">

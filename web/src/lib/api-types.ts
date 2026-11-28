@@ -760,6 +760,11 @@ export interface components {
              */
             briefing_time: string;
             /**
+             * Ntfy Action Items
+             * @default false
+             */
+            ntfy_action_items: boolean;
+            /**
              * Quiet Enabled
              * @default true
              */
