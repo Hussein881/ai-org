@@ -46,6 +46,7 @@ class Worker:
             "AIORG_ECHO_SECONDS": "0.2",
             "AIORG_MIN_FREE_RAM_MB": "1",
             "AIORG_STOP_GRACE_S": "2",
+            "AIORG_BRIEFING_ENABLED": "false",  # its summary call would hit the crash hooks
             **{f"AIORG_{k.upper()}": str(v) for k, v in overrides.items()},
         }
         self.log = log

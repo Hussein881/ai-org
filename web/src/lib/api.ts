@@ -10,6 +10,14 @@ export type ProviderGauge = components['schemas']['ProviderGauge']
 export type Session = components['schemas']['SessionOut']
 export type AdminStatus = components['schemas']['AdminStatus']
 export type DeadLetter = components['schemas']['DeadLetter']
+export type Constitution = components['schemas']['ConstitutionOut']
+export type ConstitutionVersion = components['schemas']['ConstitutionVersionOut']
+export type NotifySettings = components['schemas']['NotifySettings']
+export type Briefing = components['schemas']['BriefingOut']
+export type BriefingDetail = components['schemas']['BriefingDetail']
+export type AlertItem = components['schemas']['AlertOut']
+export type AlertList = components['schemas']['AlertList']
+export type Evidence = components['schemas']['EvidenceOut']
 
 export class ApiError extends Error {
   status: number
@@ -66,4 +74,28 @@ export const api = {
   retryDeadLetter: (id: string) =>
     request<void>(`/api/admin/dead-letter/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
   role: (slug: string) => request<RoleDetail>(`/api/roles/${encodeURIComponent(slug)}`),
+  constitution: () => request<Constitution>('/api/constitution'),
+  saveConstitution: (text: string) =>
+    request<Constitution>('/api/constitution', { method: 'PUT', body: JSON.stringify({ text }) }),
+  constitutionVersions: () => request<ConstitutionVersion[]>('/api/constitution/versions'),
+  constitutionVersion: (v: number) => request<Constitution>(`/api/constitution/versions/${v}`),
+  notifySettings: () => request<NotifySettings>('/api/settings/notify'),
+  saveNotifySettings: (s: NotifySettings) =>
+    request<NotifySettings>('/api/settings/notify', { method: 'PUT', body: JSON.stringify(s) }),
+  briefings: () => request<Briefing[]>('/api/briefings'),
+  briefing: (id: string) => request<BriefingDetail>(`/api/briefings/${encodeURIComponent(id)}`),
+  runBriefing: () => request<Briefing>('/api/briefings', { method: 'POST' }),
+  alerts: () => request<AlertList>('/api/alerts'),
+  markRead: (ids: string[]) =>
+    request<void>('/api/alerts/read', { method: 'POST', body: JSON.stringify({ ids }) }),
+  testAlert: () => request<AlertItem>('/api/alerts/test', { method: 'POST' }),
+  evidence: (kind: string, id: string) =>
+    request<Evidence>(`/api/evidence/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),
+}
+
+/** Where an evidence record is shown in the dashboard. */
+export function evidenceHref(kind: string, id: string): string {
+  if (kind === 'task') return `/tasks/${encodeURIComponent(id)}`
+  if (kind === 'briefing') return `/briefings/${encodeURIComponent(id)}`
+  return `/evidence/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`
 }

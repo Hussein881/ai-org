@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import psycopg
 from procrastinate import App
@@ -72,6 +73,7 @@ class Supervisor:
         self.active: dict[str, float] = {}  # task id -> monotonic start
         self._suspect: dict[int, float] = {}  # procrastinate job id -> first seen stuck
         self._low_ram_logged = False
+        self._channels: dict[str, Any] | None = None
 
     def _ram_ok(self) -> bool:
         ok = self.free_mb() >= self.settings.min_free_ram_mb
@@ -110,6 +112,40 @@ class Supervisor:
         def run() -> None:
             with Session(self.engine) as db:
                 ledger.reconcile_stale(db, utcnow())
+
+        await asyncio.to_thread(run)
+
+    async def briefing_tick(self) -> None:
+        """The scheduled morning briefing. Not during an emergency stop."""
+        from app.org import briefing
+
+        if not self.settings.briefing_enabled:
+            return
+
+        def run() -> None:
+            with Session(self.engine) as db:
+                if self.registry.halted() or control.get(db).stopped:
+                    return
+                b = briefing.tick(db, utcnow(), self.gateway)
+                if b is not None:
+                    log.info("briefing %s written (%s)", b.id, b.status)
+
+        await asyncio.to_thread(run)
+
+    async def deliver(self) -> None:
+        """Outbox -> Notion/ntfy. A failed write stays queued; it never blocks other work."""
+        from app.org import channels, delivery
+
+        if self._channels is None:
+            self._channels = {
+                "notion": channels.NotionInbox.from_env(),
+                "ntfy": channels.Ntfy.from_env(),
+            }
+        chans = self._channels
+
+        def run() -> None:  # runs during an emergency stop too: it makes no model calls
+            with Session(self.engine) as db:
+                delivery.deliver_due(db, utcnow(), chans, self.settings.public_base_url)
 
         await asyncio.to_thread(run)
 

@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     gateway_mode: Literal["fake", "live"] = "fake"
     ceo_live_reply: bool = False
     model_policy_path: str = "config/model_policy.yaml"
+    constitution_path: str = "constitution/founder.md"
+    briefing_enabled: bool = True  # crash tests turn it off: they count model calls
+    public_base_url: str = ""  # dashboard URL for links in Notion/ntfy (Tailscale name)
     # durable worker (S04)
     agent_concurrency: int = 2
     min_free_ram_mb: int = 1536
