@@ -3,10 +3,18 @@
 ## Now
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md)
 - Phase B done: S03 + S04 `[x]` (founder-accepted deferral), merged to main, tag phase-b-done. Not pushed
-- Next slice: S05 (Constitution, briefing, alerts). G4 FINAL 2026-11-27: constitution/founder.md v1 is final and committed
+- Active slice: S05 `[~]` (CONTINUE after checkpoint 1). Branch slice/S05-briefing in worktree
+  .claude/worktrees/s05 (run there; main tree stays on main for the live worker). Code + unit/integration tests done
 - The live worker (aiorg-worker.service) runs from this working tree, now on main code (epoch 10)
 
-## Last session
+## S05 next steps (details: docs/state/slices/S05.md on the branch, section Remaining)
+1. Full pytest once more; e2e incl. web/e2e/briefing.spec.ts (both projects) + screenshots artifacts/screens/S05
+2. Live deploy: alembic upgrade head on live DB, rebuild api image, restart aiorg-worker; Settings -> Send a test
+   alert; check Notion page + phone mention (no notify -> record it, enable ntfy for action items)
+3. /review-slice, repair, merge to main, slice record final, TASKS `[x]`
+- Test DB URL: user postgres on 127.0.0.1:55433, password from `docker inspect aiorg-testpg` (test-only container)
+
+## Last session (before S05)
 - S04 escalation repair (fable; session also reported opus-5-5) fixed most findings; Codex verification FAIL
 - Founder: "Mark this as post implementation check and continue unless it affects functionality."
   Open items -> docs/state/plans/post-implementation-checks.md (re-check before S14; none breaks normal use)
