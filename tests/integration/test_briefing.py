@@ -538,3 +538,65 @@ def test_notion_odd_responses_are_channel_errors(db):
     with pytest.raises(ChannelError) as e:
         inbox.write(a, "", retry=False)
     assert e.value.kind == "bad_response" and inbox.founder_user_id == ""
+
+
+# ---------------- repair round 2 ----------------
+def test_notion_retry_without_earlier_page_writes_one(db):
+    a = _alert(db)
+    client, calls = notion_mock(existing=None)
+    assert NotionInbox("tok", "db1", "u1", http=client).write(a, "", retry=True) == "page-1"
+    assert any(p.endswith("/query") for _, p, _ in calls)
+    assert any(p.endswith("/pages") for _, p, _ in calls)
+
+
+def test_notion_2xx_without_page_id_is_not_sent(db):
+    a = _alert(db)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/databases/db1"):
+            return httpx.Response(200, json={"properties": {"Name": {"type": "title"}}})
+        return httpx.Response(200, json={})
+
+    inbox = NotionInbox(
+        "tok", "db1", "u1", http=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    with pytest.raises(ChannelError) as e:
+        inbox.write(a, "", retry=False)
+    assert e.value.kind == "bad_response"
+
+
+def test_qa_rejects_timeline_evidence_at_the_exclusive_end(db):
+    ev = Event(kind="edge", actor="t", payload={})
+    db.add(ev)
+    db.commit()
+    w = briefing.Window(ev.created_at - timedelta(hours=1), ev.created_at)
+    problems = briefing.qa_check(
+        db, [("x", briefing.Item("edge", "event", ev.id, ev.created_at))], w
+    )
+    assert any("outside the window" in p for p in problems)
+
+
+def test_late_catch_up_does_not_delay_next_morning(db):
+    notify.put(db, notify.NotifySettings(briefing_time="06:30", timezone="UTC"), "f@x.io")
+    assert briefing.tick(db, DAY1 + timedelta(hours=6), None) is not None  # noon catch-up
+    assert briefing.tick(db, DAY1 + timedelta(days=1, minutes=30), None) is not None  # 06:30 next
+
+
+def test_outage_clock_restarts_after_quiet_hours(db):
+    notify.put(db, notify.NotifySettings(quiet_start="22:00", quiet_end="06:30"), "f@x.io")
+    _alert(db)
+    down = Recorder(fail="http_502")
+    t0 = datetime(2026, 12, 1, 21, 59, tzinfo=UTC)
+    delivery.deliver_due(db, t0, {"notion": down}, "")  # fails before quiet hours
+    delivery.deliver_due(db, t0 + timedelta(minutes=2), {"notion": down}, "")  # held
+    morning = datetime(2026, 12, 2, 6, 31, tzinfo=UTC)
+    delivery.deliver_due(db, morning, {"notion": down}, "")  # fails right after quiet hours
+    assert db.scalar(select(Alert).where(Alert.kind == "notion.unreachable")) is None
+
+
+def test_stop_reason_text_stays_out_of_the_briefing(db):
+    tasks.emit(db, "control.stopped", "f@x.io", payload={"reason": "pasted-opaque-XYZ123"})
+    db.commit()
+    b = briefing.build(db, datetime.now(UTC) + timedelta(seconds=1), "manual")
+    texts = db.scalars(select(BriefingItem.text).where(BriefingItem.briefing_id == b.id)).all()
+    assert "Emergency stop by f@x.io" in texts and not any("XYZ123" in t for t in texts)

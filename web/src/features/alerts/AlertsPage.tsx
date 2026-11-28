@@ -9,15 +9,17 @@ import { AlertRows } from './AlertList'
 export function AlertsPage() {
   const qc = useQueryClient()
   const alerts = useQuery(alertsQuery)
+  const unseen = (alerts.data?.items ?? []).filter((a) => !a.read_at).map((a) => a.id)
   const read = useMutation({
-    mutationFn: () => api.markRead((alerts.data?.items ?? []).filter((a) => !a.read_at).map((a) => a.id)),
+    // only what is listed here; never an empty list (the API reads that as "everything")
+    mutationFn: () => api.markRead(unseen),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }),
   })
   return (
     <div className="mx-auto h-full max-w-3xl overflow-y-auto p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold tracking-tight">Alerts</h1>
-        <Button variant="outline" size="sm" disabled={!alerts.data?.unread || read.isPending} onClick={() => read.mutate()}>
+        <Button variant="outline" size="sm" disabled={unseen.length === 0 || read.isPending} onClick={() => read.mutate()}>
           Mark all read
         </Button>
       </div>

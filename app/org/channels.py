@@ -125,7 +125,8 @@ class NotionInbox:
             {"filter": {"property": "Record", "rich_text": {"equals": alert_id}}, "page_size": 1},
         )
         pages = res.get("results") or []
-        page_id = pages[0].get("id") if isinstance(pages[0], dict) else None
+        first = pages[0] if isinstance(pages, list) and pages else None
+        page_id = first.get("id") if isinstance(first, dict) else None
         return str(page_id) if page_id else None
 
     def write(self, alert: Alert, base_url: str, retry: bool) -> str:
@@ -163,7 +164,10 @@ class NotionInbox:
                 "children": children,
             },
         )
-        return str(page.get("id", ""))
+        page_id = page.get("id")
+        if not page_id:  # a 2xx without a page is not a delivery
+            raise ChannelError("bad_response")
+        return str(page_id)
 
 
 @dataclass

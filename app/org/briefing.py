@@ -24,6 +24,7 @@ from app.db.models import (
     Event,
     ModelUsage,
     ProviderQuota,
+    Role,
     Task,
 )
 from app.gateway.router import Gateway, TaskRef
@@ -129,8 +130,8 @@ def _exceptions(db: Session, w: Window) -> list[Item]:
     ):
         to = (e.payload or {}).get("to")
         if e.kind == "control.stopped":
-            reason = (e.payload or {}).get("reason") or "no reason given"
-            out.append(Item(f"Emergency stop by {e.actor}: {reason}", "event", e.id, e.created_at))
+            # free-text reason stays on the evidence page, never in briefing/Notion text
+            out.append(Item(f"Emergency stop by {e.actor}", "event", e.id, e.created_at))
         elif to in STUCK_STATES:
             title = db.scalar(select(Task.title).where(Task.id == e.task_id)) or "a task"
             out.append(
@@ -241,9 +242,10 @@ def qa_check(db: Session, items: list[tuple[str, Item]], w: Window) -> list[str]
         row = db.get(model, it.evidence_id) if model is not None else None
         if row is None:
             problems.append(f"{section}: missing evidence {ref}")
-        elif it.evidence_kind in TIMELINE and not _in_window(row.created_at, w):
+        elif it.evidence_kind in TIMELINE and not (w.start <= row.created_at < w.end):
             problems.append(f"{section}: evidence outside the window {ref}")
-        if not _in_window(it.occurred_at, w):
+        timeline = it.evidence_kind in TIMELINE
+        if not (_in_window(it.occurred_at, w) and (not timeline or it.occurred_at < w.end)):
             problems.append(f"{section}: time outside the window for {ref}")
     return problems
 
@@ -404,12 +406,12 @@ def build(
         return b
     finally:
         db.rollback()  # anything left half-done above
-        if lit and not _role_busy(db):
-            tasks.set_role_status(db, ROLE, "idle")
+        if lit:
+            # lock the role row first (same order as task runs), then look for a running task
+            db.execute(select(Role.id).where(Role.slug == ROLE).with_for_update())
+            if not _role_busy(db):
+                tasks.set_role_status(db, ROLE, "idle")
         db.commit()
-
-
-SCHEDULED_GAP = timedelta(hours=20)  # a timezone change must not yield a second morning briefing
 
 
 def due(db: Session, now: datetime) -> bool:
@@ -421,9 +423,9 @@ def due(db: Session, now: datetime) -> bool:
     last = db.scalar(
         select(Briefing).where(Briefing.trigger == "scheduler").order_by(Briefing.window_end.desc())
     )
-    if last is None:
-        return True
-    return last.day != local.date() and now - last.window_end >= SCHEDULED_GAP
+    # compare in the CURRENT timezone: after a timezone change, the last briefing may fall on
+    # "today" there even though its stored day differs (no second briefing that morning)
+    return last is None or last.window_end.astimezone(s.tz).date() < local.date()
 
 
 def tick(db: Session, now: datetime, gateway: Gateway | None) -> Briefing | None:

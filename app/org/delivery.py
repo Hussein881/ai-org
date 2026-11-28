@@ -65,6 +65,7 @@ def deliver_due(
             continue
         if quiet and alert.severity != "critical":
             row.next_attempt_at = settings.quiet_ends_after(now)  # critical bypasses quiet hours
+            row.failing_since = None  # the outage clock restarts after quiet hours
             db.commit()
             out.deferred += 1
             continue
