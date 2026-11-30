@@ -4,9 +4,9 @@
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md)
 - Done: S00-S05 `[x]` (S06 moved to Project backlog). Tag phase-b-done. Nothing pushed (no remote use yet)
 - S05 live since 2026-11-28 21:52: daily briefing 06:30 UTC, Notion Inbox delivery working
-- **Active slice: S05b Dashboard refresh, IN PROGRESS (checkpoint, CONTINUE)** on branch `slice/S05b-dashboard`
-  (2 commits). Backend endpoint + all frontend work done, unit tests green. Remaining list: end of
-  docs/state/slices/S05b.md (e2e updates, screenshots, a11y review, full tests, review, merge). Then S07
+- **Active slice: S05b Dashboard refresh, IN PROGRESS (checkpoint, CONTINUE)** on branch `slice/S05b-dashboard`.
+  All build, e2e (23 pass), a11y review and full tests are done. Remaining: independent review
+  (/review-slice + /code-review + reviewer), merge, TASKS [x]. See end of docs/state/slices/S05b.md. Then S07
 - The live worker (aiorg-worker.service) runs from this working tree (main)
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;
   password known only to the founder. Reset: founder runs `uv run python -m app.cli set-password` in their
