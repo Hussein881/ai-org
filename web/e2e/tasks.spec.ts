@@ -19,7 +19,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByLabel('Email').fill(process.env.E2E_EMAIL ?? '')
     await page.getByLabel('Password').fill(process.env.E2E_PASSWORD ?? '')
     await page.getByRole('button', { name: 'Sign in' }).click()
-    await expect(page.getByRole('status')).toContainText('Live')
+    await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
 
     const title = `Echo ${scheme} ${info.project.name} ${Date.now()}`
     await nav(page, info, 'Tasks')
@@ -57,9 +57,9 @@ test('CEO card pulses while the task runs', async ({ page }, info) => {
   await page.getByLabel('Email').fill(process.env.E2E_EMAIL ?? '')
   await page.getByLabel('Password').fill(process.env.E2E_PASSWORD ?? '')
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('status')).toContainText('Live')
+  await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
   await page.goto('/org')
-  await expect(page.getByRole('status')).toContainText('Live')
+  await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
   const res = await page.evaluate(async () => {
     const me = (await (await fetch('/api/auth/me')).json()) as { csrf_token: string }
     await fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrf_token }, body: JSON.stringify({ title: 'pulse check' }) })

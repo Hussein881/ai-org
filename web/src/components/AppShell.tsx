@@ -61,7 +61,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
             to={to}
             activeOptions={{ exact: !!exact }}
             onClick={onNavigate}
-            className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&.active]:bg-sidebar-accent [&.active]:font-medium [&.active]:text-sidebar-accent-foreground"
+            className="flex h-11 items-center gap-2.5 md:h-9 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&.active]:bg-sidebar-accent [&.active]:font-medium [&.active]:text-sidebar-accent-foreground"
           >
             <Icon className="size-4 shrink-0" aria-hidden />
             {label}
@@ -80,7 +80,7 @@ function PhoneMenu() {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
+      <Button variant="ghost" size="icon" className="max-md:size-10 md:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
         <Menu className="size-4" aria-hidden />
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
@@ -118,7 +118,7 @@ function UserMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="ghost" size="icon" aria-label="Account and theme">
+          <Button variant="ghost" size="icon" className="max-md:size-10" aria-label="Account and theme">
             <CircleUser className="size-4" aria-hidden />
           </Button>
         }
@@ -144,6 +144,12 @@ export function AppShell() {
   if (session.data) setCsrf(session.data.csrf_token)
   return (
     <LiveProvider>
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        Skip to main content
+      </a>
       <div className="flex h-dvh bg-background text-foreground">
         <aside className="hidden w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
           <div className="flex h-12 items-center px-5">
@@ -167,7 +173,7 @@ export function AppShell() {
               <UserMenu />
             </div>
           </header>
-          <main className="min-h-0 flex-1">
+          <main id="main" tabIndex={-1} className="min-h-0 flex-1 focus:outline-none">
             <Outlet />
           </main>
         </div>

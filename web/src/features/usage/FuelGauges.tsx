@@ -94,7 +94,11 @@ export function fuelSummary(providers: ProviderGauge[]): { rank: number; text: s
 export function FuelGauges() {
   const q = useQuery({ queryKey: ['usage'], queryFn: api.usage, refetchInterval: 60_000 })
 
-  if (q.isPending) return <Skeleton className="h-8 w-16" aria-label="Loading fuel gauges" />
+  if (q.isPending) return (
+      <Skeleton className="h-8 w-16" role="status">
+        <span className="sr-only">Loading fuel gauges…</span>
+      </Skeleton>
+    )
   if (q.isError)
     return (
       <Button variant="outline" size="sm" onClick={() => void q.refetch()} aria-label="Fuel unavailable. Retry">
@@ -123,7 +127,7 @@ export function FuelGauges() {
         </PopoverHeader>
         {/* The list scrolls on short screens, so it takes keyboard focus. */}
         <div
-          role="group"
+          role="region"
           aria-label="Providers"
           tabIndex={0}
           className="mt-3 min-h-0 space-y-2 overflow-y-auto rounded-md focus-visible:outline-2 focus-visible:outline-ring"

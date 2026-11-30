@@ -175,12 +175,14 @@ function DeliveryForm({ initial }: { initial: NotifySettings }) {
           <Button type="button" variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
             Send a test alert
           </Button>
-          {save.isSuccess && <span role="status" className="text-sm text-muted-foreground">Saved.</span>}
-          {test.isSuccess && (
-            <span role="status" className="text-sm text-muted-foreground">
-              Queued. It should reach Notion within a minute{s.quiet_enabled ? ' (unless it is quiet hours)' : ''}.
-            </span>
-          )}
+          {/* One live region that is always mounted, so screen readers announce changes. */}
+          <span role="status" className="text-sm text-muted-foreground">
+            {test.isSuccess
+              ? `Queued. It should reach Notion within a minute${s.quiet_enabled ? ' (unless it is quiet hours)' : ''}.`
+              : save.isSuccess
+                ? 'Saved.'
+                : ''}
+          </span>
         </div>
         {(save.isError || test.isError) && (
           <Alert variant="destructive" className="sm:col-span-2">

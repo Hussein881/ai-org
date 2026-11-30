@@ -24,7 +24,7 @@ describe('FuelGauges', () => {
   it('shows a loading state, then one Fuel control naming the provider that runs low', async () => {
     vi.spyOn(api, 'usage').mockResolvedValue({ providers: [claude, apiGauge] } satisfies UsageOut)
     wrap(<FuelGauges />)
-    expect(screen.getByLabelText('Loading fuel gauges')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading fuel gauges…')
     expect(await screen.findByRole('button', { name: 'Fuel: Claude API running low' })).toBeInTheDocument()
   })
 

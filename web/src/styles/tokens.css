@@ -117,5 +117,10 @@
   .md-preview th, .md-preview td { border: 1px solid var(--border); padding: 0.25rem 0.5rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Every link gets a visible keyboard focus ring, not only shadcn controls. */
+@layer base {
+  a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 2px; }
 }

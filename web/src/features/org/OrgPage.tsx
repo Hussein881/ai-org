@@ -17,7 +17,7 @@ const nodeTypes = { role: RoleNode, founder: FounderNode }
 function Ticker({ events }: { events: ReturnType<typeof useLive>['ticker'] }) {
   const recent = events.slice(-3).reverse()
   return (
-    <div role="log" aria-label="Activity" aria-live="polite" className="flex h-10 items-center gap-4 overflow-hidden border-t px-4 text-xs text-muted-foreground max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:bg-background">
+    <div role="log" aria-label="Activity" aria-live="polite" aria-relevant="additions" className="flex h-10 items-center gap-4 overflow-hidden border-t px-4 text-xs text-muted-foreground max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:bg-background">
       {recent.length === 0 ? <span>No activity yet. Assign a task to the CEO to see it here.</span> : recent.map((e) => (
         <span key={e.seq} className="truncate">{eventText(e)}</span>
       ))}
@@ -128,6 +128,7 @@ export function OrgPage() {
             data-testid="org-chart"
           >
             <ReactFlow
+              aria-label="Organization chart. Each role is a button that opens its card."
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}

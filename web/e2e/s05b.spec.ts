@@ -9,7 +9,7 @@ async function login(page: Page) {
   await page.getByLabel('Email').fill(process.env.E2E_EMAIL ?? '')
   await page.getByLabel('Password').fill(process.env.E2E_PASSWORD ?? '')
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('status').first()).toContainText('Live')
+  await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
 }
 
 for (const scheme of ['light', 'dark'] as const) {
