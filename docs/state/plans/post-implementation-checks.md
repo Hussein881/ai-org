@@ -26,3 +26,10 @@ Priority order: the first three matter most for unattended running.
 ## Earlier accepted residuals (unchanged)
 SIGTERM path still takes the process mutex (bounded by systemd stop timeout). Founder design note:
 the key-holding service runs working-tree code (S00, needs founder acceptance).
+
+## S05 residuals (Codex-accepted; re-check before S14)
+- DST fall-back repeated hour: one false "Notion down" alert possible per year (notify.py quiet_between).
+- ntfy has no idempotency key: a crash between send and commit can repeat one push (delivery.py).
+- An event committed late with an earlier created_at can fall outside both briefing windows (briefing.py).
+- model_usage.data_class stores `public`, not the call's effective class (ledger; check uses provider today).
+- Constitution (founder_private) makes free-tier routes unreachable for every call: revisit before backlog P1.

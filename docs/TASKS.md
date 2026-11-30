@@ -96,7 +96,7 @@ Skills: plan K4 · K15 K16 K17 · review K2 K3 K19 · finish K18 (incl. TDD)  (I
 ---
 ## Phase C: Organization basics (right after hands-free)
 
-### S05: Constitution, Chief of Staff status briefing, alerts `[~]`
+### S05: Constitution, Chief of Staff status briefing, alerts `[x]` (review partial; phone mention failed, ntfy pending founder config; see slice record)
 Tier T1 · Model `sonnet` · Review `codex` · Depends S04
 Founder gate: G4 (Constitution)
 Read: ARCH §Memory §Briefing and alerts §Gateway, SETUP §2 (Notion)
