@@ -20,25 +20,19 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('status')).toContainText('Live')
 
     const phone = info.project.name === 'phone'
-    if (phone) {
-      await expect(page.getByRole('button', { name: 'Fuel', exact: true })).toBeVisible()
-    } else {
-      const group = page.getByRole('group', { name: 'Fuel gauges' })
-      // the pill shows whichever policy limit is busiest, which depends on today's traffic
-      await expect(group.getByRole('button', { name: /Claude subscription: \d+ of (80 calls today|20 calls per 5 hours)/ })).toBeVisible()
-      await expect(group.getByRole('button', { name: /Claude API: \$[\d.]+ of \$30\.00 this month/ })).toBeVisible()
-      await expect(group.getByRole('button', { name: /Codex/ })).toBeVisible()
-      await expect(group.getByRole('button', { name: /Gemini/ })).toBeVisible()
-      await expect(group.getByRole('button', { name: /OpenRouter/ })).toBeVisible()
-    }
+    // one compact control in the header; its name says how the providers are doing
+    const fuel = page.getByRole('button', { name: /^Fuel: / })
+    await expect(fuel).toBeVisible()
     await page.screenshot({ path: `${SHOTS}/gauges-${info.project.name}-${scheme}.png` })
     expect(serious((await new AxeBuilder({ page }).analyze()).violations)).toEqual([])
 
-    // detail sheet lists every provider, including the disabled one
-    await (phone ? page.getByRole('button', { name: 'Fuel', exact: true }) : page.getByRole('group', { name: 'Fuel gauges' }).getByRole('button', { name: /Codex/ })).click()
+    // the popover lists every provider with full labels, including the disabled one
+    await fuel.click()
     const sheet = page.getByRole('dialog')
     await expect(sheet.getByRole('region', { name: 'OpenAI' })).toContainText('Disabled')
     await expect(sheet.getByRole('region', { name: 'Claude API' })).toContainText('$')
+    await expect(sheet.getByRole('region', { name: 'Claude subscription' })).toContainText(/per 5 hours|today/)
+    for (const n of ['Codex', 'Gemini', 'OpenRouter']) await expect(sheet.getByRole('region', { name: new RegExp(n) })).toBeVisible()
     await page.waitForTimeout(600)
     await page.screenshot({ path: `${SHOTS}/gauges-open-${info.project.name}-${scheme}.png` })
     expect(serious((await new AxeBuilder({ page }).analyze()).violations)).toEqual([])
@@ -47,6 +41,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
     // role drawer shows the route and today's calls
     if (!phone) {
+      await page.goto('/org')
       await page.getByRole('button', { name: /CEO/ }).click()
       const drawer = page.getByRole('dialog')
       await expect(drawer.getByText('Calls today')).toBeVisible()

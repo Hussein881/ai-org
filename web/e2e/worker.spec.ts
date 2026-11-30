@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
+import { nav } from './helpers'
 
 const SHOTS = '../artifacts/screens/S04'
 const serious = (v: { impact?: string | null }[]) => v.filter((x) => ['serious', 'critical'].includes(x.impact ?? ''))
@@ -41,7 +42,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('img', { name: 'Work stopped' })).toBeVisible()
 
     // while stopped, a new task waits
-    await page.getByRole('link', { name: 'Tasks' }).click()
+    await nav(page, info, 'Tasks')
     const title = `held ${scheme} ${info.project.name} ${Date.now()}`
     await page.getByLabel('Task', { exact: true }).fill(title)
     await page.getByRole('button', { name: 'Assign to CEO' }).click()
@@ -55,7 +56,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('img', { name: 'Worker alive' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Done' })).toContainText(title, { timeout: 30_000 })
 
-    await page.getByRole('link', { name: 'Failed', exact: true }).click()
+    await nav(page, info, 'Failed')
     await expect(page.getByRole('heading', { name: 'Failed tasks' })).toBeVisible()
     await expect(page.getByText(/may or may not have gone through|No failed tasks/).first()).toBeVisible()
     await shot('failed')

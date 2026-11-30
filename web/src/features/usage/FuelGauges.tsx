@@ -116,12 +116,18 @@ export function FuelGauges() {
           </Button>
         }
       />
-      <PopoverContent align="end" className="max-h-[min(36rem,calc(100dvh-5rem))] w-[min(26rem,calc(100vw-1rem))] overflow-y-auto p-3">
+      <PopoverContent align="end" className="flex max-h-[min(36rem,calc(100dvh-5rem))] w-[min(26rem,calc(100vw-1rem))] flex-col p-3">
         <PopoverHeader>
           <PopoverTitle>Fuel</PopoverTitle>
           <PopoverDescription>How much of each model allowance has been used.</PopoverDescription>
         </PopoverHeader>
-        <div className="mt-3 space-y-2">
+        {/* The list scrolls on short screens, so it takes keyboard focus. */}
+        <div
+          role="group"
+          aria-label="Providers"
+          tabIndex={0}
+          className="mt-3 min-h-0 space-y-2 overflow-y-auto rounded-md focus-visible:outline-2 focus-visible:outline-ring"
+        >
           {q.data.providers.length === 0 ? (
             <p className="text-sm text-muted-foreground">No providers configured.</p>
           ) : (

@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
+import { nav } from './helpers'
 
 const EMAIL = process.env.E2E_EMAIL ?? ''
 const PASSWORD = process.env.E2E_PASSWORD ?? ''
@@ -30,7 +31,11 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByLabel('Password').fill(PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 
+    // the org chart moved to /org
+    await nav(page, info, 'Org chart')
+    await expect(page).toHaveURL(/\/org$/)
     const phone = info.project.name === 'phone'
     const card = phone
       ? page.getByRole('list', { name: 'Roles' }).getByRole('button', { name: /CEO/ })

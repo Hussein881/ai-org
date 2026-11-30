@@ -165,7 +165,7 @@ export function TodayPage() {
               {roles.isError && <Failed what="roles" retry={() => void roles.refetch()} />}
               {tasks.data && roles.data && running.length === 0 && working.length === 0 && (
                 <Empty>
-                  Nothing is running. <Link to="/tasks" className="text-primary underline-offset-4 hover:underline">Assign a task</Link> to put the org to work.
+                  Nothing is running. <Link to="/tasks" className="text-primary underline underline-offset-4">Assign a task</Link> to put the org to work.
                 </Empty>
               )}
               {(running.length > 0 || working.length > 0) && (
