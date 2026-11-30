@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import current_session
 from app.config import get_settings
-from app.db.models import ModelUsage, Role, RoleVersion
+from app.db.models import Event, ModelUsage, Role, RoleVersion
 from app.db.session import get_db
 from app.gateway import ledger
 from app.gateway.ledger import day_start
@@ -61,6 +62,56 @@ def _out(db: Session, role: Role) -> RoleOut:
 @router.get("", response_model=list[RoleOut])
 def list_roles(db: Session = Depends(get_db)) -> list[RoleOut]:
     return [_out(db, r) for r in db.scalars(select(Role).order_by(Role.created_at, Role.slug))]
+
+
+class RoleActivity(BaseModel):
+    slug: str
+    calls_today: int
+    last_event_kind: str | None
+    last_event_at: datetime | None
+
+
+@router.get("/activity", response_model=list[RoleActivity])
+def roles_activity(db: Session = Depends(get_db)) -> list[RoleActivity]:
+    """Read-only summary for the org cards: calls today and the latest event per role."""
+    policy = cached_policy(get_settings().model_policy_path)
+    slugs = list(db.scalars(select(Role.slug).order_by(Role.created_at, Role.slug)))
+    calls = dict(
+        db.execute(
+            select(ModelUsage.role, func.count())
+            .where(
+                ModelUsage.role.in_(slugs),
+                ModelUsage.reserved_at >= day_start(utcnow(), policy.day_tz),
+                ledger.counts_toward_limits(),
+            )
+            .group_by(ModelUsage.role)
+        )
+        .tuples()
+        .all()
+    )
+    latest = (
+        select(Event.actor, func.max(Event.seq).label("seq"))
+        .where(Event.actor.in_(slugs))
+        .group_by(Event.actor)
+        .subquery()
+    )
+    last = {
+        actor: (kind, at)
+        for actor, kind, at in db.execute(
+            select(Event.actor, Event.kind, Event.created_at).join(
+                latest, (Event.actor == latest.c.actor) & (Event.seq == latest.c.seq)
+            )
+        ).tuples()
+    }
+    return [
+        RoleActivity(
+            slug=s,
+            calls_today=int(calls.get(s, 0)),
+            last_event_kind=last.get(s, (None, None))[0],
+            last_event_at=last.get(s, (None, None))[1],
+        )
+        for s in slugs
+    ]
 
 
 @router.get("/{slug}", response_model=RoleDetail)

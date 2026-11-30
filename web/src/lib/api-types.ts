@@ -355,6 +355,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/roles/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Roles Activity
+         * @description Read-only summary for the org cards: calls today and the latest event per role.
+         */
+        get: operations["roles_activity_api_roles_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/roles/{slug}": {
         parameters: {
             query?: never;
@@ -811,6 +831,17 @@ export interface components {
             all: boolean;
             /** Ids */
             ids?: string[];
+        };
+        /** RoleActivity */
+        RoleActivity: {
+            /** Calls Today */
+            calls_today: number;
+            /** Last Event At */
+            last_event_at: string | null;
+            /** Last Event Kind */
+            last_event_kind: string | null;
+            /** Slug */
+            slug: string;
         };
         /** RoleDetail */
         RoleDetail: {
@@ -1542,6 +1573,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoleOut"][];
+                };
+            };
+        };
+    };
+    roles_activity_api_roles_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleActivity"][];
                 };
             };
         };
