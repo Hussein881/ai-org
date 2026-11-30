@@ -1,28 +1,106 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
+import {
+  Bell,
+  CircleUser,
+  House,
+  ListChecks,
+  Menu,
+  Network,
+  Newspaper,
+  Settings,
+  TriangleAlert,
+  type LucideIcon,
+} from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { WorkerControls } from '@/features/admin/WorkerControls'
 import { FuelGauges } from '@/features/usage/FuelGauges'
 import { AlertBell } from '@/features/alerts/AlertBell'
 import { LiveProvider, useLive } from '@/features/live/LiveContext'
 import { api, setCsrf } from '@/lib/api'
 
+type NavItem = { to: string; label: string; icon: LucideIcon; exact?: boolean }
+const NAV: NavItem[] = [
+  { to: '/', label: 'Today', icon: House, exact: true },
+  { to: '/org', label: 'Org chart', icon: Network },
+  { to: '/tasks', label: 'Tasks', icon: ListChecks },
+  { to: '/briefings', label: 'Briefings', icon: Newspaper },
+  { to: '/alerts', label: 'Alerts', icon: Bell },
+  { to: '/failed', label: 'Failed', icon: TriangleAlert },
+  { to: '/settings', label: 'Settings', icon: Settings },
+]
+
 function ConnDot() {
   const { conn } = useLive()
   return (
-    <span role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <span className={`size-2 rounded-full ${conn === 'live' ? 'bg-status-working' : 'bg-status-waiting'}`} />
-      {conn === 'live' ? 'Live' : conn === 'connecting' ? 'Connecting' : 'Reconnecting'}
+    <span role="status" className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+      <span aria-hidden className={`size-2 rounded-full ${conn === 'live' ? 'bg-status-working' : 'bg-status-waiting'}`} />
+      <span className="max-sm:sr-only">{conn === 'live' ? 'Live' : conn === 'connecting' ? 'Connecting' : 'Reconnecting'}</span>
     </span>
   )
 }
 
-export function AppShell() {
+function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <ul className="space-y-0.5">
+      {NAV.map(({ to, label, icon: Icon, exact }) => (
+        <li key={to}>
+          <Link
+            to={to}
+            activeOptions={{ exact: !!exact }}
+            onClick={onNavigate}
+            className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&.active]:bg-sidebar-accent [&.active]:font-medium [&.active]:text-sidebar-accent-foreground"
+          >
+            <Icon className="size-4 shrink-0" aria-hidden />
+            {label}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Brand() {
+  return <span className="text-[0.9375rem] font-semibold tracking-tight">AI Org</span>
+}
+
+function PhoneMenu() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
+        <Menu className="size-4" aria-hidden />
+      </Button>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="left" className="w-64 bg-sidebar">
+          <SheetHeader>
+            <SheetTitle>AI Org</SheetTitle>
+          </SheetHeader>
+          <nav aria-label="Main" className="px-3">
+            <NavLinks onNavigate={() => setOpen(false)} />
+          </nav>
+        </SheetContent>
+      </Sheet>
+    </>
+  )
+}
+
+function UserMenu() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const session = useQuery({ queryKey: ['session'], queryFn: api.me })
-  if (session.data) setCsrf(session.data.csrf_token)
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
   const logout = useMutation({
     mutationFn: api.logout,
@@ -31,41 +109,71 @@ export function AppShell() {
       void navigate({ to: '/login' })
     },
   })
-  const toggle = () => {
-    const next = !dark
+  const setTheme = (next: boolean) => {
     document.documentElement.classList.toggle('dark', next)
     localStorage.setItem('theme', next ? 'dark' : 'light')
     setDark(next)
   }
   return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button variant="ghost" size="icon" aria-label="Account and theme">
+            <CircleUser className="size-4" aria-hidden />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuGroup>
+          {session.data && <DropdownMenuLabel className="truncate">{session.data.email}</DropdownMenuLabel>}
+          <DropdownMenuCheckboxItem checked={dark} onCheckedChange={(v) => setTheme(v)}>
+            Dark mode
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => logout.mutate()} disabled={logout.isPending}>
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+export function AppShell() {
+  const session = useQuery({ queryKey: ['session'], queryFn: api.me })
+  if (session.data) setCsrf(session.data.csrf_token)
+  return (
     <LiveProvider>
-    <div className="flex h-dvh flex-col bg-background text-foreground">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
-        <nav aria-label="Main" className="flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap">
-          <span className="font-semibold tracking-tight">AI Org</span>
-          <Link to="/" className="text-sm text-muted-foreground hover:text-foreground [&.active]:font-medium [&.active]:text-foreground">Org chart</Link>
-          <Link to="/tasks" className="text-sm text-muted-foreground hover:text-foreground [&.active]:font-medium [&.active]:text-foreground">Tasks</Link>
-          <Link to="/failed" className="text-sm text-muted-foreground hover:text-foreground [&.active]:font-medium [&.active]:text-foreground">Failed</Link>
-          <Link to="/briefings" className="text-sm text-muted-foreground hover:text-foreground [&.active]:font-medium [&.active]:text-foreground">Briefings</Link>
-          <Link to="/settings" className="text-sm text-muted-foreground hover:text-foreground [&.active]:font-medium [&.active]:text-foreground">Settings</Link>
-        </nav>
-        <div className="flex flex-wrap items-center gap-2">
-          <FuelGauges />
-          <WorkerControls />
-          <AlertBell />
-          <ConnDot />
-          <Button variant="ghost" size="sm" onClick={toggle} aria-pressed={dark}>
-            {dark ? 'Light mode' : 'Dark mode'}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => logout.mutate()}>
-            Sign out
-          </Button>
+      <div className="flex h-dvh bg-background text-foreground">
+        <aside className="hidden w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
+          <div className="flex h-12 items-center px-5">
+            <Brand />
+          </div>
+          <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-2">
+            <NavLinks />
+          </nav>
+        </aside>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex h-12 shrink-0 items-center gap-1 border-b px-2 sm:gap-2 md:px-5">
+            <PhoneMenu />
+            <span className="md:hidden">
+              <Brand />
+            </span>
+            <div className="ml-auto flex items-center gap-1 sm:gap-2">
+              <ConnDot />
+              <WorkerControls />
+              <FuelGauges />
+              <AlertBell />
+              <UserMenu />
+            </div>
+          </header>
+          <main className="min-h-0 flex-1">
+            <Outlet />
+          </main>
         </div>
-      </header>
-      <main className="min-h-0 flex-1">
-        <Outlet />
-      </main>
-    </div>
+        {/* Right-side slot reserved for S07's chat panel. */}
+        <div data-slot="right-panel" className="contents" />
+      </div>
     </LiveProvider>
   )
 }

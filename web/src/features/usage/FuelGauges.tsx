@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Fuel } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, type ProviderGauge } from '@/lib/api'
 
@@ -42,28 +42,7 @@ export function describe(p: ProviderGauge): string {
   return `${p.label}: ${fmt(l.unit, l.used)} of ${fmt(l.unit, l.limit)}${unit} ${windowLabel(l.window)}, ${STATUS_TEXT[p.status]?.toLowerCase()}, ${resetText(l.resets_at)}`
 }
 
-function Pill({ p, onOpen }: { p: ProviderGauge; onOpen: () => void }) {
-  const l = primaryLimit(p)
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={describe(p)}
-      className="flex w-24 flex-col gap-1 rounded-md px-1.5 py-1 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      <span className="truncate text-muted-foreground" aria-hidden>
-        {p.label}
-      </span>
-      <Progress
-        value={l ? pctOf(l.used, l.limit) : 0}
-        aria-label={`${p.label} usage`}
-        className={BAR[p.status] ?? BAR.ok}
-      />
-    </button>
-  )
-}
-
-function Detail({ p }: { p: ProviderGauge }) {
+export function Detail({ p }: { p: ProviderGauge }) {
   return (
     <section className="space-y-2 rounded-lg border p-3" aria-label={p.label}>
       <h3 className="flex items-center justify-between text-sm font-medium">
@@ -98,43 +77,58 @@ function Detail({ p }: { p: ProviderGauge }) {
   )
 }
 
+const RANK: Record<string, number> = { ok: 0, disabled: 0, warn: 1, blocked: 2, exhausted: 2 }
+const DOT: Record<string, string> = { 0: 'bg-status-ok', 1: 'bg-status-waiting', 2: 'bg-status-blocked' }
+
+/** One-line state for the header control: the worst enabled provider decides. */
+export function fuelSummary(providers: ProviderGauge[]): { rank: number; text: string } {
+  const shown = providers.filter((p) => p.enabled)
+  const worst = shown.reduce((m, p) => Math.max(m, RANK[p.status] ?? 0), 0)
+  const bad = shown.filter((p) => (RANK[p.status] ?? 0) > 0)
+  if (!shown.length) return { rank: 0, text: 'no providers enabled' }
+  if (!bad.length) return { rank: 0, text: 'all providers OK' }
+  return { rank: worst, text: bad.map((p) => `${p.label} ${STATUS_TEXT[p.status]?.toLowerCase()}`).join(', ') }
+}
+
+/** Header "Fuel" control: one button, a popover with every provider's full gauges. */
 export function FuelGauges() {
   const q = useQuery({ queryKey: ['usage'], queryFn: api.usage, refetchInterval: 60_000 })
-  const [open, setOpen] = useState(false)
 
-  if (q.isPending) return <Skeleton className="h-8 w-24" aria-label="Loading fuel gauges" />
+  if (q.isPending) return <Skeleton className="h-8 w-16" aria-label="Loading fuel gauges" />
   if (q.isError)
     return (
-      <Button variant="outline" size="sm" onClick={() => void q.refetch()}>
-        Fuel unavailable. Retry
+      <Button variant="outline" size="sm" onClick={() => void q.refetch()} aria-label="Fuel unavailable. Retry">
+        <Fuel className="size-4" aria-hidden />
+        <span className="max-sm:sr-only">Retry</span>
       </Button>
     )
-  const shown = q.data.providers.filter((p) => p.enabled)
+  const sum = fuelSummary(q.data.providers)
   return (
-    <>
-      <div role="group" aria-label="Fuel gauges" className="hidden items-center gap-1 sm:flex">
-        {shown.map((p) => (
-          <Pill key={p.provider} p={p} onOpen={() => setOpen(true)} />
-        ))}
-      </div>
-      <Button variant="outline" size="sm" className="sm:hidden" onClick={() => setOpen(true)}>
-        Fuel
-      </Button>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>Fuel</SheetTitle>
-            <SheetDescription>How much of each model allowance has been used.</SheetDescription>
-          </SheetHeader>
-          <div className="space-y-3 px-4 pb-6">
-            {q.data.providers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No providers configured.</p>
-            ) : (
-              q.data.providers.map((p) => <Detail key={p.provider} p={p} />)
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
-    </>
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button variant="ghost" size="sm" aria-label={`Fuel: ${sum.text}`} className="gap-1.5" data-testid="fuel">
+            <span className="relative">
+              <Fuel className="size-4" aria-hidden />
+              <span aria-hidden className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-background ${DOT[sum.rank]}`} />
+            </span>
+            <span className="max-sm:hidden">Fuel</span>
+          </Button>
+        }
+      />
+      <PopoverContent align="end" className="max-h-[min(36rem,calc(100dvh-5rem))] w-[min(26rem,calc(100vw-1rem))] overflow-y-auto p-3">
+        <PopoverHeader>
+          <PopoverTitle>Fuel</PopoverTitle>
+          <PopoverDescription>How much of each model allowance has been used.</PopoverDescription>
+        </PopoverHeader>
+        <div className="mt-3 space-y-2">
+          {q.data.providers.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No providers configured.</p>
+          ) : (
+            q.data.providers.map((p) => <Detail key={p.provider} p={p} />)
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }

@@ -6,7 +6,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { PageHeader } from '@/components/PageHeader'
+import { ago, exact } from '@/lib/time'
+import { Search } from 'lucide-react'
 import { api, type Task } from '@/lib/api'
 import { taskNote } from './note'
 
@@ -18,6 +22,53 @@ const COLUMNS: { title: string; statuses: string[] }[] = [
 ]
 
 export const statusLabel = (s: string) => s.replace(/_/g, ' ')
+export const DONE_LIMIT = 20
+
+export type TaskFilter = { q: string; assignee: string; status: string }
+export const ALL = 'all'
+
+/** Title search (case-insensitive) plus exact assignee/status filters; 'all' matches anything. */
+export function filterTasks(tasks: Task[], f: TaskFilter): Task[] {
+  const q = f.q.trim().toLowerCase()
+  return tasks.filter(
+    (t) =>
+      (!q || t.title.toLowerCase().includes(q)) &&
+      (f.assignee === ALL || t.assignee === f.assignee) &&
+      (f.status === ALL || t.status === f.status),
+  )
+}
+
+/** Column items, most recently updated first; Done is capped unless showAll. */
+export function columnItems(tasks: Task[], statuses: string[], cap: number | null): { items: Task[]; hidden: number } {
+  const all = tasks.filter((t) => statuses.includes(t.status)).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  return cap === null || all.length <= cap ? { items: all, hidden: 0 } : { items: all.slice(0, cap), hidden: all.length - cap }
+}
+
+const options = (values: string[], allLabel: string, label: (v: string) => string = (v) => v) => [
+  { value: ALL, label: allLabel },
+  ...[...new Set(values)].sort().map((v) => ({ value: v, label: label(v) })),
+]
+
+function FilterSelect({ id, label, value, onChange, items }: {
+  id: string
+  label: string
+  value: string
+  onChange: (v: string) => void
+  items: { value: string; label: string }[]
+}) {
+  return (
+    <Select items={items} value={value} onValueChange={(v) => onChange((v as string | null) ?? ALL)}>
+      <SelectTrigger id={id} aria-label={label} className="min-w-36">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((i) => (
+          <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
 
 function TaskForm() {
   const qc = useQueryClient()
@@ -63,11 +114,14 @@ function TaskCard({ task }: { task: Task }) {
   const note = taskNote(task)
   return (
     <li>
-      <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="block rounded-lg border bg-card p-3 hover:border-primary focus-visible:outline-2 focus-visible:outline-ring">
-        <span className="font-medium">{task.title}</span>
-        <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+      <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="block rounded-lg border bg-card p-3 hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
+        <span className="font-medium break-words">{task.title}</span>
+        <span className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
           <Badge variant="secondary">{statusLabel(task.status)}</Badge>
-          {task.assignee}
+          <span className="truncate">{task.assignee}</span>
+          <time dateTime={task.updated_at} title={`Updated ${exact(task.updated_at)}`} className="ml-auto shrink-0 tabular-nums">
+            {ago(task.updated_at)}
+          </time>
         </span>
         {note && <span className="mt-1 block text-xs text-muted-foreground">{note}</span>}
       </Link>
@@ -77,36 +131,94 @@ function TaskCard({ task }: { task: Task }) {
 
 export function TasksPage() {
   const tasks = useQuery({ queryKey: ['tasks'], queryFn: api.tasks })
+  const [f, setF] = useState<TaskFilter>({ q: '', assignee: ALL, status: ALL })
+  const [showAllDone, setShowAllDone] = useState(false)
+  const shown = tasks.data ? filterTasks(tasks.data, f) : []
+  const filtering = f.q.trim() !== '' || f.assignee !== ALL || f.status !== ALL
   return (
-    <div className="h-full space-y-4 overflow-y-auto p-4">
-      <TaskForm />
-      {tasks.isPending && <Skeleton className="h-40 w-full" />}
-      {tasks.isError && (
-        <Alert variant="destructive" role="alert">
-          <AlertDescription>
-            Could not load tasks: {tasks.error.message}{' '}
-            <Button size="sm" variant="outline" onClick={() => void tasks.refetch()}>Try again</Button>
-          </AlertDescription>
-        </Alert>
-      )}
-      {tasks.data && tasks.data.length === 0 && (
-        <p className="text-muted-foreground">No tasks yet. Assign one to the CEO above and watch it move across the board.</p>
-      )}
-      {tasks.data && tasks.data.length > 0 && (
-        <div className="grid gap-4 md:grid-cols-4">
-          {COLUMNS.map((col) => {
-            const items = tasks.data.filter((t) => col.statuses.includes(t.status))
-            return (
-              <section key={col.title} aria-label={col.title}>
-                <h2 className="mb-2 text-sm font-medium">
-                  {col.title} <span className="text-muted-foreground">({items.length})</span>
-                </h2>
-                <ul className="space-y-2">{items.map((t) => <TaskCard key={t.id} task={t} />)}</ul>
-              </section>
-            )
-          })}
-        </div>
-      )}
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 md:px-8">
+        <PageHeader title="Tasks" description="Assign work to the CEO and follow it across the board." />
+        <TaskForm />
+        {tasks.isPending && <Skeleton className="h-40 w-full" />}
+        {tasks.isError && (
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>
+              Could not load tasks: {tasks.error.message}{' '}
+              <Button size="sm" variant="outline" onClick={() => void tasks.refetch()}>Try again</Button>
+            </AlertDescription>
+          </Alert>
+        )}
+        {tasks.data && tasks.data.length === 0 && (
+          <p className="text-muted-foreground">No tasks yet. Assign one to the CEO above and watch it move across the board.</p>
+        )}
+        {tasks.data && tasks.data.length > 0 && (
+          <>
+            <div role="search" aria-label="Filter tasks" className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-64">
+                <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  aria-label="Search tasks by title"
+                  placeholder="Search tasks"
+                  className="pl-8"
+                  value={f.q}
+                  onChange={(e) => setF({ ...f, q: e.target.value })}
+                />
+              </div>
+              <FilterSelect
+                id="filter-assignee"
+                label="Assignee"
+                value={f.assignee}
+                onChange={(assignee) => setF({ ...f, assignee })}
+                items={options(tasks.data.map((t) => t.assignee), 'All assignees')}
+              />
+              <FilterSelect
+                id="filter-status"
+                label="Status"
+                value={f.status}
+                onChange={(status) => setF({ ...f, status })}
+                items={options(tasks.data.map((t) => t.status), 'All statuses', statusLabel)}
+              />
+              {filtering && (
+                <Button variant="ghost" size="sm" onClick={() => setF({ q: '', assignee: ALL, status: ALL })}>
+                  Clear filters
+                </Button>
+              )}
+              <p className="text-xs text-muted-foreground sm:ml-auto" aria-live="polite">
+                {filtering ? `${shown.length} of ${tasks.data.length} tasks` : `${tasks.data.length} tasks`}
+              </p>
+            </div>
+            {filtering && shown.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No tasks match these filters.</p>
+            ) : (
+              <div className="grid gap-5 md:grid-cols-4">
+                {COLUMNS.map((col) => {
+                  const done = col.title === 'Done'
+                  const { items, hidden } = columnItems(shown, col.statuses, done && !showAllDone ? DONE_LIMIT : null)
+                  return (
+                    <section key={col.title} aria-label={col.title} className={items.length === 0 ? 'max-md:hidden' : ''}>
+                      <h2 className="mb-2 flex items-baseline gap-1.5 text-section">
+                        {col.title} <span className="text-sm font-normal text-muted-foreground tabular-nums">{items.length + hidden}</span>
+                      </h2>
+                      {items.length === 0 ? (
+                        <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">Nothing here</p>
+                      ) : (
+                        <ul className="space-y-2">{items.map((t) => <TaskCard key={t.id} task={t} />)}</ul>
+                      )}
+                      {done && (hidden > 0 || showAllDone) && (
+                        <Button variant="ghost" size="sm" className="mt-2 w-full" onClick={() => setShowAllDone(!showAllDone)}>
+                          {showAllDone ? `Show the latest ${DONE_LIMIT}` : `Show all ${items.length + hidden}`}
+                        </Button>
+                      )}
+                    </section>
+                  )
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   )
 }

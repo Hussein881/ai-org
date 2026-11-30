@@ -26,6 +26,15 @@
   --status-waiting: oklch(0.68 0.15 75);
   --status-blocked: oklch(0.55 0.2 27);
   --status-founder: oklch(0.5 0.18 305);
+  /* sidebar: one step deeper than the page, so the canvas reads as the work surface */
+  --sidebar: oklch(0.955 0.01 240);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: oklch(0.91 0.02 215);
+  --sidebar-accent-foreground: oklch(0.3 0.06 205);
+  --sidebar-border: var(--border);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-ring: var(--ring);
 }
 .dark {
   --background: oklch(0.16 0.015 245);
@@ -52,6 +61,14 @@
   --status-waiting: oklch(0.8 0.14 80);
   --status-blocked: oklch(0.7 0.19 25);
   --status-founder: oklch(0.72 0.15 305);
+  --sidebar: oklch(0.14 0.015 245);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: oklch(0.24 0.03 220);
+  --sidebar-accent-foreground: oklch(0.86 0.07 195);
+  --sidebar-border: oklch(0.28 0.02 245);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-ring: var(--ring);
 }
 @theme inline {
   --color-status-idle: var(--status-idle);
@@ -60,6 +77,44 @@
   --color-status-waiting: var(--status-waiting);
   --color-status-blocked: var(--status-blocked);
   --color-status-founder: var(--status-founder);
+}
+/* Type scale (S05b): page title, section title; body is text-sm, meta text-xs. */
+@utility text-page {
+  font-size: 1.375rem;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+@utility text-section {
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  font-weight: 600;
+}
+/* Today's lead sentence: the one large type moment in the app. */
+@utility text-lead {
+  font-size: clamp(1.625rem, 1.2rem + 1.4vw, 2.25rem);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+/* Rendered Markdown (constitution preview). Raw HTML is never rendered. */
+@layer components {
+  .md-preview { font-size: 0.875rem; line-height: 1.6; }
+  .md-preview > * + * { margin-top: 0.75em; }
+  .md-preview h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
+  .md-preview h2 { font-size: 1.0625rem; font-weight: 600; margin-top: 1.25em; }
+  .md-preview h3 { font-size: 0.9375rem; font-weight: 600; margin-top: 1em; }
+  .md-preview ul { list-style: disc; padding-left: 1.25rem; }
+  .md-preview ol { list-style: decimal; padding-left: 1.25rem; }
+  .md-preview li + li { margin-top: 0.25em; }
+  .md-preview a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+  .md-preview code { font-family: ui-monospace, monospace; font-size: 0.8125rem; background: var(--muted); padding: 0.1em 0.3em; border-radius: 0.25rem; }
+  .md-preview pre { background: var(--muted); padding: 0.75rem; border-radius: 0.5rem; overflow-x: auto; }
+  .md-preview pre code { background: none; padding: 0; }
+  .md-preview blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
+  .md-preview hr { border-color: var(--border); }
+  .md-preview table { border-collapse: collapse; }
+  .md-preview th, .md-preview td { border: 1px solid var(--border); padding: 0.25rem 0.5rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

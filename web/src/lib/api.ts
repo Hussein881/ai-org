@@ -2,6 +2,7 @@ import type { components } from '@/lib/api-types'
 
 export type Role = components['schemas']['RoleOut']
 export type RoleDetail = components['schemas']['RoleDetail']
+export type RoleActivity = components['schemas']['RoleActivity']
 export type Task = components['schemas']['TaskOut']
 export type TaskDetail = components['schemas']['TaskDetail']
 export type OrgEvent = components['schemas']['EventOut']
@@ -59,6 +60,7 @@ export const api = {
     }),
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
   roles: () => request<Role[]>('/api/roles'),
+  rolesActivity: () => request<RoleActivity[]>('/api/roles/activity'),
   tasks: () => request<Task[]>('/api/tasks'),
   task: (id: string) => request<TaskDetail>(`/api/tasks/${encodeURIComponent(id)}`),
   createTask: (title: string, description: string) =>

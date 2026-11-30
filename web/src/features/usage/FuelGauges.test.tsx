@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, type ProviderGauge, type UsageOut } from '@/lib/api'
-import { FuelGauges, describe as describeGauge } from './FuelGauges'
+import { FuelGauges, describe as describeGauge, fuelSummary } from './FuelGauges'
 
 const claude: ProviderGauge = {
   provider: 'claude_cli', label: 'Claude subscription', enabled: true, pricing_basis: 'subscription',
@@ -21,12 +21,11 @@ const wrap = (ui: React.ReactElement) => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('FuelGauges', () => {
-  it('shows a loading state, then accessible gauges with real numbers', async () => {
+  it('shows a loading state, then one Fuel control naming the provider that runs low', async () => {
     vi.spyOn(api, 'usage').mockResolvedValue({ providers: [claude, apiGauge] } satisfies UsageOut)
     wrap(<FuelGauges />)
     expect(screen.getByLabelText('Loading fuel gauges')).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: /Claude subscription: 12 of 80 calls today, ok/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Claude API: \$24\.50 of \$30\.00 this month, running low/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Fuel: Claude API running low' })).toBeInTheDocument()
   })
 
   it('shows an error with a retry that refetches', async () => {
@@ -35,17 +34,25 @@ describe('FuelGauges', () => {
     const retry = await screen.findByRole('button', { name: /Fuel unavailable/ })
     await userEvent.click(retry)
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
-    expect(await screen.findByRole('button', { name: /Claude subscription/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Fuel: all providers OK' })).toBeInTheDocument()
   })
 
-  it('opens the detail sheet from the keyboard', async () => {
-    vi.spyOn(api, 'usage').mockResolvedValue({ providers: [claude] })
+  it('opens the full gauges from the keyboard, with untruncated labels and numbers', async () => {
+    vi.spyOn(api, 'usage').mockResolvedValue({ providers: [claude, apiGauge] })
     wrap(<FuelGauges />)
-    const pill = await screen.findByRole('button', { name: /Claude subscription/ })
-    pill.focus()
+    const button = await screen.findByRole('button', { name: /^Fuel/ })
+    button.focus()
     await userEvent.keyboard('{Enter}')
-    expect(await screen.findByRole('dialog')).toHaveTextContent('How much of each model allowance has been used')
-    expect(screen.getByRole('dialog')).toHaveTextContent('12 / 80')
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('How much of each model allowance has been used')
+    expect(screen.getByRole('region', { name: 'Claude subscription' })).toHaveTextContent('12 / 80')
+    expect(screen.getByRole('region', { name: 'Claude API' })).toHaveTextContent('$24.50 / $30.00')
+  })
+
+  it('summarises by the worst enabled provider', () => {
+    expect(fuelSummary([])).toEqual({ rank: 0, text: 'no providers enabled' })
+    expect(fuelSummary([{ ...apiGauge, enabled: false }, claude]).rank).toBe(0)
+    expect(fuelSummary([claude, { ...apiGauge, status: 'exhausted' }])).toEqual({ rank: 2, text: 'Claude API used up' })
   })
 
   it('describes empty, disabled and limitless providers without inventing numbers', () => {

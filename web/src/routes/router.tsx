@@ -6,6 +6,7 @@ import { LoginPage } from './LoginPage'
 import { TaskDetailPage } from '@/features/tasks/TaskDetailPage'
 import { TasksPage } from '@/features/tasks/TasksPage'
 import { OrgPage } from '@/features/org/OrgPage'
+import { TodayPage } from '@/features/today/TodayPage'
 import { DeadLetterPage } from '@/features/admin/DeadLetterPage'
 import { BriefingsPage, BriefingDetailPage } from '@/features/briefings/BriefingsPage'
 import { AlertsPage } from '@/features/alerts/AlertsPage'
@@ -30,7 +31,8 @@ const shell = createRoute({
     }
   },
 })
-const home = createRoute({ getParentRoute: () => shell, path: '/', component: OrgPage })
+const home = createRoute({ getParentRoute: () => shell, path: '/', component: TodayPage })
+const org = createRoute({ getParentRoute: () => shell, path: '/org', component: OrgPage })
 
 const tasks = createRoute({ getParentRoute: () => shell, path: '/tasks', component: TasksPage })
 const taskDetail = createRoute({ getParentRoute: () => shell, path: '/tasks/$taskId', component: TaskDetailPage })
@@ -49,7 +51,7 @@ const evidence = createRoute({ getParentRoute: () => shell, path: '/evidence/$ki
 
 const routeTree = root.addChildren([
   login,
-  shell.addChildren([home, tasks, taskDetail, failedTasks, briefings, briefingDetail, alertsPage, settings, evidence]),
+  shell.addChildren([home, org, tasks, taskDetail, failedTasks, briefings, briefingDetail, alertsPage, settings, evidence]),
 ])
 export const router = createRouter({ routeTree, context: { queryClient: undefined! } })
 
