@@ -104,7 +104,16 @@
       "Bash(grep:*)",
       "Bash(systemd-analyze verify:*)",
       "Edit",
-      "Write"
+      "Write",
+      "Bash(scripts/e2e-stack.sh:*)",
+      "Bash(bash scripts/e2e-stack.sh:*)",
+      "Bash(cat:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(wc:*)",
+      "Bash(jq:*)",
+      "Bash(docker inspect:*)",
+      "Bash(git worktree:*)"
     ],
     "deny": [
       "Bash(su)",
@@ -146,5 +155,8 @@
     "context7@claude-plugins-official": true,
     "security-guidance@claude-plugins-official": true,
     "pyright-lsp@claude-plugins-official": true
+  },
+  "env": {
+    "LD_LIBRARY_PATH": "/home/aiorg/.local/pwlibs/root/usr/lib/x86_64-linux-gnu"
   }
 }
