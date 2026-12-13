@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api import admin, auth, briefings, roles, tasks, usage
+from app.api import admin, auth, briefings, chat, roles, tasks, usage
 from app.config import get_settings
 from app.db.session import engine
 from app.org import constitution
@@ -40,6 +40,7 @@ app.include_router(tasks.router)
 app.include_router(usage.router)
 app.include_router(admin.router)
 app.include_router(briefings.router)
+app.include_router(chat.router)
 
 
 @app.get("/api/health", tags=["ops"])

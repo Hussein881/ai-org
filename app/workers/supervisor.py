@@ -74,6 +74,7 @@ class Supervisor:
         self._suspect: dict[int, float] = {}  # procrastinate job id -> first seen stuck
         self._low_ram_logged = False
         self._channels: dict[str, Any] | None = None
+        self._chat: asyncio.Task[None] | None = None
 
     def _ram_ok(self) -> bool:
         ok = self.free_mb() >= self.settings.min_free_ram_mb
@@ -131,6 +132,27 @@ class Supervisor:
                     log.info("briefing %s written (%s)", b.id, b.status)
 
         await asyncio.to_thread(run)
+
+    def poll_chat(self) -> None:
+        """Answer pending founder chat messages in a background task, so a slow model call never
+        delays task dispatch. Not during an emergency stop: those messages wait."""
+        if self._chat is not None and not self._chat.done():
+            return
+        from app.org import chat
+
+        def run() -> None:
+            with Session(self.engine) as db:
+                while not (self.registry.halted() or control.get(db).stopped):
+                    if not chat.process_next(db, self.gateway):
+                        break
+
+        async def go() -> None:
+            try:
+                await asyncio.to_thread(run)
+            except Exception as e:  # never let chat take the supervisor down
+                log.error("chat poll failed: %s", type(e).__name__)
+
+        self._chat = asyncio.create_task(go())
 
     async def deliver(self) -> None:
         """Outbox -> Notion/ntfy. A failed write stays queued; it never blocks other work."""
@@ -277,6 +299,7 @@ class Supervisor:
         last_health = 0.0
         while not stop.is_set():
             await self.dispatch()
+            self.poll_chat()
             if time.monotonic() - last_health >= 2:
                 last_health = time.monotonic()
 

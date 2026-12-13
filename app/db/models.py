@@ -254,3 +254,36 @@ class Outbox(_Row, Base):
     failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     external_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ChatMessage(_Row, Base):
+    """Founder chat (ARCH §Channels and chat). A founder message creates a pending reply row that
+    the worker fills in; `refs` are the DB records an answer cites, `actions` what it changed."""
+
+    __tablename__ = "chat_messages"
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(), unique=True)
+    sender: Mapped[str] = mapped_column(String(64))  # "founder" or a role slug
+    recipient: Mapped[str] = mapped_column(String(64))
+    actor: Mapped[str] = mapped_column(String(255), default="")
+    text: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="done")  # pending|working|done
+    parent_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    source: Mapped[str] = mapped_column(
+        String(16), default="founder"
+    )  # founder|model|fallback|action
+    refs: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    actions: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Correction(_Row, Base):
+    """A founder correction. S07 only records it; S10 turns corrections into policy versions."""
+
+    __tablename__ = "corrections"
+    text: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(String(255))
+    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # the chat message
+    target_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # what it corrects
+    status: Mapped[str] = mapped_column(String(16), default="recorded")
