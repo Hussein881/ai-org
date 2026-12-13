@@ -25,7 +25,11 @@
   "Send a test alert", set timezone (briefings use UTC until then)
 - Known: Notion @-mention via API did NOT notify the phone (S05); ntfy is the fix once configured
 
-## In progress (paused): build runner fix (founder asked for hands-free slices, 2026-11-27)
+## Build runner: v2 replaces the paused fix below (D-039, 2026-12-13)
+- Runner v2 + aiorg-notify are installed by the founder from his checkout; slices run headless via build-runner.service
+- Gates removed (D-040): don't stop for founder decisions; take the smallest option within AUTONOMY limits and record it
+
+## (Superseded) build runner fix (founder asked for hands-free slices, 2026-11-27)
 - Branch slice/S00-runner-fix, worktree .claude/worktrees/runner-fix. Tier T2. NO code changed yet
 - Plan: docs/state/plans/S00-runner-fix-plan.md (on that branch). Codex plan review round 1 FAIL, items at
   the end of the plan. Next: revise plan (code-architect, opus) -> Codex re-review -> implement -> review
@@ -51,7 +55,7 @@
 - Codex review: `codex exec --sandbox read-only "<prompt>" < /dev/null` (stdin must be closed)
 
 ## Founder decisions pending
-- Notification setup (above). G1, G3 (ACCEPT-DEFAULTS), G4 (FINAL) answered. G5/G6 only with P2/P-4, G7 backups
+- Notification setup (above). All gates answered (D-040, 2026-12-13)
 
 ## Do not
 - Don't run `sudo` (beyond D-036 lines) or read /srv/aiorg/secrets.
