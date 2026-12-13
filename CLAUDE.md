@@ -25,6 +25,10 @@ Pick the lowest tier that honestly fits. When unsure between two, pick the highe
 
 Skills: use the ones listed on the slice's `Skills:` line (IDs in SETUP §3). Always: `systematic-debugging` when a test fails; `verification-before-completion` before printing `SLICE_DONE`.
 
+**D-042 extra repair rounds:** if the review still fails after the normal rounds and every remaining defect is concrete and small, do up to 2 more repair rounds. Record each round in the slice record.
+
+**D-043 when repair rounds run out:** classify each open review defect. **Serious** = could save or change wrong data, a security/secrets/auth/sandbox weakness, spending money, sending anything on the founder's behalf, a failing test, or a broken acceptance criterion. **Low** = everything else (edge cases, wording, polish). If all are low: merge, set `[x]`, list each defect under "Accepted residual risks (D-043)" in the slice record with severity and why, add it to `plans/post-implementation-checks.md`, then `SLICE_DONE`. If any is serious: `BLOCKED`. Never relabel a serious defect as low to merge, and never weaken a test or the review.
+
 **Never** run plan/implement/review/test loops per small task inside a slice. Batch: implement the slice's tasks, run targeted tests as you go, one review at the end.
 
 ## Context rules (keep sessions fast and cheap)
