@@ -240,8 +240,8 @@ def _approve(db: Session, ask: ChatMessage, what: str) -> Outcome:
     if not waiting:
         return Outcome("Nothing is waiting for your approval.")
     q = re.sub(r"^task\s+", "", _norm(what)).replace(" ", "")
-    if re.fullmatch(r"[0-9a-f]{4,36}", q):
-        cands = [t for t in waiting if t.id.lower().startswith(q)]
+    if re.fullmatch(r"[0-9a-f]{4,32}", q):  # q has no hyphens, so compare with stored ids without
+        cands = [t for t in waiting if t.id.lower().replace("-", "").startswith(q)]
     elif q:
         n = _norm(what)
         cands = [t for t in waiting if _norm(t.title) in n or n in _norm(t.title)]
@@ -320,6 +320,7 @@ class Snapshot:
     by_key: dict[str, str]  # every citable key (records and stats:*) -> the text it vouches for
     digest: list[tuple[str, str]]  # (section, "text [key]") for the no-model fallback
     counts_line: str
+    failed: list[str] = field(default_factory=list)  # record sources that could not be read
 
     @property
     def text(self) -> str:
@@ -403,7 +404,7 @@ def snapshot(db: Session, now: datetime) -> Snapshot:
             f"Briefing {last.day}",
             f"latest briefing ({last.day}): {last.summary[:600]}",
         )
-    return Snapshot(lines, refs, by_key, digest, counts_line)
+    return Snapshot(lines, refs, by_key, digest, counts_line, list(failed))
 
 
 _SYNTH = re.compile(
@@ -418,21 +419,48 @@ def needs_synthesis(text: str) -> bool:
 
 
 _STAMP = re.compile(r"[A-Z][a-z]{2} \d{1,2} \d{2}:\d{2} UTC")
-_INLINE_REF = re.compile(r"\s*\[[a-z_]+:[0-9a-fA-F\-]+\]")
+_INLINE_REF = re.compile(r"\s*\[(\w+):([^\]\s]+)\]")  # any [kind:id]: a bogus one must not stay
 _QUOTED = re.compile(r"[“\"]([^”\"]{2,})[”\"]")
-_NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")  # 1.2 and 06:30 are one number each
+# 1.2 and 06:30 are one number each. A sign counts only at the start of a token (not in 3-4 or
+# 2026-12-13) and so does an exponent: -25 is not 25, 3e3 is not 3.
+_NUMBER = re.compile(r"(?:(?<![\w.])[-+−])?\d+(?:[.,:]\d+)*(?:[eE][-+]?\d+)?")
 _NAME = re.compile(r"\b[A-Z][A-Za-z0-9]+\b")
-_SENTENCE_START = re.compile(r"(?:^|[.!?:]\s+)[A-Z][A-Za-z0-9]*")
+_SENTENCE_START = re.compile(r"(?:^|[.!?:]\s+)$")
+# Words that are not names even when capitalised mid-sentence.
+_PLAIN_WORDS = frozenset(
+    "a an and all also at both but currently for here however if in it its most no nothing now "
+    "on one only overnight recently so some that the there these they this those today two "
+    "three yesterday when while".split()
+)
+# A capitalised sentence opener followed by one of these is a subject ("Payroll task is done",
+# "Payroll failed"), so it is checked like any other name. Other openers ("Working on ...") are
+# ordinary words and are not.
+_SUBJECT_NEXT = frozenset(
+    "task tasks job jobs project projects team role agent run runs is was are were has had have "
+    "will should can could did does failed finished completed complete done ready status needs "
+    "shows took processed started stopped blocked cancelled".split()
+)
 
 
 def _numbers(text: str) -> set[str]:
-    return {re.sub(r"(?<!\d)0+(?=\d)", "", n) for n in _NUMBER.findall(text)}
+    return {re.sub(r"(?<!\d)0+(?=\d)", "", n.replace("−", "-")) for n in _NUMBER.findall(text)}
 
 
 def _invented_names(text: str, vouched: str) -> list[str]:
-    """Capitalised words (not a sentence's first) that the cited records never mention."""
-    body = _SENTENCE_START.sub(" ", text)
-    return [w for w in _NAME.findall(body) if w.lower() not in vouched.lower()]
+    """Capitalised words that the cited records never mention. A sentence's first word counts
+    only when it reads as a subject (see _SUBJECT_NEXT); plain openers ("Overnight") do not."""
+    low = vouched.lower()
+    bad = []
+    for m in _NAME.finditer(text):
+        w = m[0].lower()
+        if w in _PLAIN_WORDS or w in low:
+            continue
+        if _SENTENCE_START.search(text[: m.start()]):
+            nxt = re.match(r"\s+([A-Za-z]+)", text[m.end() :])
+            if not nxt or nxt[1].lower() not in _SUBJECT_NEXT:
+                continue
+        bad.append(m[0])
+    return bad
 
 
 def verify(raw: str, snap: Snapshot) -> tuple[str, list[dict[str, str]]] | str:
@@ -463,14 +491,19 @@ def verify(raw: str, snap: Snapshot) -> tuple[str, list[dict[str, str]]] | str:
         ):
             return "claim without a citation"
         keys = [k.strip().strip("[]").strip() if isinstance(k, str) else "" for k in cites]
-        keys += [f"{k}:{i}" for k, i in re.findall(r"\[(\w+):([0-9a-fA-F\-]+)\]", text)]
+        keys += [f"{k}:{i}" for k, i in _INLINE_REF.findall(text)]
         unknown = [k for k in keys if k not in snap.by_key]
         if unknown:
             return f"unknown record {unknown[0]}"
         keys = list(dict.fromkeys(keys))
         if all(k.startswith("stats:") for k in keys):
             text = " ".join(snap.by_key[k] for k in keys)  # counts speak for themselves
+        else:
+            # a real count must not vouch for a made-up metric about a record
+            keys = [k for k in keys if not k.startswith("stats:")]
         text = _INLINE_REF.sub("", text).strip()
+        if not text:
+            return "claim without text"
         vouched = " ".join(snap.by_key[k] for k in keys)
         if any(s not in vouched for s in _STAMP.findall(text)):
             return "timestamp not in the cited records"
@@ -511,7 +544,11 @@ def _fallback(snap: Snapshot, why: str) -> Outcome:
         per[section] = per.get(section, 0) + 1
         if per[section] <= FALLBACK_PER_SECTION:
             picked.append(d)
-    body = [f"- {d}" for d in picked] or ["- Nothing was recorded."]
+    body = [f"- {d}" for d in picked]
+    if snap.failed:  # an empty digest must not claim that nothing happened
+        body.append("- Some record sources could not be read: " + "; ".join(snap.failed))
+    if not body:
+        body = ["- Nothing was recorded."]
     keys = [k for d in picked for k in re.findall(r"\[([a-z_]+:[^\]]+)\]$", d)]
     return Outcome(
         "\n".join([head, *body, snap.counts_line]),

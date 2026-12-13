@@ -142,7 +142,8 @@ class Supervisor:
 
         def run() -> None:
             with Session(self.engine) as db:
-                while not (self.registry.halted() or control.get(db).stopped):
+                # memory is checked before every reply, not once per batch
+                while not (self.registry.halted() or control.get(db).stopped) and self._ram_ok():
                     if not chat.process_next(db, self.gateway):
                         break
 

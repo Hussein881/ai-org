@@ -383,3 +383,113 @@ def test_chat_api_roundtrip_and_persistence(client):
         client.post("/api/chat", json={"text": "  "}, headers={"X-CSRF-Token": csrf}).status_code
         == 422
     )
+
+
+# ---- review round 3 defects (one test each) ----------------------------------------------------
+TASK = "task (open) “Index the docs” status=ready"
+
+
+def _snap(**by_key: str) -> chat.Snapshot:
+    """A hand-built snapshot: keyword names use '_' for ':' ('task_abc' -> 'task:abc')."""
+    keys = {k.replace("_", ":", 1): v for k, v in by_key.items()}
+    refs = {
+        k: {"kind": k.split(":")[0], "id": k.split(":")[1], "label": v}
+        for k, v in keys.items()
+        if not k.startswith("stats:")
+    }
+    return chat.Snapshot([], refs, keys, [], "Task counts by status: ready=1. Total tasks: 1.")
+
+
+def _claim(text: str, cites: list[str]) -> str:
+    return json.dumps({"claims": [{"text": text, "cites": cites}]})
+
+
+def test_sentence_initial_invented_names_are_rejected():
+    snap = _snap(task_abc=TASK)
+    assert isinstance(chat.verify(_claim("Payroll task is complete.", ["task:abc"]), snap), str)
+    ok = chat.verify(_claim("Overnight the Index the docs task is ready.", ["task:abc"]), snap)
+    assert not isinstance(ok, str)  # plain sentence openers and names from the record still pass
+
+
+def test_a_real_count_cannot_vouch_for_a_made_up_metric():
+    snap = _snap(task_abc=TASK, stats_window="Records found in the last day: 777.")
+    mixed = chat.verify(
+        _claim("The Index the docs task processed 777 jobs.", ["task:abc", "stats:window"]), snap
+    )
+    assert isinstance(mixed, str) and "777" in mixed
+    alone = chat.verify(_claim("Whatever.", ["stats:window"]), snap)
+    assert not isinstance(alone, str) and "777" in alone[0]
+
+
+def test_numbers_keep_sign_and_exponent():
+    assert chat._numbers("-25") == {"-25"} != chat._numbers("25")
+    assert chat._numbers("3e3") == {"3e3"} and chat._numbers("3-4") == {"3", "4"}
+    assert chat._numbers("2026-12-13") == {"2026", "12", "13"}
+    snap = _snap(task_abc="task “Index the docs” has 25 files and 3 retries")
+    for bad in ("Index the docs lost -25 files.", "Index the docs had 3e3 retries."):
+        assert isinstance(chat.verify(_claim(bad, ["task:abc"]), snap), str), bad
+    good = chat.verify(_claim("Index the docs has 25 files.", ["task:abc"]), snap)
+    assert not isinstance(good, str)
+
+
+def test_any_bracketed_ref_must_exist_even_with_a_valid_cite():
+    snap = _snap(task_abc=TASK)
+    for ghost in ("[task:missing]", "[task:zzzz]", "[bogus:1]"):
+        text = f"Index the docs is ready {ghost}."
+        assert isinstance(chat.verify(_claim(text, ["task:abc"]), snap), str), ghost
+
+
+def test_a_claim_that_is_only_a_ref_is_not_a_blank_reply():
+    snap = _snap(task_abc=TASK)
+    assert isinstance(chat.verify(_claim("[task:abc]", ["task:abc"]), snap), str)
+
+
+def test_fallback_says_when_a_source_failed_to_load():
+    snap = _snap()
+    snap.failed = ["events: boom"]
+    out = chat._fallback(snap, "No model.")
+    assert "could not be read" in out.text and "events: boom" in out.text
+    assert "Nothing was recorded" not in out.text
+    snap.failed = []
+    assert "Nothing was recorded" in chat._fallback(snap, "No model.").text
+
+
+def test_approve_accepts_a_full_uuid(db, gw):
+    t = tasks.create_task(db, title="Ship it", description="", assignee="ceo", actor="x")
+    tasks.transition(db, t, "awaiting_approval", actor="x")
+    assert "-" in t.id
+    for form in (t.id, t.id.upper(), t.id.replace("-", "")):
+        db.expire_all()
+        db.get(Task, t.id).status = "awaiting_approval"
+        db.commit()
+        _, reply = say(db, gw, f"approve {form}")
+        db.expire_all()
+        assert db.get(Task, t.id).status == "ready", form
+        assert reply.actions == [{"kind": "task_approved", "id": t.id}]
+
+
+def test_chat_rechecks_memory_between_replies(db):
+    import asyncio
+
+    from app.config import get_settings
+    from app.gateway.procs import ProcRegistry
+    from app.workers import queue
+    from app.workers.supervisor import Supervisor
+
+    for _ in range(2):
+        chat.post(db, "ask QA to check the build", "f@x.io")
+    free = iter([4096, 4096])  # poll_chat's check and the first reply's; then memory runs out
+
+    async def poll() -> None:
+        app = queue.make_app(get_settings().database_url)
+        sup = Supervisor(
+            get_settings(), engine(), app, None, 0, ProcRegistry(), lambda: next(free, 10)
+        )
+        sup.poll_chat()
+        assert sup._chat is not None
+        await sup._chat
+
+    asyncio.run(poll())
+    db.expire_all()
+    replies = [m.status for m in db.scalars(select(ChatMessage)) if m.sender != "founder"]
+    assert replies.count("pending") == 1 and replies.count("done") == 1
