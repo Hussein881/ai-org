@@ -31,6 +31,12 @@ ENV
     docker exec aiorg-e2e-postgres-1 psql -U aiorg -d aiorg -qc "delete from model_usage; delete from provider_quota;"
     echo "export E2E_BASE_URL=http://127.0.0.1:8001 E2E_EMAIL=e2e@example.test E2E_PASSWORD=\$(cat $PWD/$D/password) LD_LIBRARY_PATH=$HOME/.local/pwlibs/root/usr/lib/x86_64-linux-gnu"
     ;;
+  test)  # scripts/e2e-stack.sh test [playwright args]: run the suite serially against the running stack
+    shift
+    cd web
+    E2E_BASE_URL=http://127.0.0.1:8001 E2E_EMAIL=e2e@example.test E2E_PASSWORD=$(cat "../$D/password") \
+      LD_LIBRARY_PATH=$HOME/.local/pwlibs/root/usr/lib/x86_64-linux-gnu exec npx playwright test --workers=1 "$@"
+    ;;
   down)
     [[ -f $D/worker.pid ]] && kill "$(cat "$D/worker.pid")" 2>/dev/null || true
     rm -f "$D/worker.pid"

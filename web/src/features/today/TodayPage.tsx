@@ -98,7 +98,10 @@ function FuelToday() {
             return (
               <li key={p.provider} className="space-y-1.5 px-3 py-2.5" aria-label={describeGauge(p)}>
                 <div className="flex justify-between gap-2 text-sm">
-                  <span>{p.label}</span>
+                  <span>
+                    {p.label}
+                    {l && <span className="text-muted-foreground"> · {l.window === '5h' ? 'per 5 hours' : l.window === 'day' ? 'today' : 'this month'}</span>}
+                  </span>
                   <span className="text-muted-foreground tabular-nums">{used}</span>
                 </div>
                 <Progress value={pct} aria-hidden className={p.status === 'ok' ? '' : '[&_[data-slot=progress-indicator]]:bg-status-waiting'} />
@@ -124,15 +127,16 @@ export function TodayPage() {
   const working = roles.data?.filter((r) => r.status !== 'idle') ?? []
   const recent = mergeEvents(events.data, ticker)
   const loadingLead = alerts.isPending || tasks.isPending
+  const leadUnknown = loadingLead || alerts.isError || tasks.isError
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-6xl px-4 py-6 md:px-8 md:py-8">
         <p className="text-sm text-muted-foreground">
           {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
-          {settings.data && <>. Next briefing at {settings.data.briefing_time} ({settings.data.timezone})</>}
+          {settings.data && <> · Daily briefing at {settings.data.briefing_time} ({settings.data.timezone})</>}
         </p>
-        <h1 className="text-lead mt-1 mb-8">{loadingLead ? 'Today' : leadText(needed.length)}</h1>
+        <h1 className="text-lead mt-1 mb-8">{leadUnknown ? 'Today' : leadText(needed.length)}</h1>
 
         <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="space-y-8">
@@ -162,7 +166,9 @@ export function TodayPage() {
 
             <Section id="today-running" title="Running now">
               {(tasks.isPending || roles.isPending) && <Skeleton className="h-16 w-full" />}
-              {roles.isError && <Failed what="roles" retry={() => void roles.refetch()} />}
+              {(roles.isError || tasks.isError) && (
+                <Failed what="running work" retry={() => { void roles.refetch(); void tasks.refetch() }} />
+              )}
               {tasks.data && roles.data && running.length === 0 && working.length === 0 && (
                 <Empty>
                   Nothing is running. <Link to="/tasks" className="text-primary underline underline-offset-4">Assign a task</Link> to put the org to work.

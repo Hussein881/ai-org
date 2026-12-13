@@ -4,9 +4,8 @@
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md)
 - Done: S00-S05 `[x]` (S06 moved to Project backlog). Tag phase-b-done. Nothing pushed (no remote use yet)
 - S05 live since 2026-11-28 21:52: daily briefing 06:30 UTC, Notion Inbox delivery working
-- **Active slice: S05b Dashboard refresh, IN PROGRESS (checkpoint, CONTINUE)** on branch `slice/S05b-dashboard`.
-  All build, e2e (23 pass), a11y review and full tests are done. Remaining: independent review
-  (/review-slice + /code-review + reviewer), merge, TASKS [x]. See end of docs/state/slices/S05b.md. Then S07
+- S05b Dashboard refresh `[x]` 2026-12-13 (review partial: Codex FAIL fixed in 1 repair round; see slices/S05b.md),
+  merged to main. **Next slice: S07**
 - The live worker (aiorg-worker.service) runs from this working tree (main)
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;
   password known only to the founder. Reset: founder runs `uv run python -m app.cli set-password` in their
@@ -14,9 +13,10 @@
   then http://localhost:18000. 2026-11-30: founder couldn't reach it from the phone; `tailscale ping` to
   the iPhone timed out (Tailscale app likely not connected). No public Funnel: founder hasn't asked for one
 
-## S05b notes for the next session
-- e2e: `scripts/e2e-stack.sh up` (new, prints the export line), `down` when finished. Run Playwright serially
-- Before screenshots exist (artifacts/screens/S05b/before); take after shots into artifacts/screens/S05b/after
+## e2e
+- `scripts/e2e-stack.sh up`, then `scripts/e2e-stack.sh test` (serial Playwright, env set for you), then `down`
+- The live dashboard (port 8000) runs the image built before S05b: founder runs `docker compose up -d --build`
+  to see the new Today page
 
 ## Deferred to later slices: founder notification setup (founder decision 2026-11-30)
 - Founder postponed this; remind the founder at the end of each slice until done:

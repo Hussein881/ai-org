@@ -16,6 +16,11 @@ const ev = (seq: number, kind = 'task.created', payload: Record<string, unknown>
 })
 
 describe('Today', () => {
+  it('counts a task and the alert that links to it once', () => {
+    const d = decisions([alert('a', { link: '/tasks/t1' })], [task('t1', 'awaiting_approval'), task('t2', 'awaiting_info')])
+    expect(d.map((x) => x.id).sort()).toEqual(['alert:a', 'task:t2'])
+  })
+
   it('lists unread action-needed alerts and tasks awaiting the founder, newest first', () => {
     const d = decisions(
       [alert('a'), alert('read', { read_at: '2026-11-30T11:00:00Z' }), alert('info', { action_needed: false })],

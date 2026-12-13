@@ -120,6 +120,7 @@ function DeliveryForm({ initial }: { initial: NotifySettings }) {
   const [s, setS] = useState<NotifySettings>(initial)
   const save = useMutation({
     mutationFn: () => api.saveNotifySettings(s),
+    onMutate: () => test.reset(),
     onSuccess: (v) => qc.setQueryData(['notify-settings'], v),
   })
   const test = useMutation({

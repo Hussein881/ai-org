@@ -10,8 +10,9 @@ export function decisions(alerts: AlertItem[] | undefined, tasks: Task[] | undef
   const fromAlerts: Decision[] = (alerts ?? [])
     .filter((a) => a.action_needed && !a.read_at)
     .map((a) => ({ id: `alert:${a.id}`, title: a.title, detail: `From ${a.role}`, href: a.link, at: a.created_at, kind: 'alert' }))
+  const alertLinks = new Set(fromAlerts.map((a) => a.href))
   const fromTasks: Decision[] = (tasks ?? [])
-    .filter((t) => AWAITING_FOUNDER.includes(t.status))
+    .filter((t) => AWAITING_FOUNDER.includes(t.status) && !alertLinks.has(`/tasks/${encodeURIComponent(t.id)}`))
     .map((t) => ({
       id: `task:${t.id}`,
       title: t.title,

@@ -96,11 +96,29 @@ export function OrgPage() {
   if (!roles.data.length)
     return <p className="p-6 text-muted-foreground">No roles yet. Add role cards to roles/ and restart the API.</p>
 
+  const loadNote =
+    activity.isError || tasks.isError ? (
+      <p role="alert" className="text-sm text-status-blocked">
+        Couldn't load what roles are doing.{' '}
+        <button
+          type="button"
+          className="underline underline-offset-4"
+          onClick={() => {
+            void activity.refetch()
+            void tasks.refetch()
+          }}
+        >
+          Try again
+        </button>
+      </p>
+    ) : null
+
   return (
     <>
       {/* Phone and screen-reader friendly list of the same data. */}
       <div className="h-full overflow-y-auto p-4 pb-14 md:hidden">
       <h1 className="text-page mb-3">Org chart</h1>
+      {loadNote && <div className="mb-3">{loadNote}</div>}
       <ul aria-label="Roles" className="space-y-2">
         {roles.data.map((r) => (
           <li key={r.slug}>
@@ -121,6 +139,7 @@ export function OrgPage() {
           <h1 className="text-page">Org chart</h1>
           <p className="text-xs text-muted-foreground">Select a role for its card, route and usage.</p>
         </div>
+        {loadNote && <div className="px-5 pt-2">{loadNote}</div>}
         {bounds && (
           <div
             className="mx-auto max-h-full min-h-0 w-full max-w-6xl"
