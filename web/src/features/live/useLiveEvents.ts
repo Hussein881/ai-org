@@ -26,6 +26,7 @@ export function useLiveEvents() {
       if (e.kind === 'usage.recorded') {
         void qc.invalidateQueries({ queryKey: ['usage'] })
         void qc.invalidateQueries({ queryKey: ['role'] })
+        void qc.invalidateQueries({ queryKey: ['roles', 'activity'] })
       }
       if (e.kind.startsWith('control.')) void qc.invalidateQueries({ queryKey: ['admin'] })
       if (e.kind === 'task.status') {

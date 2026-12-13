@@ -287,3 +287,31 @@ def test_reconcile_abandons_run_of_cancelled_task(client):
     with Session(engine()) as s:
         echo.reconcile(s)
         assert s.execute(text("select status from runs")).scalar() == "abandoned"
+
+
+def test_roles_activity_counts_calls_and_latest_event(client):
+    from app.db.models import Event, ModelUsage
+
+    login(client)
+    with Session(engine()) as s:
+        s.add_all(
+            [
+                *[
+                    ModelUsage(provider="p", model="m", role="ceo", pricing_basis="subscription")
+                    for _ in range(2)
+                ],
+                Event(kind="task.status", actor="ceo", payload={}),
+                Event(kind="message", actor="ceo", payload={}),
+            ]
+        )
+        s.commit()
+    rows = {r["slug"]: r for r in client.get("/api/roles/activity").json()}
+    assert rows["ceo"]["calls_today"] == 2
+    assert rows["ceo"]["last_event_kind"] == "message"
+    empty = {"slug": "qa", "calls_today": 0, "last_event_kind": None, "last_event_at": None}
+    assert rows["qa"] == empty
+    assert client.get("/api/roles/ceo").status_code == 200  # /{slug} still routes
+
+
+def test_roles_activity_requires_login(client):
+    assert client.get("/api/roles/activity").status_code == 401

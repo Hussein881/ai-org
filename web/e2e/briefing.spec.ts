@@ -14,7 +14,7 @@ test('briefing, alerts bell, settings and evidence', async ({ page }, info) => {
   await page.getByLabel('Email').fill(process.env.E2E_EMAIL ?? '')
   await page.getByLabel('Password').fill(process.env.E2E_PASSWORD ?? '')
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('status').first()).toContainText('Live')
+  await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
   const phone = info.project.name === 'phone'
 
   // write a briefing on demand; it appears in the list and links its items to evidence

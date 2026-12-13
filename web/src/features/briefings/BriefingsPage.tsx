@@ -28,9 +28,10 @@ export function BriefingsPage() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['briefings'] }),
   })
   return (
-    <div className="mx-auto h-full max-w-3xl overflow-y-auto p-4">
+    <div className="h-full overflow-y-auto">
+    <div className="mx-auto max-w-3xl px-4 py-6 md:px-8">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">Status briefings</h1>
+        <h1 className="text-page">Status briefings</h1>
         <Button variant="outline" size="sm" disabled={run.isPending} onClick={() => run.mutate()}>
           {run.isPending ? 'Writing…' : 'Write one now'}
         </Button>
@@ -72,6 +73,7 @@ export function BriefingsPage() {
         ))}
       </ul>
     </div>
+    </div>
   )
 }
 
@@ -80,7 +82,8 @@ export function BriefingDetailPage() {
   const q = useQuery({ queryKey: ['briefings', briefingId], queryFn: () => api.briefing(briefingId) })
   const b = q.data
   return (
-    <div className="mx-auto h-full max-w-3xl overflow-y-auto p-4">
+    <div className="h-full overflow-y-auto">
+    <div className="mx-auto max-w-3xl px-4 py-6 md:px-8">
       <Link to="/briefings" className="text-sm text-muted-foreground hover:text-foreground">
         ← All briefings
       </Link>
@@ -94,7 +97,7 @@ export function BriefingDetailPage() {
         <article className="mt-2">
           <header className="mb-4">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-tight">{day(b.day)}</h1>
+              <h1 className="text-page">{day(b.day)}</h1>
               <StatusBadges b={b} />
             </div>
             <p className="text-sm text-muted-foreground">
@@ -135,6 +138,7 @@ export function BriefingDetailPage() {
           ))}
         </article>
       )}
+    </div>
     </div>
   )
 }

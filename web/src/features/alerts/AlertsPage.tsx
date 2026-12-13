@@ -16,9 +16,10 @@ export function AlertsPage() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }),
   })
   return (
-    <div className="mx-auto h-full max-w-3xl overflow-y-auto p-4">
+    <div className="h-full overflow-y-auto">
+    <div className="mx-auto max-w-3xl px-4 py-6 md:px-8">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">Alerts</h1>
+        <h1 className="text-page">Alerts</h1>
         <Button variant="outline" size="sm" disabled={unseen.length === 0 || read.isPending} onClick={() => read.mutate(unseen)}>
           Mark all read
         </Button>
@@ -39,6 +40,7 @@ export function AlertsPage() {
       )}
       {alerts.data?.items.length === 0 && <p className="text-muted-foreground">No alerts yet.</p>}
       {alerts.data && alerts.data.items.length > 0 && <AlertRows items={alerts.data.items} />}
+    </div>
     </div>
   )
 }

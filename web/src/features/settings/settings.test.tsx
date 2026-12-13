@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, evidenceHref } from '@/lib/api'
-import { SettingsPage } from './SettingsPage'
+import { MarkdownPreview, SettingsPage } from './SettingsPage'
 
 const wrap = (ui: React.ReactElement) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -51,5 +51,20 @@ describe('evidenceHref', () => {
     expect(evidenceHref('task', 't1')).toBe('/tasks/t1')
     expect(evidenceHref('briefing', 'b1')).toBe('/briefings/b1')
     expect(evidenceHref('model_usage', 'u/1')).toBe('/evidence/model_usage/u%2F1')
+  })
+
+  it('previews Markdown without rendering raw HTML or script URLs', () => {
+    const md = '# Who I am\n\n- one\n- **two**\n\n<img src=x onerror="alert(1)"><script>alert(2)</script>\n\n[bad](javascript:alert(3))'
+    const { container } = render(<MarkdownPreview text={md} />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Who I am' })).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(container.querySelector('img, script')).toBeNull()
+    expect(container.innerHTML).not.toContain('onerror')
+    expect(screen.getByText('bad').closest('a')?.getAttribute('href') ?? '').not.toContain('javascript')
+  })
+
+  it('shows an empty preview hint', () => {
+    render(<MarkdownPreview text="  " />)
+    expect(screen.getByText('Nothing to preview yet.')).toBeInTheDocument()
   })
 })

@@ -41,9 +41,10 @@ function Row({ item }: { item: DeadLetter }) {
 export function DeadLetterPage() {
   const q = useQuery({ queryKey: ['dead-letter'], queryFn: api.deadLetter })
   return (
-    <div className="h-full space-y-4 overflow-y-auto p-4">
+    <div className="h-full overflow-y-auto">
+    <div className="mx-auto max-w-5xl space-y-4 px-4 py-6 md:px-8">
       <div className="space-y-1">
-        <h1 className="text-lg font-semibold">Failed tasks</h1>
+        <h1 className="text-page">Failed tasks</h1>
         <p className="text-sm text-muted-foreground">Nothing here runs again unless you retry it.</p>
       </div>
       {q.isPending && <Skeleton className="h-24 w-full" aria-label="Loading failed tasks" />}
@@ -65,6 +66,7 @@ export function DeadLetterPage() {
           ))}
         </ul>
       )}
+    </div>
     </div>
   )
 }

@@ -11,7 +11,8 @@ export function TaskDetailPage() {
   const { taskId } = useParams({ from: '/shell/tasks/$taskId' })
   const q = useQuery({ queryKey: ['task', taskId], queryFn: () => api.task(taskId) })
   return (
-    <div className="h-full space-y-4 overflow-y-auto p-4">
+    <div className="h-full overflow-y-auto">
+    <div className="mx-auto max-w-5xl space-y-4 px-4 py-6 md:px-8">
       <Link to="/tasks" className="text-sm text-primary underline-offset-4 hover:underline">Back to tasks</Link>
       {q.isPending && <Skeleton className="h-40 w-full" />}
       {q.isError && (
@@ -22,7 +23,7 @@ export function TaskDetailPage() {
       {q.data && (
         <>
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">{q.data.title}</h1>
+            <h1 className="text-page">{q.data.title}</h1>
             <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
               <Badge>{statusLabel(q.data.status)}</Badge> assigned to {q.data.assignee}
             </p>
@@ -44,6 +45,7 @@ export function TaskDetailPage() {
           </section>
         </>
       )}
+    </div>
     </div>
   )
 }

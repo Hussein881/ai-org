@@ -15,8 +15,9 @@ export function EvidencePage() {
   const { kind, recordId } = useParams({ from: '/shell/evidence/$kind/$recordId' })
   const ev = useQuery({ queryKey: ['evidence', kind, recordId], queryFn: () => api.evidence(kind, recordId) })
   return (
-    <div className="mx-auto h-full max-w-3xl overflow-y-auto p-4">
-      <h1 className="text-xl font-semibold tracking-tight">{LABEL[kind] ?? kind}</h1>
+    <div className="h-full overflow-y-auto">
+    <div className="mx-auto max-w-3xl px-4 py-6 md:px-8">
+      <h1 className="text-page">{LABEL[kind] ?? kind}</h1>
       <p className="mb-3 font-mono text-xs break-all text-muted-foreground">{recordId}</p>
       {ev.isPending && <Skeleton className="h-40 w-full" />}
       {ev.isError && (
@@ -38,6 +39,7 @@ export function EvidencePage() {
           ))}
         </dl>
       )}
+    </div>
     </div>
   )
 }

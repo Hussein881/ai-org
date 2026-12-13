@@ -4,8 +4,8 @@
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md)
 - Done: S00-S05 `[x]` (S06 moved to Project backlog). Tag phase-b-done. Nothing pushed (no remote use yet)
 - S05 live since 2026-11-28 21:52: daily briefing 06:30 UTC, Notion Inbox delivery working
-- **Next slice: S05b Dashboard refresh** (founder added it 2026-11-30, runs before S07; section in docs/TASKS.md).
-  Start it fresh: branch `slice/S05b-dashboard`, T1. Then S07 (now depends on S05b)
+- S05b Dashboard refresh `[x]` 2026-12-13 (review partial: Codex FAIL fixed in 1 repair round; see slices/S05b.md),
+  merged to main. **Next slice: S07**
 - The live worker (aiorg-worker.service) runs from this working tree (main)
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;
   password known only to the founder. Reset: founder runs `uv run python -m app.cli set-password` in their
@@ -13,12 +13,10 @@
   then http://localhost:18000. 2026-11-30: founder couldn't reach it from the phone; `tailscale ping` to
   the iPhone timed out (Tailscale app likely not connected). No public Funnel: founder hasn't asked for one
 
-## S05b notes for the next session
-- Ideas from the S05 screenshot review (artifacts/screens/S01-S05, gitignored): header overloaded (6 links,
-  5 truncated fuel bars, text buttons), org chart is mostly empty canvas with provider chips on cards, tasks
-  board has no timestamps/filters and an endless Done column, no home/"today" view, constitution raw textarea
-- Keep: status-* tokens, shadcn (base-ui) components, generated API types (scripts/check-api-types.sh)
-- Leave a right-side slot in the shell for S07's chat panel
+## e2e
+- `scripts/e2e-stack.sh up`, then `scripts/e2e-stack.sh test` (serial Playwright, env set for you), then `down`
+- The live dashboard (port 8000) runs the image built before S05b: founder runs `docker compose up -d --build`
+  to see the new Today page
 
 ## Deferred to later slices: founder notification setup (founder decision 2026-11-30)
 - Founder postponed this; remind the founder at the end of each slice until done:

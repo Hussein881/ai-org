@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import Markdown from 'react-markdown'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -8,9 +9,16 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { PageHeader } from '@/components/PageHeader'
 import { api, type Constitution, type NotifySettings } from '@/lib/api'
 
 const MAX_TOKENS = 4000
+
+/** Markdown preview. skipHtml drops raw HTML entirely; react-markdown also strips unsafe URLs. */
+export function MarkdownPreview({ text }: { text: string }) {
+  if (!text.trim()) return <p className="text-muted-foreground">Nothing to preview yet.</p>
+  return <Markdown skipHtml>{text}</Markdown>
+}
 const estimate = (t: string) => Math.floor(t.length / 3) + 1 // same conservative estimate as the server
 
 function ConstitutionEditor({ current }: { current: Constitution }) {
@@ -38,14 +46,29 @@ function ConstitutionEditor({ current }: { current: Constitution }) {
       <p className="mb-3 text-sm text-muted-foreground">
         Every agent reads this first, on every call. Saving creates a new version; old ones stay below.
       </p>
-      <Label htmlFor="constitution" className="sr-only">Constitution text</Label>
-      <Textarea
-        id="constitution"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={18}
-        className="font-mono text-sm"
-      />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="min-w-0">
+          <Label htmlFor="constitution" className="mb-1.5 text-xs text-muted-foreground">Constitution text</Label>
+          <Textarea
+            id="constitution"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={22}
+            className="h-[32rem] font-mono text-sm lg:h-[36rem]"
+          />
+        </div>
+        <div className="min-w-0">
+          <h3 id="const-preview-h" className="mb-1.5 text-xs font-medium text-muted-foreground">Preview</h3>
+          <div
+            role="region"
+            aria-labelledby="const-preview-h"
+            tabIndex={0}
+            className="md-preview h-[32rem] overflow-y-auto rounded-lg border bg-background p-4 focus-visible:outline-2 focus-visible:outline-ring lg:h-[36rem]"
+          >
+            <MarkdownPreview text={text} />
+          </div>
+        </div>
+      </div>
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <Button disabled={!dirty || tokens > MAX_TOKENS || save.isPending} onClick={() => save.mutate()}>
           {save.isPending ? 'Saving…' : 'Save new version'}
@@ -97,6 +120,7 @@ function DeliveryForm({ initial }: { initial: NotifySettings }) {
   const [s, setS] = useState<NotifySettings>(initial)
   const save = useMutation({
     mutationFn: () => api.saveNotifySettings(s),
+    onMutate: () => test.reset(),
     onSuccess: (v) => qc.setQueryData(['notify-settings'], v),
   })
   const test = useMutation({
@@ -152,12 +176,14 @@ function DeliveryForm({ initial }: { initial: NotifySettings }) {
           <Button type="button" variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
             Send a test alert
           </Button>
-          {save.isSuccess && <span role="status" className="text-sm text-muted-foreground">Saved.</span>}
-          {test.isSuccess && (
-            <span role="status" className="text-sm text-muted-foreground">
-              Queued. It should reach Notion within a minute{s.quiet_enabled ? ' (unless it is quiet hours)' : ''}.
-            </span>
-          )}
+          {/* One live region that is always mounted, so screen readers announce changes. */}
+          <span role="status" className="text-sm text-muted-foreground">
+            {test.isSuccess
+              ? `Queued. It should reach Notion within a minute${s.quiet_enabled ? ' (unless it is quiet hours)' : ''}.`
+              : save.isSuccess
+                ? 'Saved.'
+                : ''}
+          </span>
         </div>
         {(save.isError || test.isError) && (
           <Alert variant="destructive" className="sm:col-span-2">
@@ -173,8 +199,9 @@ export function SettingsPage() {
   const constitution = useQuery({ queryKey: ['constitution', 'current'], queryFn: api.constitution })
   const settings = useQuery({ queryKey: ['notify-settings'], queryFn: api.notifySettings })
   return (
-    <div className="mx-auto grid h-full max-w-3xl content-start gap-4 overflow-y-auto p-4">
-      <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+    <div className="h-full overflow-y-auto">
+    <div className="mx-auto grid max-w-6xl content-start gap-5 px-4 py-6 md:px-8">
+      <PageHeader title="Settings" description="When briefings arrive, how alerts reach you, and the constitution every agent reads." />
       {settings.isPending && <Skeleton className="h-40 w-full" />}
       {settings.isError && (
         <Alert variant="destructive">
@@ -189,6 +216,7 @@ export function SettingsPage() {
         </Alert>
       )}
       {constitution.data && <ConstitutionEditor key={constitution.data.version} current={constitution.data} />}
+    </div>
     </div>
   )
 }
