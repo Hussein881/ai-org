@@ -298,9 +298,12 @@ def _correct(db: Session, ask: ChatMessage, what: str) -> Outcome:
 
 def act(db: Session, ask: ChatMessage, body: str) -> Outcome | None:
     """The founder's own words decide actions. None means: this is a question, answer it."""
+    if any(r.get("kind") == "chat" for r in ask.refs or []):  # sent with "Correct this"
+        m = _CORRECT.match(body)
+        return _correct(db, ask, m["what"] if m else body)
     if m := _CORRECT.match(body):
         return _correct(db, ask, m["what"])
-    if m := _APPROVE.match(body):
+    if (m := _APPROVE.match(body)) and not body.rstrip().endswith("?"):  # "approve?" asks
         return _approve(db, ask, m["what"])
     if m := _NEWTASK.match(body):
         return _create(db, ask, m["who"] or CEO, m["what"])
@@ -357,10 +360,14 @@ def snapshot(db: Session, now: datetime) -> Snapshot:
         + f". Total tasks: {sum(counts.values())}."
     )
     stat("stats:tasks", counts_line)
-    items, _overflow, _failed = briefing.collect(
+    items, overflow, failed = briefing.collect(
         db, briefing.Window(now - WINDOW, now + timedelta(seconds=1))
     )
-    stat("stats:window", f"Records found in the last day: {len(items)}.")
+    # collect() caps each section and reports the rest separately: the true total includes it
+    total = len(items) + sum(n for n in overflow.values() if n > 0)
+    stat("stats:window", f"Records found in the last day: {total}.")
+    if failed:
+        lines.append("Some record sources could not be read: " + "; ".join(failed))
     shown: dict[str, int] = {}
     for section, item in items:
         shown[section] = shown.get(section, 0) + 1
@@ -373,9 +380,10 @@ def snapshot(db: Session, now: datetime) -> Snapshot:
             f"{_when(item.occurred_at)} {item.text}",
         )
         digest.append((section, f"{item.text} [{key}]"))
-    for section, n in shown.items():
-        if n > SECTION_LINES:
-            lines.append(f"({n - SECTION_LINES} more {section} records are not listed here.)")
+    for section in sorted({*shown, *overflow}):
+        hidden = max(shown.get(section, 0) - SECTION_LINES, 0) + max(overflow.get(section, 0), 0)
+        if hidden:
+            lines.append(f"({hidden} more {section} records are not listed here.)")
     open_states = ("completed", "cancelled")
     recent = db.scalars(select(Task).order_by(Task.updated_at.desc()).limit(40))
     for t in recent:
@@ -412,18 +420,28 @@ def needs_synthesis(text: str) -> bool:
 _STAMP = re.compile(r"[A-Z][a-z]{2} \d{1,2} \d{2}:\d{2} UTC")
 _INLINE_REF = re.compile(r"\s*\[[a-z_]+:[0-9a-fA-F\-]+\]")
 _QUOTED = re.compile(r"[“\"]([^”\"]{2,})[”\"]")
+_NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")  # 1.2 and 06:30 are one number each
+_NAME = re.compile(r"\b[A-Z][A-Za-z0-9]+\b")
+_SENTENCE_START = re.compile(r"(?:^|[.!?:]\s+)[A-Z][A-Za-z0-9]*")
 
 
 def _numbers(text: str) -> set[str]:
-    return {n.lstrip("0") or "0" for n in re.findall(r"\d+", text)}
+    return {re.sub(r"(?<!\d)0+(?=\d)", "", n) for n in _NUMBER.findall(text)}
 
 
-def verify(raw: str, snap: Snapshot, question: str) -> tuple[str, list[dict[str, str]]] | str:
+def _invented_names(text: str, vouched: str) -> list[str]:
+    """Capitalised words (not a sentence's first) that the cited records never mention."""
+    body = _SENTENCE_START.sub(" ", text)
+    return [w for w in _NAME.findall(body) if w.lower() not in vouched.lower()]
+
+
+def verify(raw: str, snap: Snapshot) -> tuple[str, list[dict[str, str]]] | str:
     """The answer and the records it cites, or a short reason the model text was rejected.
 
-    Every claim must cite records, and what a claim states (numbers, timestamps, quoted names) must
-    appear in the records it cites, not merely somewhere in the snapshot. Whether a claim's meaning
-    matches its record is not machine-checked."""
+    Every claim must cite records, and what a claim states (numbers, timestamps, quoted and
+    capitalised names) must appear in the records *it* cites, not merely somewhere in the snapshot.
+    A claim that cites only stats lines is replaced by those lines, so it cannot carry anything
+    else. Whether a claim's meaning matches its record is not machine-checked."""
     body = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
     try:
         data = json.loads(body)
@@ -449,17 +467,20 @@ def verify(raw: str, snap: Snapshot, question: str) -> tuple[str, list[dict[str,
         unknown = [k for k in keys if k not in snap.by_key]
         if unknown:
             return f"unknown record {unknown[0]}"
+        keys = list(dict.fromkeys(keys))
+        if all(k.startswith("stats:") for k in keys):
+            text = " ".join(snap.by_key[k] for k in keys)  # counts speak for themselves
         text = _INLINE_REF.sub("", text).strip()
         vouched = " ".join(snap.by_key[k] for k in keys)
-        stamps = _STAMP.findall(text)
-        if any(s not in vouched for s in stamps):
+        if any(s not in vouched for s in _STAMP.findall(text)):
             return "timestamp not in the cited records"
         stated = _numbers(_STAMP.sub("", text)) - _numbers(_STAMP.sub("", vouched))
-        stated -= _numbers(question)  # the founder's own numbers may be echoed
         if stated:
             return f"number {sorted(stated)[0]} is not in the cited records"
         if any(q.lower() not in vouched.lower() for q in _QUOTED.findall(text)):
             return "quoted text is not in the cited records"
+        if names := _invented_names(text, vouched):
+            return f"name {names[0]} is not in the cited records"
         texts.append(text)
         for k in keys:
             if k in snap.refs and snap.refs[k] not in seen:
@@ -558,7 +579,7 @@ def answer(
     except GatewayError as e:
         log.info("chat answer fell back: %s", type(e).__name__)
         return _fallback(snap, "The model is not available right now.")
-    checked = verify(res.text, snap, body)
+    checked = verify(res.text, snap)
     if isinstance(checked, str):
         log.warning("chat answer rejected: %s", checked)
         return _fallback(snap, "I could not verify a model-written answer against the records.")

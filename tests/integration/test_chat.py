@@ -1,6 +1,7 @@
 """S07: founder chat. Providers are fakes; every state change comes from the founder's words."""
 
 import json
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -155,7 +156,8 @@ def test_overnight_answer_cites_real_records(db, gw, provs):
 
 def test_invented_number_is_rejected_for_the_records_digest(db, gw, provs):
     tasks.create_task(db, title="Index the docs", description="", assignee="ceo", actor="x")
-    provs["anthropic_api"].script = [reply_json("Overnight 47 tasks finished.", ["stats:tasks"])]
+    ref = next(r for r in chat.snapshot(db, utcnow()).refs.items() if r[1]["kind"] == "task")[0]
+    provs["anthropic_api"].script = [reply_json("Overnight 47 tasks finished.", [ref])]
     _, reply = say(db, gw, "what happened overnight?")
     assert reply.source == "fallback" and "47" not in reply.text
     assert "Index the docs" in reply.text and reply.refs  # the records themselves, with refs
@@ -175,15 +177,71 @@ def test_claim_without_a_citation_is_rejected(db, gw, provs):
     assert reply.source == "fallback" and "Payroll" not in reply.text
 
 
-def test_number_must_come_from_the_cited_record_not_the_window_label(db, gw, provs):
-    # "24" appears nowhere in the records (the window is described as "the last day")
-    provs["anthropic_api"].script = [reply_json("24 tasks completed.", ["stats:window"])]
-    _, reply = say(db, gw, "what happened overnight?")
-    assert reply.source == "fallback" and "24 tasks" not in reply.text
+def test_stats_only_claims_cannot_carry_anything_but_the_stats(db, gw, provs):
     line = chat.snapshot(db, utcnow()).by_key["stats:window"]
-    provs["anthropic_api"].script = [reply_json(line, ["stats:window"])]
-    _, ok = say(db, gw, "what happened overnight?")
-    assert ok.source == "model"
+    for invented in ("The Payroll Migration task is complete.", "24 tasks completed."):
+        provs["anthropic_api"].script = [reply_json(invented, ["stats:window"])]
+        _, reply = say(db, gw, "did 24 tasks complete overnight?")  # the question echoes 24
+        # the model's words are dropped; the count itself comes from the records
+        assert reply.source == "model"
+        assert re.fullmatch(r"Records found in the last day: \d+\.", reply.text), reply.text
+        assert line.startswith("Records found in the last day:")
+
+
+def test_numbers_are_exact_tokens_from_the_cited_record(db, gw, provs):
+    assert chat._numbers("1.2") == {"1.2"} and chat._numbers("1 and 2") == {"1", "2"}
+    assert chat._numbers("06:30 on 07") == {"6:30", "7"}
+    tasks.create_task(db, title="Index the docs", description="", assignee="ceo", actor="x")
+    ref = next(r for r in chat.snapshot(db, utcnow()).refs.items() if r[1]["kind"] == "task")[0]
+    # "24" only in the question, "1.2" only as separate counts: neither is in the cited record
+    for bad in ("24 tasks completed.", "Index the docs took 1.2 hours."):
+        provs["anthropic_api"].script = [reply_json(bad, [ref])]
+        _, reply = say(db, gw, "did 24 tasks complete overnight?")
+        assert reply.source == "fallback", bad
+
+
+def test_unquoted_invented_names_are_rejected(db, gw, provs):
+    tasks.create_task(db, title="Index the docs", description="", assignee="ceo", actor="x")
+    ref = next(r for r in chat.snapshot(db, utcnow()).refs.items() if r[1]["kind"] == "task")[0]
+    provs["anthropic_api"].script = [reply_json("Payroll Migration is complete.", [ref])]
+    _, reply = say(db, gw, "summarize the board")
+    assert reply.source == "fallback" and "Payroll" not in reply.text
+
+
+def test_approve_question_does_not_approve(db, gw):
+    t = tasks.create_task(db, title="Ship it", description="", assignee="ceo", actor="x")
+    tasks.transition(db, t, "awaiting_approval", actor="x")
+    say(db, gw, "approve?")
+    db.expire_all()
+    assert db.get(Task, t.id).status == "awaiting_approval"
+
+
+def test_chat_waits_for_memory_like_tasks(db):
+    import asyncio
+
+    from app.config import get_settings
+    from app.gateway.procs import ProcRegistry
+    from app.workers import queue
+    from app.workers.supervisor import Supervisor
+
+    chat.post(db, "ask QA to check the build", "f@x.io")
+
+    async def poll(free_mb: int) -> None:
+        app = queue.make_app(get_settings().database_url)
+        sup = Supervisor(get_settings(), engine(), app, None, 0, ProcRegistry(), lambda: free_mb)
+        sup.poll_chat()
+        if sup._chat is not None:
+            await sup._chat
+
+    asyncio.run(poll(10))  # far below the free-memory floor
+    db.expire_all()
+    assert db.scalar(select(Task)) is None
+    assert [m.status for m in db.scalars(select(ChatMessage)) if m.sender != "founder"] == [
+        "pending"
+    ]
+    asyncio.run(poll(4096))
+    db.expire_all()
+    assert db.scalar(select(Task)).assignee == "qa"
 
 
 def test_quoted_name_must_be_in_the_cited_record(db, gw, provs):
@@ -207,6 +265,8 @@ def test_a_busy_section_cannot_crowd_out_quota(db):
     assert any(r["kind"] == "provider_quota" for r in snap.refs.values())
     assert sum(1 for section, _ in snap.digest if section == "decisions") <= chat.SECTION_LINES
     assert "more decisions records" in snap.text
+    found = int(re.search(r"\d+", snap.by_key["stats:window"])[0])
+    assert found >= 40  # the total counts what collect() capped, not just what it returned
 
 
 def test_retried_approve_finishes_the_same_task_not_another(db, gw):
@@ -228,6 +288,13 @@ def test_correct_this_targets_the_selected_reply(db, gw, provs):
     ask, _ = chat.post(db, "correct: the first answer was wrong", "f@x.io", about=first.id)
     assert chat.process_next(db, gw)
     assert db.scalar(select(Correction)).target_id == first.id
+    # a draft that is not in "correct:" form still becomes a correction when sent with the button
+    chat.post(db, "that was far too long", "f@x.io", about=first.id)
+    assert chat.process_next(db, gw)
+    assert [c.text for c in db.scalars(select(Correction).order_by(Correction.created_at))] == [
+        "the first answer was wrong",
+        "that was far too long",
+    ]
     with pytest.raises(chat.BadTarget):
         chat.post(db, "correct: x", "f@x.io", about=ask.id)  # not a reply from the organization
     with pytest.raises(chat.BadTarget):

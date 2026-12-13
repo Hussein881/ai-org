@@ -136,8 +136,8 @@ class Supervisor:
     def poll_chat(self) -> None:
         """Answer pending founder chat messages in a background task, so a slow model call never
         delays task dispatch. Not during an emergency stop: those messages wait."""
-        if self._chat is not None and not self._chat.done():
-            return
+        if (self._chat is not None and not self._chat.done()) or not self._ram_ok():
+            return  # a model CLI is a heavy process: chat waits for memory like tasks do
         from app.org import chat
 
         def run() -> None:

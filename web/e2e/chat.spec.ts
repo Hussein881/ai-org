@@ -52,8 +52,10 @@ test('S07: talk to the organization from any page', async ({ page }, info) => {
   // "Correct this" attaches the correction to the selected reply
   await panel.getByRole('button', { name: 'Correct this' }).last().click()
   await expect(panel.getByText('Correcting:')).toBeVisible()
+  const recorded = panel.getByText(/Recorded your correction/)
+  const before = await recorded.count() // earlier runs leave their replies in the same database
   await say('correct: be shorter')
-  await expect(panel.getByText(/Recorded your correction/)).toBeVisible({ timeout: 20_000 })
+  await expect(recorded).toHaveCount(before + 1, { timeout: 20_000 })
   await expect(panel.getByText('Correcting:')).toHaveCount(0)
 
   // the conversation is persisted and the panel is available on other pages
