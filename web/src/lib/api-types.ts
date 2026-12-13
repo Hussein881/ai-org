@@ -684,6 +684,8 @@ export interface components {
         };
         /** ChatIn */
         ChatIn: {
+            /** About */
+            about?: string | null;
             /** Text */
             text: string;
         };

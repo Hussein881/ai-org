@@ -18,6 +18,7 @@ router = APIRouter(prefix="/api", tags=["chat"], dependencies=[Depends(current_s
 
 class ChatIn(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    about: Annotated[str, StringConstraints(max_length=36)] | None = None  # reply being corrected
 
 
 class ChatRef(BaseModel):
@@ -77,7 +78,9 @@ def post_chat(
     db: Session = Depends(get_db),
 ) -> ChatPosted:
     try:
-        ask, reply = chat.post(db, body.text, session["email"])
+        ask, reply = chat.post(db, body.text, session["email"], body.about)
     except chat.TooManyPending:
         raise HTTPException(429, "Earlier messages are still waiting for an answer") from None
+    except chat.BadTarget:
+        raise HTTPException(422, "You can only correct a reply from the organization") from None
     return ChatPosted(ask=_out(ask), reply=_out(reply))

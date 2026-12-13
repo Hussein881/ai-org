@@ -38,20 +38,36 @@ WINDOW = timedelta(hours=24)
 MAX_PENDING = 5  # unanswered founder messages; keeps a stuck worker from queueing up model calls
 STALE_WORKING = timedelta(minutes=10)
 REF_LEN = 10  # record ids are shown to the model shortened; the full id is kept in `refs`
-MAX_LINES = 120
 SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "answer": {"type": "string"},
-        "cites": {"type": "array", "items": {"type": "string"}},
+        "claims": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "cites": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["text", "cites"],
+                "additionalProperties": False,
+            },
+        }
     },
-    "required": ["answer", "cites"],
+    "required": ["claims"],
     "additionalProperties": False,
 }
+MAX_CLAIMS = 12
+SECTION_LINES = 10  # records shown per briefing section, so a busy section cannot crowd out others
+FALLBACK_PER_SECTION = 3
 
 
 class TooManyPending(Exception):
     pass
+
+
+class BadTarget(Exception):
+    """`about` is not a reply from the organization."""
 
 
 # ---- posting -----------------------------------------------------------------------------
@@ -67,8 +83,11 @@ def route(text: str) -> tuple[str, str]:
     return who, text[m.end() :].strip() or text.strip()
 
 
-def post(db: Session, text: str, actor: str) -> tuple[ChatMessage, ChatMessage]:
-    """Store the founder's message and a pending reply the worker will fill in."""
+def post(
+    db: Session, text: str, actor: str, about: str | None = None
+) -> tuple[ChatMessage, ChatMessage]:
+    """Store the founder's message and a pending reply the worker will fill in. `about` is the
+    reply the founder is correcting ("Correct this" on that message)."""
     waiting = db.scalar(
         select(func.count())
         .select_from(ChatMessage)
@@ -76,6 +95,12 @@ def post(db: Session, text: str, actor: str) -> tuple[ChatMessage, ChatMessage]:
     )
     if (waiting or 0) >= MAX_PENDING:
         raise TooManyPending
+    refs: list[dict[str, str]] = []
+    if about is not None:
+        target = db.get(ChatMessage, about)
+        if target is None or target.sender == "founder":
+            raise BadTarget
+        refs = [{"kind": "chat", "id": target.id, "label": "correcting"}]
     recipient = route(text)[0]
     ask = ChatMessage(
         sender="founder",
@@ -83,6 +108,7 @@ def post(db: Session, text: str, actor: str) -> tuple[ChatMessage, ChatMessage]:
         actor=actor,
         text=text.strip(),
         status="done",
+        refs=refs,
         data_class="founder_private",
     )
     db.add(ask)
@@ -192,7 +218,22 @@ def _create(db: Session, ask: ChatMessage, who: str, what: str) -> Outcome | Non
     )
 
 
+def _approved(task: Task) -> Outcome:
+    return Outcome(
+        f"Approved “{task.title}” (task {task.id[:8]}). It is ready to run.",
+        refs=[_task_ref(task)],
+        actions=[{"kind": "task_approved", "id": task.id}],
+    )
+
+
 def _approve(db: Session, ask: ChatMessage, what: str) -> Outcome:
+    # A retry after a crash must finish the approval it started, never pick another task: the
+    # chosen task is written to the founder's message before anything changes.
+    chosen = next((a["id"] for a in ask.actions or [] if a.get("kind") == "approve_target"), None)
+    if chosen is not None and (done := db.get(Task, chosen)) is not None:
+        if done.status == "awaiting_approval":
+            tasks.transition(db, done, "ready", actor=ask.actor, reason="approved in chat")
+        return _approved(done)
     waiting = list(
         db.scalars(select(Task).where(Task.status == "awaiting_approval").order_by(Task.created_at))
     )
@@ -214,23 +255,26 @@ def _approve(db: Session, ask: ChatMessage, what: str) -> Outcome:
             refs=[_task_ref(t) for t in (cands or waiting)[:8]],
         )
     task = cands[0]
+    ask.actions = [{"kind": "approve_target", "id": task.id}]
+    db.commit()
     tasks.transition(db, task, "ready", actor=ask.actor, reason="approved in chat")
-    return Outcome(
-        f"Approved “{task.title}” (task {task.id[:8]}). It is ready to run.",
-        refs=[_task_ref(task)],
-        actions=[{"kind": "task_approved", "id": task.id}],
-    )
+    return _approved(task)
 
 
 def _correct(db: Session, ask: ChatMessage, what: str) -> Outcome:
-    previous = db.scalar(
-        select(ChatMessage)
-        .where(
-            ChatMessage.sender != "founder", ChatMessage.seq < ask.seq, ChatMessage.status == "done"
+    about = next((r["id"] for r in ask.refs or [] if r.get("kind") == "chat"), None)
+    previous = db.get(ChatMessage, about) if about else None  # the reply "Correct this" was on
+    if previous is None:
+        previous = db.scalar(
+            select(ChatMessage)
+            .where(
+                ChatMessage.sender != "founder",
+                ChatMessage.seq < ask.seq,
+                ChatMessage.status == "done",
+            )
+            .order_by(ChatMessage.seq.desc())
+            .limit(1)
         )
-        .order_by(ChatMessage.seq.desc())
-        .limit(1)
-    )
     row = db.scalar(select(Correction).where(Correction.message_id == ask.id))
     if row is None:
         row = Correction(
@@ -269,8 +313,10 @@ def act(db: Session, ask: ChatMessage, body: str) -> Outcome | None:
 @dataclass
 class Snapshot:
     lines: list[str]
-    refs: dict[str, dict[str, str]]  # "kind:id10" -> {"kind", "id", "label"}
-    digest: list[str]  # the same window items, for the no-model fallback
+    refs: dict[str, dict[str, str]]  # "kind:id10" -> {"kind", "id", "label"}; real records only
+    by_key: dict[str, str]  # every citable key (records and stats:*) -> the text it vouches for
+    digest: list[tuple[str, str]]  # (section, "text [key]") for the no-model fallback
+    counts_line: str
 
     @property
     def text(self) -> str:
@@ -288,34 +334,48 @@ def _when(t: datetime) -> str:
 def snapshot(db: Session, now: datetime) -> Snapshot:
     """The read tools: tasks, briefings, events, quota, as lines that carry their own refs."""
     refs: dict[str, dict[str, str]] = {}
+    by_key: dict[str, str] = {}
     lines: list[str] = []
-    digest: list[str] = []
+    digest: list[tuple[str, str]] = []
 
     def add(kind: str, ident: str, label: str, line: str) -> str:
         key = _key(kind, ident)
         refs.setdefault(key, {"kind": kind, "id": ident, "label": label[:120]})
+        by_key[key] = f"{by_key[key]} {line}" if key in by_key else line
         lines.append(f"[{key}] {line}")
         return key
 
+    def stat(key: str, line: str) -> None:
+        by_key[key] = line
+        lines.append(f"[{key}] {line}")
+
     counts = dict(db.execute(select(Task.status, func.count()).group_by(Task.status)).all())
-    lines.append(f"Now: {_when(now)}. Records below cover the last 24 hours unless stated.")
-    lines.append(
+    lines.append(f"Now: {_when(now)}. Records below cover the last day unless stated.")
+    counts_line = (
         "Task counts by status: "
         + (", ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "no tasks yet")
         + f". Total tasks: {sum(counts.values())}."
     )
+    stat("stats:tasks", counts_line)
     items, _overflow, _failed = briefing.collect(
         db, briefing.Window(now - WINDOW, now + timedelta(seconds=1))
     )
-    lines.append(f"Records found in the last 24 hours: {len(items)}.")
-    for _section, item in items[: MAX_LINES // 2]:
+    stat("stats:window", f"Records found in the last day: {len(items)}.")
+    shown: dict[str, int] = {}
+    for section, item in items:
+        shown[section] = shown.get(section, 0) + 1
+        if shown[section] > SECTION_LINES:
+            continue
         key = add(
             item.evidence_kind,
             item.evidence_id,
             item.text,
             f"{_when(item.occurred_at)} {item.text}",
         )
-        digest.append(f"{item.text} [{key}]")
+        digest.append((section, f"{item.text} [{key}]"))
+    for section, n in shown.items():
+        if n > SECTION_LINES:
+            lines.append(f"({n - SECTION_LINES} more {section} records are not listed here.)")
     open_states = ("completed", "cancelled")
     recent = db.scalars(select(Task).order_by(Task.updated_at.desc()).limit(40))
     for t in recent:
@@ -335,7 +395,7 @@ def snapshot(db: Session, now: datetime) -> Snapshot:
             f"Briefing {last.day}",
             f"latest briefing ({last.day}): {last.summary[:600]}",
         )
-    return Snapshot(lines[: MAX_LINES + 3], refs, digest)
+    return Snapshot(lines, refs, by_key, digest, counts_line)
 
 
 _SYNTH = re.compile(
@@ -349,40 +409,62 @@ def needs_synthesis(text: str) -> bool:
     return len(text) > 160 or bool(_SYNTH.search(text))
 
 
+_STAMP = re.compile(r"[A-Z][a-z]{2} \d{1,2} \d{2}:\d{2} UTC")
+_INLINE_REF = re.compile(r"\s*\[[a-z_]+:[0-9a-fA-F\-]+\]")
+_QUOTED = re.compile(r"[“\"]([^”\"]{2,})[”\"]")
+
+
 def _numbers(text: str) -> set[str]:
     return {n.lstrip("0") or "0" for n in re.findall(r"\d+", text)}
 
 
-def verify(raw: str, snap: Snapshot, extra: str) -> tuple[str, list[dict[str, str]]] | str:
-    """The answer and the records it cites, or a short reason the model text was rejected."""
-    body = raw.strip()
-    body = re.sub(r"^```(?:json)?\s*|\s*```$", "", body)
+def verify(raw: str, snap: Snapshot, question: str) -> tuple[str, list[dict[str, str]]] | str:
+    """The answer and the records it cites, or a short reason the model text was rejected.
+
+    Every claim must cite records, and what a claim states (numbers, timestamps, quoted names) must
+    appear in the records it cites, not merely somewhere in the snapshot. Whether a claim's meaning
+    matches its record is not machine-checked."""
+    body = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
     try:
         data = json.loads(body)
     except ValueError:
         return "not JSON"
-    answer = data.get("answer") if isinstance(data, dict) else None
-    cites = data.get("cites") if isinstance(data, dict) else None
-    if not isinstance(answer, str) or not answer.strip() or not isinstance(cites, list):
+    claims = data.get("claims") if isinstance(data, dict) else None
+    if not isinstance(claims, list) or not 0 < len(claims) <= MAX_CLAIMS:
         return "wrong shape"
-    answer = answer.strip()[:3000]
-    wanted: list[str] = []
-    for c in cites:
-        if not isinstance(c, str):
-            return "bad cite"
-        wanted.append(c.strip().strip("[]").strip())
-    wanted += [f"{k}:{i}" for k, i in re.findall(r"\[(\w+):([0-9a-fA-F\-]+)\]", answer)]
-    unknown = [c for c in wanted if c not in snap.refs]
-    if unknown:
-        return f"unknown record {unknown[0]}"
-    invented = _numbers(answer) - _numbers(snap.text) - _numbers(extra)
-    if invented:
-        return f"number {sorted(invented)[0]} is not in the records"
+    texts: list[str] = []
     seen: list[dict[str, str]] = []
-    for c in wanted:
-        if snap.refs[c] not in seen:
-            seen.append(snap.refs[c])
-    return answer, seen
+    for c in claims:
+        text = c.get("text") if isinstance(c, dict) else None
+        cites = c.get("cites") if isinstance(c, dict) else None
+        if (
+            not isinstance(text, str)
+            or not text.strip()
+            or not isinstance(cites, list)
+            or not cites
+        ):
+            return "claim without a citation"
+        keys = [k.strip().strip("[]").strip() if isinstance(k, str) else "" for k in cites]
+        keys += [f"{k}:{i}" for k, i in re.findall(r"\[(\w+):([0-9a-fA-F\-]+)\]", text)]
+        unknown = [k for k in keys if k not in snap.by_key]
+        if unknown:
+            return f"unknown record {unknown[0]}"
+        text = _INLINE_REF.sub("", text).strip()
+        vouched = " ".join(snap.by_key[k] for k in keys)
+        stamps = _STAMP.findall(text)
+        if any(s not in vouched for s in stamps):
+            return "timestamp not in the cited records"
+        stated = _numbers(_STAMP.sub("", text)) - _numbers(_STAMP.sub("", vouched))
+        stated -= _numbers(question)  # the founder's own numbers may be echoed
+        if stated:
+            return f"number {sorted(stated)[0]} is not in the cited records"
+        if any(q.lower() not in vouched.lower() for q in _QUOTED.findall(text)):
+            return "quoted text is not in the cited records"
+        texts.append(text)
+        for k in keys:
+            if k in snap.refs and snap.refs[k] not in seen:
+                seen.append(snap.refs[k])
+    return " ".join(texts)[:3000], seen
 
 
 def _history(db: Session, upto: int) -> str:
@@ -401,11 +483,17 @@ def _history(db: Session, upto: int) -> str:
 
 
 def _fallback(snap: Snapshot, why: str) -> Outcome:
-    head = f"{why} Here is what the records show for the last 24 hours:"
-    body = [f"- {d}" for d in snap.digest[:10]] or ["- Nothing was recorded."]
-    keys = [k for d in snap.digest[:10] for k in re.findall(r"\[([a-z_]+:[^\]]+)\]$", d)]
+    head = f"{why} Here is what the records show for the last day:"
+    per: dict[str, int] = {}
+    picked: list[str] = []
+    for section, d in snap.digest:  # a few per section, so no section crowds out the rest
+        per[section] = per.get(section, 0) + 1
+        if per[section] <= FALLBACK_PER_SECTION:
+            picked.append(d)
+    body = [f"- {d}" for d in picked] or ["- Nothing was recorded."]
+    keys = [k for d in picked for k in re.findall(r"\[([a-z_]+:[^\]]+)\]$", d)]
     return Outcome(
-        "\n".join([head, *body, snap.lines[1]]),
+        "\n".join([head, *body, snap.counts_line]),
         source="fallback",
         refs=[snap.refs[k] for k in keys if k in snap.refs],
     )
@@ -433,13 +521,15 @@ def answer(
         ),
         PromptPart(
             "task",
-            "Answer the founder's message using ONLY the records in the memory block. Put the "
-            "ref of each record you rely on in square brackets after the claim, e.g. "
-            "[task:ab12cd34ef], and list those refs in `cites`. Never state a task, event, date "
-            "or number that is not in the records; if the records do not answer it, say so. You "
-            "cannot create tasks, approve or change anything in this reply; if asked to, tell "
-            "the founder to write “ask <role> to <what>” or “approve <task id>”. Reply as JSON: "
-            '{"answer": string, "cites": [refs]}.\n\n'
+            "Answer the founder's message using ONLY the records in the memory block. Write the "
+            "answer as short claims; every claim lists in `cites` the refs (the part in square "
+            "brackets at the start of a record line, e.g. task:ab12cd34ef or stats:tasks) of the "
+            "records it rests on. A claim may only state numbers, times and names that appear in "
+            "the records it cites. If the records do not answer the question, say so in a claim "
+            "that cites stats:window. You cannot create tasks, approve or change anything in "
+            "this reply; if asked to, tell the founder to write “ask <role> to <what>” or "
+            "“approve <task id>”. Reply as JSON: "
+            '{"claims": [{"text": string, "cites": [refs]}]}.\n\n'
             f"Founder's message: {body}",
             "founder_private",
         ),
@@ -468,7 +558,7 @@ def answer(
     except GatewayError as e:
         log.info("chat answer fell back: %s", type(e).__name__)
         return _fallback(snap, "The model is not available right now.")
-    checked = verify(res.text, snap, body + "\n" + history)
+    checked = verify(res.text, snap, body)
     if isinstance(checked, str):
         log.warning("chat answer rejected: %s", checked)
         return _fallback(snap, "I could not verify a model-written answer against the records.")

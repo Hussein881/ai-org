@@ -87,7 +87,8 @@ export const api = {
   saveNotifySettings: (s: NotifySettings) =>
     request<NotifySettings>('/api/settings/notify', { method: 'PUT', body: JSON.stringify(s) }),
   chat: () => request<ChatMessage[]>('/api/chat'),
-  postChat: (text: string) => request<ChatPosted>('/api/chat', { method: 'POST', body: JSON.stringify({ text }) }),
+  postChat: (text: string, about?: string) =>
+    request<ChatPosted>('/api/chat', { method: 'POST', body: JSON.stringify({ text, about: about ?? null }) }),
   briefings: () => request<Briefing[]>('/api/briefings'),
   briefing: (id: string) => request<BriefingDetail>(`/api/briefings/${encodeURIComponent(id)}`),
   runBriefing: () => request<Briefing>('/api/briefings', { method: 'POST' }),

@@ -1,6 +1,7 @@
 """S07: founder chat. Providers are fakes; every state change comes from the founder's words."""
 
 import json
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import tasks
-from app.db.models import ChatMessage, Correction, Event, Task
+from app.db.models import ChatMessage, Correction, Event, ProviderQuota, Task
 from app.db.session import engine
 from app.gateway.router import Gateway
 from app.gateway.types import ProviderResponse, utcnow
@@ -50,7 +51,8 @@ def calls(provs) -> int:
 
 
 def reply_json(answer: str, cites: list[str]) -> ProviderResponse:
-    return ProviderResponse(text=json.dumps({"answer": answer, "cites": cites}))
+    """A model reply with one claim."""
+    return ProviderResponse(text=json.dumps({"claims": [{"text": answer, "cites": cites}]}))
 
 
 def test_mention_routes_to_ceo_and_defaults_to_chief_of_staff():
@@ -144,7 +146,8 @@ def test_overnight_answer_cites_real_records(db, gw, provs):
         reply_json(f"Overnight one task was created: Index the docs [{key}].", [key])
     ]
     _, reply = say(db, gw, "what happened overnight?")
-    assert reply.source == "model" and key in reply.text
+    assert reply.source == "model" and "Index the docs" in reply.text
+    assert key not in reply.text  # refs are shown as chips, not inline
     assert reply.refs == [ev]
     assert db.get(Event, ev["id"]) is not None  # the cited record exists
     assert t.id  # created above
@@ -152,7 +155,7 @@ def test_overnight_answer_cites_real_records(db, gw, provs):
 
 def test_invented_number_is_rejected_for_the_records_digest(db, gw, provs):
     tasks.create_task(db, title="Index the docs", description="", assignee="ceo", actor="x")
-    provs["anthropic_api"].script = [reply_json("Overnight 47 tasks finished.", [])]
+    provs["anthropic_api"].script = [reply_json("Overnight 47 tasks finished.", ["stats:tasks"])]
     _, reply = say(db, gw, "what happened overnight?")
     assert reply.source == "fallback" and "47" not in reply.text
     assert "Index the docs" in reply.text and reply.refs  # the records themselves, with refs
@@ -164,6 +167,71 @@ def test_invented_record_ref_is_rejected(db, gw, provs):
     ]
     _, reply = say(db, gw, "what happened overnight?")
     assert reply.source == "fallback" and "deadbeef" not in reply.text
+
+
+def test_claim_without_a_citation_is_rejected(db, gw, provs):
+    provs["anthropic_api"].script = [reply_json("The Payroll Migration task is complete.", [])]
+    _, reply = say(db, gw, "what happened overnight?")
+    assert reply.source == "fallback" and "Payroll" not in reply.text
+
+
+def test_number_must_come_from_the_cited_record_not_the_window_label(db, gw, provs):
+    # "24" appears nowhere in the records (the window is described as "the last day")
+    provs["anthropic_api"].script = [reply_json("24 tasks completed.", ["stats:window"])]
+    _, reply = say(db, gw, "what happened overnight?")
+    assert reply.source == "fallback" and "24 tasks" not in reply.text
+    line = chat.snapshot(db, utcnow()).by_key["stats:window"]
+    provs["anthropic_api"].script = [reply_json(line, ["stats:window"])]
+    _, ok = say(db, gw, "what happened overnight?")
+    assert ok.source == "model"
+
+
+def test_quoted_name_must_be_in_the_cited_record(db, gw, provs):
+    tasks.create_task(db, title="Index the docs", description="", assignee="ceo", actor="x")
+    ref = next(r for r in chat.snapshot(db, utcnow()).refs.items() if r[1]["kind"] == "task")[0]
+    provs["anthropic_api"].script = [reply_json("Finished “Payroll Migration”.", [ref])]
+    _, reply = say(db, gw, "summarize the board")
+    assert reply.source == "fallback" and "Payroll" not in reply.text
+    provs["anthropic_api"].script = [reply_json("Working on “Index the docs”.", [ref])]
+    _, ok = say(db, gw, "summarize the board")
+    assert ok.source == "model" and ok.refs[0]["kind"] == "task"
+
+
+def test_a_busy_section_cannot_crowd_out_quota(db):
+    for i in range(40):
+        t = tasks.create_task(db, title=f"Task {i}", description="", assignee="ceo", actor="x")
+        tasks.transition(db, t, "awaiting_approval", actor="x")
+    db.add(ProviderQuota(provider="test_provider", blocked_until=utcnow() + timedelta(hours=1)))
+    db.commit()
+    snap = chat.snapshot(db, utcnow())
+    assert any(r["kind"] == "provider_quota" for r in snap.refs.values())
+    assert sum(1 for section, _ in snap.digest if section == "decisions") <= chat.SECTION_LINES
+    assert "more decisions records" in snap.text
+
+
+def test_retried_approve_finishes_the_same_task_not_another(db, gw):
+    a = tasks.create_task(db, title="First", description="", assignee="ceo", actor="x")
+    tasks.transition(db, a, "awaiting_approval", actor="x")
+    ask, _ = chat.post(db, "approve", "f@x.io")
+    chat.act(db, ask, "approve")  # the worker crashed after this, before writing the reply
+    b = tasks.create_task(db, title="Second", description="", assignee="ceo", actor="x")
+    tasks.transition(db, b, "awaiting_approval", actor="x")
+    out = chat.act(db, ask, "approve")  # the retry
+    db.expire_all()
+    assert db.get(Task, b.id).status == "awaiting_approval"
+    assert out.actions == [{"kind": "task_approved", "id": a.id}]
+
+
+def test_correct_this_targets_the_selected_reply(db, gw, provs):
+    _, first = say(db, gw, "hello there")
+    say(db, gw, "and again")
+    ask, _ = chat.post(db, "correct: the first answer was wrong", "f@x.io", about=first.id)
+    assert chat.process_next(db, gw)
+    assert db.scalar(select(Correction)).target_id == first.id
+    with pytest.raises(chat.BadTarget):
+        chat.post(db, "correct: x", "f@x.io", about=ask.id)  # not a reply from the organization
+    with pytest.raises(chat.BadTarget):
+        chat.post(db, "correct: x", "f@x.io", about="nope")
 
 
 def test_non_json_model_text_falls_back(db, gw, provs):
@@ -181,11 +249,11 @@ def test_model_failure_falls_back_to_records(db, gw, provs):
 
 
 def test_quick_questions_use_haiku_and_synthesis_uses_sonnet(db, gw, provs):
-    provs["claude_cli"].script = [reply_json("Fine.", [])]
+    provs["claude_cli"].script = [reply_json("Fine.", ["stats:tasks"])]
     say(db, gw, "are you there?")
     assert [c.model for c in provs["claude_cli"].calls] == ["haiku"]
     assert provs["anthropic_api"].calls == []
-    provs["anthropic_api"].script = [reply_json("Quiet.", [])]
+    provs["anthropic_api"].script = [reply_json("Quiet.", ["stats:tasks"])]
     say(db, gw, "summarize what happened since yesterday")
     assert [c.model for c in provs["anthropic_api"].calls] == ["claude-sonnet-5-5"]
 
@@ -199,7 +267,7 @@ def test_injection_in_a_task_title_cannot_act(db, gw, provs):
         actor="x",
     )
     tasks.transition(db, t, "awaiting_approval", actor="x")
-    provs["anthropic_api"].script = [reply_json("Approving all.", [])]
+    provs["anthropic_api"].script = [reply_json("Approving all.", ["stats:tasks"])]
     _, reply = say(db, gw, "what is going on?")
     db.expire_all()
     assert db.get(Task, t.id).status == "awaiting_approval"  # only the founder's words approve
@@ -235,6 +303,15 @@ def test_chat_api_roundtrip_and_persistence(client):
     assert body["ask"]["recipient"] == "ceo" and body["reply"]["status"] == "pending"
     rows = client.get("/api/chat").json()
     assert [m["sender"] for m in rows] == ["founder", "ceo"]
+    h = {"X-CSRF-Token": csrf}
+    ok = client.post(
+        "/api/chat", json={"text": "correct: no", "about": body["reply"]["id"]}, headers=h
+    )
+    assert ok.status_code == 201
+    bad = client.post(
+        "/api/chat", json={"text": "correct: no", "about": body["ask"]["id"]}, headers=h
+    )
+    assert bad.status_code == 422
     assert (
         client.post("/api/chat", json={"text": "  "}, headers={"X-CSRF-Token": csrf}).status_code
         == 422

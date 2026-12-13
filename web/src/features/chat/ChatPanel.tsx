@@ -51,7 +51,7 @@ export function ChatButton({ open, onToggle }: { open: boolean; onToggle: () => 
   )
 }
 
-function Bubble({ m, names, now, onCorrect }: { m: ChatMessage; names: Record<string, string>; now: number; onCorrect: () => void }) {
+function Bubble({ m, names, now, onCorrect }: { m: ChatMessage; names: Record<string, string>; now: number; onCorrect: (m: ChatMessage) => void }) {
   const mine = m.sender === 'founder'
   const waiting = isWaiting(m)
   return (
@@ -70,7 +70,7 @@ function Bubble({ m, names, now, onCorrect }: { m: ChatMessage; names: Record<st
           m.text
         )}
       </div>
-      {m.refs.length > 0 && (
+      {!mine && m.refs.length > 0 && (
         <ul className="flex max-w-[92%] flex-wrap gap-1 px-1" aria-label="Records cited">
           {m.refs.map((r) => {
             const t = refTarget(r.kind, r.id)
@@ -90,7 +90,7 @@ function Bubble({ m, names, now, onCorrect }: { m: ChatMessage; names: Record<st
         </ul>
       )}
       {!mine && !waiting && m.source !== 'action' && (
-        <Button variant="link" size="sm" className="h-auto px-1 py-0 text-xs text-muted-foreground" onClick={onCorrect}>
+        <Button variant="link" size="sm" className="h-auto px-1 py-0 text-xs text-muted-foreground" onClick={() => onCorrect(m)}>
           Correct this
         </Button>
       )}
@@ -101,6 +101,7 @@ function Bubble({ m, names, now, onCorrect }: { m: ChatMessage; names: Record<st
 function ChatBody({ onClose }: { onClose?: () => void }) {
   const qc = useQueryClient()
   const [text, setText] = useState('')
+  const [about, setAbout] = useState<ChatMessage | null>(null) // the reply "Correct this" was pressed on
   const [now, setNow] = useState(() => Date.now())
   const endRef = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -108,9 +109,10 @@ function ChatBody({ onClose }: { onClose?: () => void }) {
   const roles = useQuery({ queryKey: ['roles'], queryFn: api.roles })
   const names = useMemo(() => Object.fromEntries((roles.data ?? []).map((r) => [r.slug, r.name])), [roles.data])
   const send = useMutation({
-    mutationFn: (t: string) => api.postChat(t),
+    mutationFn: (v: { text: string; about?: string }) => api.postChat(v.text, v.about),
     onSuccess: () => {
       setText('')
+      setAbout(null)
       void qc.invalidateQueries({ queryKey: ['chat'] })
       void qc.invalidateQueries({ queryKey: ['tasks'] })
     },
@@ -129,7 +131,7 @@ function ChatBody({ onClose }: { onClose?: () => void }) {
 
   const submit = () => {
     const t = text.trim()
-    if (t && !send.isPending) send.mutate(t)
+    if (t && !send.isPending) send.mutate({ text: t, about: about?.id })
   }
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (shouldSend({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing })) {
@@ -185,8 +187,9 @@ function ChatBody({ onClose }: { onClose?: () => void }) {
                   m={m}
                   names={names}
                   now={now}
-                  onCorrect={() => {
-                    setText('correct: ')
+                  onCorrect={(target) => {
+                    setAbout(target)
+                    setText((t) => (t.trim() ? t : 'correct: '))
                     input.current?.focus()
                   }}
                 />
@@ -211,6 +214,17 @@ function ChatBody({ onClose }: { onClose?: () => void }) {
                 : `Couldn't send: ${send.error.message}`}
             </AlertDescription>
           </Alert>
+        )}
+        {about && (
+          <div className="flex items-center gap-2 rounded-md border bg-muted px-2 py-1 text-xs">
+            <span className="min-w-0 flex-1 truncate">
+              <span className="text-muted-foreground">Correcting: </span>
+              {about.text.slice(0, 80)}
+            </span>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Stop correcting that reply" onClick={() => setAbout(null)}>
+              <X className="size-3" aria-hidden />
+            </Button>
+          </div>
         )}
         <div className="flex items-end gap-2">
           <Textarea
