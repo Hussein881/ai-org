@@ -21,7 +21,7 @@ Pick the lowest tier that honestly fits. When unsure between two, pick the highe
 | Plan | none | ≤10 lines in the slice record | written plan **before** code, produced with `feature-dev`'s `code-explorer` + `code-architect` agents (not the `/feature-dev` command); reviewer checks the plan first |
 | Tests | lint + tests touching changed files | targeted tests for the change + slice acceptance tests | targeted + full suite + adversarial/negative tests |
 | Review | none (deterministic checks only) | at slice end, in one pass: Codex + `/code-review` + `find-bugs` (while K20 isn't approved: Codex + `/code-review` + `reviewer` subagent, recorded as review **partial**) | plan review (Codex), then result review: Codex + `/code-review` + `pr-review-toolkit` + `differential-review` |
-| Repair rounds | 1 | 2 | 2, then escalate per MODEL_POLICY |
+| Repair rounds | 1 | 2, +2 per D-042 | 2, +2 per D-042, then escalate per MODEL_POLICY |
 
 Skills: use the ones listed on the slice's `Skills:` line (IDs in SETUP §3). Always: `systematic-debugging` when a test fails; `verification-before-completion` before printing `SLICE_DONE`.
 
