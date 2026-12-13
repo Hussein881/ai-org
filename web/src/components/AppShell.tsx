@@ -28,6 +28,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { WorkerControls } from '@/features/admin/WorkerControls'
 import { FuelGauges } from '@/features/usage/FuelGauges'
 import { AlertBell } from '@/features/alerts/AlertBell'
+import { ChatButton, ChatPanel, useChatOpen } from '@/features/chat/ChatPanel'
 import { LiveProvider, useLive } from '@/features/live/LiveContext'
 import { api, setCsrf } from '@/lib/api'
 
@@ -141,6 +142,7 @@ function UserMenu() {
 
 export function AppShell() {
   const session = useQuery({ queryKey: ['session'], queryFn: api.me })
+  const [chatOpen, setChatOpen] = useChatOpen()
   if (session.data) setCsrf(session.data.csrf_token)
   return (
     <LiveProvider>
@@ -169,6 +171,7 @@ export function AppShell() {
               <ConnDot />
               <WorkerControls />
               <FuelGauges />
+              <ChatButton open={chatOpen} onToggle={() => setChatOpen(!chatOpen)} />
               <AlertBell />
               <UserMenu />
             </div>
@@ -177,8 +180,9 @@ export function AppShell() {
             <Outlet />
           </main>
         </div>
-        {/* Right-side slot reserved for S07's chat panel. */}
-        <div data-slot="right-panel" className="contents" />
+        <div data-slot="right-panel" className="contents">
+          <ChatPanel open={chatOpen} onOpenChange={setChatOpen} />
+        </div>
       </div>
     </LiveProvider>
   )

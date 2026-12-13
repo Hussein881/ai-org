@@ -64,9 +64,12 @@ providers:
 routes:
   ceo: [codex_cli:default, claude_cli:opus, openai_api:default]
   ceo.ack: [claude_cli:haiku]   # exactly one Haiku attempt, no paid fallback
+  ceo.chat: [claude_cli:sonnet, anthropic_api:claude-sonnet-5-5]
+  ceo.quick: [claude_cli:haiku, anthropic_api:claude-haiku-5-5]
   board-advisor: [claude_cli:opus, claude_cli:sonnet, anthropic_api:claude-opus-5-5]
   chief-of-staff: [claude_cli:sonnet, anthropic_api:claude-sonnet-5-5]
   chief-of-staff.chat: [anthropic_api:claude-sonnet-5-5, claude_cli:sonnet]
+  chief-of-staff.quick: [claude_cli:haiku, anthropic_api:claude-haiku-5-5]
   engineering-director: [anthropic_api:claude-sonnet-5-5, claude_cli:sonnet]
   coding-workers: [claude_cli:sonnet, claude_cli:opus]
   qa: [codex_cli:default, claude_cli:opus]

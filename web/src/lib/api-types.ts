@@ -235,6 +235,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Chat */
+        get: operations["list_chat_api_chat_get"];
+        put?: never;
+        /** Post Chat */
+        post: operations["post_chat_api_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/constitution": {
         parameters: {
             query?: never;
@@ -656,6 +674,58 @@ export interface components {
             overflow: number;
             /** Title */
             title: string;
+        };
+        /** ChatAction */
+        ChatAction: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+        };
+        /** ChatIn */
+        ChatIn: {
+            /** About */
+            about?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** ChatMessageOut */
+        ChatMessageOut: {
+            /** Actions */
+            actions: components["schemas"]["ChatAction"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Recipient */
+            recipient: string;
+            /** Refs */
+            refs: components["schemas"]["ChatRef"][];
+            /** Sender */
+            sender: string;
+            /** Source */
+            source: string;
+            /** Status */
+            status: string;
+            /** Text */
+            text: string;
+        };
+        /** ChatPosted */
+        ChatPosted: {
+            ask: components["schemas"]["ChatMessageOut"];
+            reply: components["schemas"]["ChatMessageOut"];
+        };
+        /** ChatRef */
+        ChatRef: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
         };
         /** ConstitutionIn */
         ConstitutionIn: {
@@ -1355,6 +1425,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BriefingDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_chat_api_chat_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatMessageOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_chat_api_chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatPosted"];
                 };
             };
             /** @description Validation Error */

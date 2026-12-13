@@ -6,11 +6,10 @@
 - S05 live since 2026-11-28 21:52: daily briefing 06:30 UTC, Notion Inbox delivery working
 - S05b Dashboard refresh `[x]` 2026-12-13 (review partial: Codex FAIL fixed in 1 repair round; see slices/S05b.md),
   merged to main.
-- **S07 `[~]` 2026-12-13: apply D-043 now.** Repair rounds are used up (Codex round 5 FAIL, 4 open defects, listed in
-  slices/S07.md). On branch slice/S07-chat: classify each per CLAUDE.md D-043. If all are low, merge to main, set `[x]`,
-  record them as accepted residual risks (+ plans/post-implementation-checks.md), SLICE_DONE. If any is serious, BLOCKED with the reason.
-  No more repair rounds and no new Codex run. Also: tests/integration/test_worker_crash.py passes outside build sessions (12/12, run
-  by the setup session with AIORG_TEST_DATABASE_URL); its failures inside sessions are environment-specific, not S07's
+- **S07 `[x]` 2026-12-13 via D-043**: Codex round 5 FAIL, its 4 defects classified low and recorded as accepted residual
+  risks (slices/S07.md, post-implementation-checks.md). Review did not pass; recorded as such. Merged to main.
+  Not live yet: migration 0006 must be applied, then restart worker + rebuild dashboard. Next: S08.
+  tests/integration/test_worker_crash.py passes outside build sessions (12/12); its failures inside sessions are environment-specific
 - The live worker (aiorg-worker.service) runs from this working tree (main)
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;
   password known only to the founder. Reset: founder runs `uv run python -m app.cli set-password` in their
