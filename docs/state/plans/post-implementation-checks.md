@@ -33,3 +33,10 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - An event committed late with an earlier created_at can fall outside both briefing windows (briefing.py).
 - model_usage.data_class stores `public`, not the call's effective class (ledger; check uses provider today).
 - Constitution (founder_private) makes free-tier routes unreachable for every call: revisit before backlog P1.
+
+## S07 residuals (D-043 low severity; Codex round 5, see slices/S07.md)
+- chat.py `_invented_names`: "One task is complete." passes against an unrelated record (plain openers exempt even as subjects). Fix: drop number words from `_PLAIN_OPENERS` or exempt only when no task/job/project noun follows.
+- chat.py `_NUMBER`: ".5" read as "5". Fix: allow an optional leading "." in the token.
+- chat.py `verify()`: `[:3000]` can cut a verified number. Fix: cap per-claim length before verifying.
+- chat.py `_create`: identical messages queued together give one task, both replies name it. Fix: dedupe on the founder message id, not the text.
+- Apply migration 0006 and rebuild the dashboard/worker before relying on chat live.
