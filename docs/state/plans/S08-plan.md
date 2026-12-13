@@ -1,5 +1,5 @@
 # S08 plan (T2): CEO planning, chain of command, Board Advisor, approvals
-Produced by feature-dev code-explorer + code-architect (opus). Status: Codex plan review r1 FAIL, r2 FAIL (revisions 1-2 below); r3 FAIL, r4 FAIL (Revision 4), r5 pending.
+Produced by feature-dev code-explorer + code-architect (opus). Status: Codex plan review r1 FAIL, r2 FAIL (revisions 1-2 below); r3 FAIL, r4 FAIL (Revision 4), r5 FAIL (Revision 5), r6 FAIL (Revision 6, fable), r7 pending.
 
 ## Decisions
 - Reuse the worker's crash-safe model-call path (`echo.finish`, `core/effects` MODEL_ACK) for CEO plan and Board review
@@ -157,6 +157,24 @@ bad risk) = 1 call, failed_qa, 0 children; crash/replay = one plan. vitest + Pla
    != off; used only by `plan_request` / `board_review` handlers, pinned routes `ceo.plan` / `board-advisor.review`). Planning prompts contain only
    the request task text. Chat, briefing and ack code never receive `planning_gateway`. Test: LIVE_REPLY=false + planning gateway present -> chat
    and briefing make zero provider calls (fake gateway call counter).
+
+## Revision 6 (after Codex plan review round 6: FAIL, 1 serious; written by a `fable` subagent per the pre-approved escalation)
+1. **`off` is refused at the single choke point, not by callers.** `build_registry(mode)` (app/gateway/providers/registry.py:5) becomes an exact
+   match: `fake` -> fake providers, `live` -> `live_providers()`, anything else raises `GatewayDisabled(GatewayError)` (new, app/gateway/types.py).
+   The fall-through `return dict(live_providers())` is removed. `build_gateway()` (factory.py:16) raises `GatewayDisabled` when mode is `off`.
+2. **One helper builds both handles.** New `factory.build_handles(halted) -> (reply_gateway|None, planning_gateway|None)`: mode `off` -> `(None, None)`
+   whatever `AIORG_CEO_LIVE_REPLY` says; otherwise planning = `build_gateway()`, reply = same object if `ceo_live_reply` else `None`. Supersedes
+   Revision 5's reply rule with "LIVE_REPLY=true AND mode != off". Only callers: host.py:83 and dev executor echo.py:396-399. Host logs
+   "gateway off: live replies ignored" for off + LIVE_REPLY=true.
+3. **Other build sites.** `echo.main()` `--once` (echo.py:457) and `cli.smoke` (cli.py:22) catch `GatewayDisabled` before claiming a task or calling,
+   print "gateway is off", exit 2. A static guard test fails if `Gateway(` or `live_providers` is referenced outside factory.py / registry.py / providers/live.py.
+4. **Launchers.** scripts/run-worker.sh:15 and scripts/gateway-host.sh:11 become `export AIORG_GATEWAY_MODE="${AIORG_GATEWAY_MODE:-live}"` so `off` is reachable.
+5. **Unknown modes.** `gateway_mode: Literal["fake","live","off"]` (config.py:21) makes Settings() raise on anything else (fail closed); item 1 is the backstop.
+   Mode is read at process start; changing it needs a restart.
+6. **Tests** (fake call counters; `live_providers` monkeypatched to raise): (a) registry/build_gateway for off/bogus -> GatewayDisabled; (b) build_handles matrix
+   (off+true, off+false, fake+true, fake+false), Settings(gateway_mode="OFF") invalid; (c) off+LIVE_REPLY=true through chat, briefing, kind=work CEO ack, plan_request,
+   board_review -> zero provider calls, zero model_usage rows, plan invalid + failed_qa, review fail_review_closed; (d) same via dev executor loop and `--once`/smoke
+   (exit 2, task stays ready); (e) fake mode unaffected, existing worker/chat/briefing tests unchanged; (f) shell test: off survives both launchers, unset -> live.
 
 ## Risks / open (final)
 1 founder-created tasks go through `authorize` with explicit founder purposes (no exemption). 2 `POST /api/messages` sender is
