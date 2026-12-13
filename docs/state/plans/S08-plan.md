@@ -1,5 +1,5 @@
 # S08 plan (T2): CEO planning, chain of command, Board Advisor, approvals
-Produced by feature-dev code-explorer + code-architect (opus). Status: Codex plan review r1 FAIL, r2 FAIL (revisions 1-2 below); r3 pending.
+Produced by feature-dev code-explorer + code-architect (opus). Status: Codex plan review r1 FAIL, r2 FAIL (revisions 1-2 below); r3 FAIL, r4 FAIL (Revision 4), r5 pending.
 
 ## Decisions
 - Reuse the worker's crash-safe model-call path (`echo.finish`, `core/effects` MODEL_ACK) for CEO plan and Board review
@@ -138,6 +138,25 @@ bad risk) = 1 call, failed_qa, 0 children; crash/replay = one plan. vitest + Pla
    other providers/models). Calls use `purpose="plan"` / `"review"`. Unavailable -> `Queued` -> bounded retry -> fail closed. The
    handler asserts `Result.provider/model` match the route and stores them on the plan (`ceo_model`, `board_model`). Supersedes
    "no new gateway routes" in Decisions. Test with scripted fallback provider: result refused, fail closed.
+
+## Revision 4 (after Codex plan review round 4: FAIL, 3 serious)
+1. **Legacy CEO sends stay gated.** Planning/review get their own admission check (`planning.gateway_for(kind)`: mode != off and a gateway
+   exists); the legacy CEO ack path in `finish()` (echo.py:253) still requires `AIORG_CEO_LIVE_REPLY=true`. Building the gateway for
+   planning never enables legacy replies. Test: LIVE_REPLY=false + gateway present -> `kind=work` CEO task takes the old non-sending path.
+2. **No retry of invalid plan requests.** `tasks.transition` refuses `ready` for a `plan_request` task that has a plan row (any status);
+   the dashboard retry returns 409 "re-ask the CEO with a new request". `apply_plan` is also idempotent on UNIQUE request_task_id
+   (returns the existing plan, no second call). Test: failed_qa -> ready on an invalid plan = 409, zero provider calls.
+3. **Malformed output stays distinct.** Router/live adapter keep a `malformed_response` outcome separate from `maybe_sent` unknown
+   (router.py:285, live.py:136): a reply that arrived but fails parsing (incl. empty) is `Result(malformed=True)`/`MalformedOutput`
+   with the call counted once. Handler maps it to invalid plan + `failed_qa` + audit (plan_request) or `fail_review_closed`
+   (board_review). `effect_unknown` is only for no reply received. Tests: empty codex reply -> invalid plan, 1 call; timeout -> unknown.
+
+## Revision 5 (after Codex plan review round 5: FAIL, 1 serious; NOT re-reviewed, D-042 rounds exhausted)
+1. **Separate gateway handles.** Host builds two handles: `reply_gateway` (exactly today's behaviour: only when `AIORG_CEO_LIVE_REPLY=true`;
+   the only one passed to chat (`poll_chat`, supervisor.py:119/147), briefings and the legacy CEO ack) and `planning_gateway` (built whenever mode
+   != off; used only by `plan_request` / `board_review` handlers, pinned routes `ceo.plan` / `board-advisor.review`). Planning prompts contain only
+   the request task text. Chat, briefing and ack code never receive `planning_gateway`. Test: LIVE_REPLY=false + planning gateway present -> chat
+   and briefing make zero provider calls (fake gateway call counter).
 
 ## Risks / open (final)
 1 founder-created tasks go through `authorize` with explicit founder purposes (no exemption). 2 `POST /api/messages` sender is

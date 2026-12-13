@@ -10,8 +10,10 @@
   risks (slices/S07.md, post-implementation-checks.md). Review did not pass; recorded as such. Merged to main.
   Not live yet: migration 0006 must be applied, then restart worker + rebuild dashboard. Next: S08.
   tests/integration/test_worker_crash.py passes outside build sessions (12/12); its failures inside sessions are environment-specific
-- **S08 IN PROGRESS (checkpoint 1, CONTINUE)**: branch slice/S08-ceo-chain-of-command, plan docs/state/plans/S08-plan.md
-  (Revisions 1-3). Codex plan review r1-r3 all FAIL, narrowing; r4 is next (D-042: up to r5). No code yet. See slices/S08.md
+- **S08 BLOCKED at plan review (2026-12-13)**: branch slice/S08-ceo-chain-of-command, plan docs/state/plans/S08-plan.md
+  (Revisions 1-5). Codex plan review r1-r5 all FAIL, narrowing to 1 serious (r5: shared gateway also feeds chat/briefings);
+  fixed in Revision 5 but not re-reviewed, review rounds exhausted. No code yet. Next: one more plan review (r6) of Rev 5, or
+  founder accepts result-review coverage. See slices/S08.md
 - The live worker (aiorg-worker.service) runs from this working tree (main)
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;
   password known only to the founder. Reset: founder runs `uv run python -m app.cli set-password` in their
