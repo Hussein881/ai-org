@@ -6,7 +6,9 @@
 - S05 live since 2026-11-28 21:52: daily briefing 06:30 UTC, Notion Inbox delivery working
 - S05b Dashboard refresh `[x]` 2026-12-13 (review partial: Codex FAIL fixed in 1 repair round; see slices/S05b.md),
   merged to main.
-- **S07 Chat `[!]` BLOCKED 2026-12-13**: built and tested on branch `slice/S07-chat` (3 commits, NOT merged), but
+- **S07 `[~]` RESUMED 2026-12-13: founder approved D-042, so S07 has up to 2 extra repair rounds.** Fix the 8 open
+  defects in slices/S07.md on branch slice/S07-chat (one test each), rerun Codex; on PASS/PASS_WITH_NOTES merge and set `[x]`.
+  Earlier note: S07 Chat was BLOCKED: built and tested on branch `slice/S07-chat` (3 commits, NOT merged), but
   Codex review FAILed 3 times (2 repair rounds = the T1 limit). 8 small open defects listed in
   docs/state/slices/S07.md "Open defects"; a fresh session fixes them, reruns Codex, then merges. Needs
   permission for extra repair rounds. Also: tests/integration/test_worker_crash.py (9 tests) fails on clean main too
