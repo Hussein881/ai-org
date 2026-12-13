@@ -126,7 +126,7 @@ Why: the dashboard works but reads as an admin tool. S07 adds a chat panel to ev
 ### S06: (moved to the Project backlog) `[-]`
 Career intelligence is a project, added after the organization is formed (D-038). See **Project backlog: P2** at the end of this file. Nothing depends on S06.
 
-### S07: Chat with the organization `[ ]`
+### S07: Chat with the organization `[!]`
 Tier T1 · Model `sonnet` · Review `codex` · Depends S05b
 Read: ARCH §Channels and chat §Memory
 Skills: K9 K11 K12 K14 K16 · review K2 K20 · finish K18  (IDs in SETUP §3)

@@ -5,7 +5,12 @@
 - Done: S00-S05 `[x]` (S06 moved to Project backlog). Tag phase-b-done. Nothing pushed (no remote use yet)
 - S05 live since 2026-11-28 21:52: daily briefing 06:30 UTC, Notion Inbox delivery working
 - S05b Dashboard refresh `[x]` 2026-12-13 (review partial: Codex FAIL fixed in 1 repair round; see slices/S05b.md),
-  merged to main. **Next slice: S07**
+  merged to main.
+- **S07 Chat `[!]` BLOCKED 2026-12-13**: built and tested on branch `slice/S07-chat` (3 commits, NOT merged), but
+  Codex review FAILed 3 times (2 repair rounds = the T1 limit). 8 small open defects listed in
+  docs/state/slices/S07.md "Open defects"; a fresh session fixes them, reruns Codex, then merges. Needs
+  permission for extra repair rounds. Also: tests/integration/test_worker_crash.py (9 tests) fails on clean main too
+  (not S07's; cause not investigated). Next slice after S07: S08 depends on S07, so the queue is stuck here
 - The live worker (aiorg-worker.service) runs from this working tree (main)
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;
   password known only to the founder. Reset: founder runs `uv run python -m app.cli set-password` in their
