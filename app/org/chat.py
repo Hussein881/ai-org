@@ -419,45 +419,48 @@ def needs_synthesis(text: str) -> bool:
 
 
 _STAMP = re.compile(r"[A-Z][a-z]{2} \d{1,2} \d{2}:\d{2} UTC")
-_INLINE_REF = re.compile(r"\s*\[(\w+):([^\]\s]+)\]")  # any [kind:id]: a bogus one must not stay
+_INLINE_REF = re.compile(r"\s*\[([^\]\s:]+):([^\]\s]+)\]")  # any [kind:id]: a bogus one can't stay
 _QUOTED = re.compile(r"[“\"]([^”\"]{2,})[”\"]")
-# 1.2 and 06:30 are one number each. A sign counts only at the start of a token (not in 3-4 or
-# 2026-12-13) and so does an exponent: -25 is not 25, 3e3 is not 3.
-_NUMBER = re.compile(r"(?:(?<![\w.])[-+−])?\d+(?:[.,:]\d+)*(?:[eE][-+]?\d+)?")
+# 1.2 and 06:30 are one number each. A sign directly before a number that does not follow a digit
+# belongs to it (delta-25, -25), so -25 is not 25; in 3-4 or 2026-12-13 it is a separator.
+# An exponent is part of the token: 3e3 is not 3.
+_NUMBER = re.compile(r"(?:(?<!\d)[-+−])?\d+(?:[.,:]\d+)*(?:[eE][-+]?\d+)?")
 _NAME = re.compile(r"\b[A-Z][A-Za-z0-9]+\b")
 _SENTENCE_START = re.compile(r"(?:^|[.!?:]\s+)$")
-# Words that are not names even when capitalised mid-sentence.
-_PLAIN_WORDS = frozenset(
+# Capitalised words that are not names when they open a sentence.
+_PLAIN_OPENERS = frozenset(
     "a an and all also at both but currently for here however if in it its most no nothing now "
     "on one only overnight recently so some that the there these they this those today two "
     "three yesterday when while".split()
 )
-# A capitalised sentence opener followed by one of these is a subject ("Payroll task is done",
-# "Payroll failed"), so it is checked like any other name. Other openers ("Working on ...") are
-# ordinary words and are not.
-_SUBJECT_NEXT = frozenset(
-    "task tasks job jobs project projects team role agent run runs is was are were has had have "
-    "will should can could did does failed finished completed complete done ready status needs "
-    "shows took processed started stopped blocked cancelled".split()
-)
+# "Working on X" and "Currently the X": an -ing/-ly opener is a verb or adverb only before one of
+# these. "Billing task is done" is not: there Billing is a name.
+_AFTER_VERB = frozenset("on at in to for with the a an through about from by of".split())
 
 
 def _numbers(text: str) -> set[str]:
-    return {re.sub(r"(?<!\d)0+(?=\d)", "", n.replace("−", "-")) for n in _NUMBER.findall(text)}
+    # leading zeros go only from the start of a token: 06:30 is 6:30, but 0.05 is not 0.5
+    return {re.sub(r"^([-+]?)0+(?=\d)", r"\1", n.replace("−", "-")) for n in _NUMBER.findall(text)}
+
+
+def _in(word: str, low: str) -> bool:
+    return re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", low) is not None
 
 
 def _invented_names(text: str, vouched: str) -> list[str]:
-    """Capitalised words that the cited records never mention. A sentence's first word counts
-    only when it reads as a subject (see _SUBJECT_NEXT); plain openers ("Overnight") do not."""
+    """Capitalised words that the cited records never mention, as whole words. Only a plain
+    sentence opener ("Overnight", "Working on") is excused; the rest must be in the records."""
     low = vouched.lower()
     bad = []
     for m in _NAME.finditer(text):
         w = m[0].lower()
-        if w in _PLAIN_WORDS or w in low:
+        if _in(w, low):
             continue
         if _SENTENCE_START.search(text[: m.start()]):
             nxt = re.match(r"\s+([A-Za-z]+)", text[m.end() :])
-            if not nxt or nxt[1].lower() not in _SUBJECT_NEXT:
+            if w in _PLAIN_OPENERS or (
+                w.endswith(("ing", "ly")) and nxt and nxt[1].lower() in _AFTER_VERB
+            ):
                 continue
         bad.append(m[0])
     return bad
@@ -496,14 +499,14 @@ def verify(raw: str, snap: Snapshot) -> tuple[str, list[dict[str, str]]] | str:
         if unknown:
             return f"unknown record {unknown[0]}"
         keys = list(dict.fromkeys(keys))
+        text = _INLINE_REF.sub("", text).strip()
+        if not text:  # a claim that is only a ref says nothing, whatever the ref is
+            return "claim without text"
         if all(k.startswith("stats:") for k in keys):
             text = " ".join(snap.by_key[k] for k in keys)  # counts speak for themselves
         else:
             # a real count must not vouch for a made-up metric about a record
             keys = [k for k in keys if not k.startswith("stats:")]
-        text = _INLINE_REF.sub("", text).strip()
-        if not text:
-            return "claim without text"
         vouched = " ".join(snap.by_key[k] for k in keys)
         if any(s not in vouched for s in _STAMP.findall(text)):
             return "timestamp not in the cited records"
@@ -518,6 +521,8 @@ def verify(raw: str, snap: Snapshot) -> tuple[str, list[dict[str, str]]] | str:
         for k in keys:
             if k in snap.refs and snap.refs[k] not in seen:
                 seen.append(snap.refs[k])
+    if snap.failed:  # a clean-looking answer must not hide a source that could not be read
+        texts.append("(Some record sources could not be read: " + "; ".join(snap.failed) + ".)")
     return " ".join(texts)[:3000], seen
 
 

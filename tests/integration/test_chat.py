@@ -468,6 +468,47 @@ def test_approve_accepts_a_full_uuid(db, gw):
         assert reply.actions == [{"kind": "task_approved", "id": t.id}]
 
 
+# ---- review round 4 defects (one test each) ----------------------------------------------------
+def test_round4_openers_and_plain_words_do_not_excuse_invented_names():
+    snap = _snap(task_abc="task (finished) “Index the docs” status=done")
+    for bad in (
+        "Payroll deployment is complete.",
+        "The One task is complete.",  # "one" is only a substring of "done"
+        "Billing task is done.",
+    ):
+        assert isinstance(chat.verify(_claim(bad, ["task:abc"]), snap), str), bad
+    for ok in ("Working on the Index the docs task.", "Overnight Index the docs was done."):
+        assert not isinstance(chat.verify(_claim(ok, ["task:abc"]), snap), str), ok
+
+
+def test_round4_signs_after_letters_and_fractions_are_exact():
+    assert chat._numbers("delta-25") == {"-25"} and chat._numbers("delta−25") == {"-25"}
+    assert chat._numbers("0.05%") != chat._numbers("0.5%") and chat._numbers("06:30") == {"6:30"}
+    snap = _snap(task_abc="task “Index the docs” delta=25 error rate 0.05%")
+    for bad in ("Index the docs has delta−25.", "Index the docs error rate is 0.5%."):
+        assert isinstance(chat.verify(_claim(bad, ["task:abc"]), snap), str), bad
+    good = chat.verify(_claim("Index the docs error rate is 0.05%.", ["task:abc"]), snap)
+    assert not isinstance(good, str)
+
+
+def test_round4_hyphenated_ref_kinds_are_checked():
+    snap = _snap(task_abc=TASK)
+    text = "Index the docs is ready [unknown-kind:ghost]."
+    assert isinstance(chat.verify(_claim(text, ["task:abc"]), snap), str)
+
+
+def test_round4_a_stats_ref_alone_is_not_a_claim():
+    snap = _snap(stats_window="Records found in the last day: 5.")
+    assert isinstance(chat.verify(_claim("[stats:window]", ["stats:window"]), snap), str)
+
+
+def test_round4_a_verified_answer_still_reports_failed_sources():
+    snap = _snap(stats_window="Records found in the last day: 0.")
+    snap.failed = ["events: boom"]
+    out = chat.verify(_claim("Whatever.", ["stats:window"]), snap)
+    assert not isinstance(out, str) and "could not be read" in out[0] and "events: boom" in out[0]
+
+
 def test_chat_rechecks_memory_between_replies(db):
     import asyncio
 
