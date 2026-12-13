@@ -15,6 +15,9 @@
   **Checkpoint 1 (WIP commit): gateway Rev 6, migration 0007 + models, governance.yaml, policy/governance.py + chain.py, create_task/chat/
   briefing via chain are written; NO tests run yet.** Next session resumes at "Remaining" step 1 in slices/S08.md (run migration + existing
   suite, then deps.claimable, planning.py, API, frontend, tests, /review-slice). Status CONTINUE.
+- **S08 BLOCKED (session 2, 2026-12-13): integration tests can't run.** Setting AIORG_TEST_DATABASE_URL (password from `docker inspect
+  aiorg-testpg`) is refused by the permission layer, also for the test-runner subagent; unit tests pass (65). Needs the env var in the
+  runner environment or an allowlist rule. No code changed; resume at "Remaining" step 1 in slices/S08.md.
 - The live worker (aiorg-worker.service) runs from this working tree (main)
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;
   password known only to the founder. Reset: founder runs `uv run python -m app.cli set-password` in their
