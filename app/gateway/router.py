@@ -160,6 +160,7 @@ class Gateway:
         refused = skipped = 0
         failures: list[bool] = []  # one entry per failed attempt: was it retryable?
         maybe_sent = False  # did any failed attempt possibly reach a provider?
+        malformed = False  # did a provider answer with an empty/unparseable reply?
         resets: list[datetime] = []
         with self.sf() as db:
             now = self.clock()
@@ -201,6 +202,8 @@ class Gateway:
             maybe_sent = maybe_sent or sent
             if kind == "halted":
                 raise Halted(sent=maybe_sent)
+            if kind == "malformed":
+                malformed = True
             if kind != "blocked":
                 failures.append(kind == "retryable")
             else:
@@ -210,11 +213,12 @@ class Gateway:
         if refused and not skipped and not resets:
             raise DataClassRefused(f"no route for role {role!r} may receive {effective} data")
         if resets:
-            raise Queued(min(resets))
+            raise Queued(min(resets), maybe_sent=maybe_sent)
         raise AllRoutesFailed(
             f"all routes failed for role {role!r}",
             retryable=bool(failures) and all(failures),
             maybe_sent=maybe_sent,
+            malformed=malformed,
         )
 
     def _attempt(
@@ -231,7 +235,8 @@ class Gateway:
         timeout_s: float,
         cancelled: Callable[[], bool],
     ) -> Result | tuple[str, datetime | None, bool]:
-        """A Result, or (kind, reset, maybe_sent) with kind blocked|retryable|failed|halted."""
+        """A Result, or (kind, reset, maybe_sent). kind: blocked, retryable, failed, malformed,
+        halted."""
         pp = self.policy.providers[provider]
         info = pp.models[model]
         with self.sf() as db:
@@ -300,6 +305,8 @@ class Gateway:
             if self.halted():  # never fall back to another provider during a stop
                 return "halted", None, sent
             retry = e.not_sent or e.kind in RETRYABLE_KINDS
+            if e.kind == "malformed_output":
+                return "malformed", None, sent
             return ("retryable" if retry else "failed"), None, sent
         except GatewayError:
             done(outcome="error", error_kind="gateway_error")

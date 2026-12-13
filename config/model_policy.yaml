@@ -64,6 +64,8 @@ providers:
 routes:
   ceo: [codex_cli:default, claude_cli:opus, openai_api:default]
   ceo.ack: [claude_cli:haiku]   # exactly one Haiku attempt, no paid fallback
+  ceo.plan: [codex_cli:default]  # S08: pinned, no fallback; the handler also checks the provider
+  board-advisor.review: [claude_cli:opus]  # S08: pinned, no fallback
   ceo.chat: [claude_cli:sonnet, anthropic_api:claude-sonnet-5-5]
   ceo.quick: [claude_cli:haiku, anthropic_api:claude-haiku-5-5]
   board-advisor: [claude_cli:opus, claude_cli:sonnet, anthropic_api:claude-opus-5-5]

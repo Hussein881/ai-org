@@ -31,6 +31,7 @@ from app.db.models import (
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, Halted, PromptPart, utcnow
 from app.org import briefing
+from app.policy import chain
 
 log = logging.getLogger("aiorg.chat")
 CHIEF, CEO = "chief-of-staff", "ceo"
@@ -124,7 +125,7 @@ def post(
         data_class="founder_private",
     )
     db.add(reply)
-    tasks.emit(db, "message", actor, payload={"from": "founder", "to": recipient})
+    chain.authorize(db, "founder", recipient, "chat")
     db.commit()
     return ask, reply
 
@@ -682,7 +683,7 @@ def process_next(
         return True
     row.text, row.source, row.refs, row.actions = out.text, out.source, out.refs, out.actions
     row.provider, row.model, row.status, row.updated_at = out.provider, out.model, "done", utcnow()
-    tasks.emit(db, "message", row.sender, payload={"from": row.sender, "to": "founder"})
+    chain.authorize(db, row.sender, "founder", "chat")
     tasks.emit(db, "chat.reply", row.sender, payload={"message_id": row.id})
     db.commit()
     return True

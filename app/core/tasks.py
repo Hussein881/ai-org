@@ -36,19 +36,47 @@ def set_role_status(db: Session, slug: str, status: str, task_id: str | None = N
         emit(db, "role.status", slug, task_id=task_id, payload={"slug": slug, "status": status})
 
 
-def create_task(db: Session, *, title: str, description: str, assignee: str, actor: str) -> Task:
+def create_task(
+    db: Session,
+    *,
+    title: str,
+    description: str,
+    assignee: str,
+    actor: str,
+    sender: str = "founder",
+    purpose: str | None = None,
+    status: str = "ready",
+    kind: str | None = None,
+    plan_id: str | None = None,
+    commit: bool = True,
+) -> Task:
+    """Creates a task and routes the hand-off through the chain of command. A founder-created CEO
+    task is a `plan_request` (the CEO answers with a plan; nothing else runs from it)."""
+    from app.policy import chain  # deferred: policy.chain imports this module
+
     if db.scalar(select(Role.id).where(Role.slug == assignee)) is None:
         raise LookupError(f"unknown role: {assignee}")
+    if kind is None:
+        kind = "plan_request" if sender == "founder" and assignee == "ceo" else "work"
+    purpose = purpose or ("assign" if sender == "founder" else "work")
+    chain.authorize(db, sender, assignee, purpose)  # raises ChainOfCommandError (audited)
     task = Task(
-        title=title, description=description, assignee=assignee, actor=actor, status="ready"
+        title=title,
+        description=description,
+        assignee=assignee,
+        actor=actor,
+        status=status,
+        kind=kind,
+        plan_id=plan_id,
     )
     db.add(task)
     db.flush()
     emit(db, "task.created", actor, task_id=task.id, payload={"title": title, "assignee": assignee})
-    # Edge animation in the UI: a message passes from the founder to the assignee.
-    emit(db, "message", actor, task_id=task.id, payload={"from": "founder", "to": assignee})
-    db.add(AuditLog(actor=actor, action="task.create", task_id=task.id, detail={"to": "ready"}))
-    db.commit()
+    db.add(AuditLog(actor=actor, action="task.create", task_id=task.id, detail={"to": status}))
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return task
 
 

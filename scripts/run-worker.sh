@@ -12,7 +12,7 @@ if [[ -f var/smoke-requested ]]; then
   scripts/gateway-host.sh smoke --api-only || echo "$(date -u +%FT%TZ) aiorg-worker: smoke failed"
 fi
 . scripts/host-env.sh
-export AIORG_GATEWAY_MODE=live
+export AIORG_GATEWAY_MODE="${AIORG_GATEWAY_MODE:-live}"
 export AIORG_CEO_LIVE_REPLY="${AIORG_CEO_LIVE_REPLY:-true}"
 export PYTHONUNBUFFERED=1
 echo "$(date -u +%FT%TZ) aiorg-worker: starting durable worker"

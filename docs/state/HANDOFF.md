@@ -11,8 +11,10 @@
   Not live yet: migration 0006 must be applied, then restart worker + rebuild dashboard. Next: S08.
   tests/integration/test_worker_crash.py passes outside build sessions (12/12); its failures inside sessions are environment-specific
 - **S08: plan review PASSED (Codex r7 on Revision 6, 2026-12-13)** via the pre-approved escalation (r6 FAIL -> `fable` Revision 6 -> r7 PASS).
-  Branch slice/S08-ceo-chain-of-command, plan docs/state/plans/S08-plan.md (Revisions 1-6; later supersede earlier). NO CODE YET:
-  next session implements in the order in slices/S08.md "Next action" (TDD), then /review-slice. Status CONTINUE.
+  Branch slice/S08-ceo-chain-of-command, plan docs/state/plans/S08-plan.md (Revisions 1-6; later supersede earlier).
+  **Checkpoint 1 (WIP commit): gateway Rev 6, migration 0007 + models, governance.yaml, policy/governance.py + chain.py, create_task/chat/
+  briefing via chain are written; NO tests run yet.** Next session resumes at "Remaining" step 1 in slices/S08.md (run migration + existing
+  suite, then deps.claimable, planning.py, API, frontend, tests, /review-slice). Status CONTINUE.
 - The live worker (aiorg-worker.service) runs from this working tree (main)
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;
   password known only to the founder. Reset: founder runs `uv run python -m app.cli set-password` in their

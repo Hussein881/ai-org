@@ -31,7 +31,7 @@ from app.workers.supervisor import (
 )
 
 log = logging.getLogger("aiorg.worker")
-SCHEMA_HEAD = "0005"
+SCHEMA_HEAD = "0007"
 
 
 def describe(error: BaseException) -> str:

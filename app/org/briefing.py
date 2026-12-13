@@ -30,6 +30,7 @@ from app.db.models import (
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, PromptPart
 from app.org import alerts, notify
+from app.policy import chain
 
 log = logging.getLogger("aiorg.briefing")
 ROLE = "chief-of-staff"
@@ -401,7 +402,7 @@ def build(
             action_needed=n_decisions > 0,
         )
         tasks.emit(db, "briefing.written", ROLE, payload={"id": b.id, "trigger": trigger})
-        tasks.emit(db, "message", ROLE, payload={"from": ROLE, "to": "founder"})
+        chain.authorize(db, ROLE, "founder", "briefing")
         db.commit()
         return b
     finally:

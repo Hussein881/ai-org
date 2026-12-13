@@ -1,0 +1,61 @@
+# S08 chain of command + planning thresholds (ARCH §Chain of command, §Governance).
+# Every role-sent message goes through app/policy/chain.py and must match one row here.
+# `api: true` rows may be used by POST /api/messages (always sent as the founder); everything else
+# is in-process only. `escalation: true` rows need evidence_refs and are rate-limited.
+comm_matrix:
+  # founder chat (api) and replies
+  - {from: founder, to: ceo, purpose: chat, api: true}
+  - {from: founder, to: chief-of-staff, purpose: chat, api: true}
+  - {from: ceo, to: founder, purpose: chat}
+  - {from: chief-of-staff, to: founder, purpose: chat}
+  - {from: chief-of-staff, to: founder, purpose: briefing}
+  # founder assigns work to any role (task creation); founder authority, written out
+  - {from: founder, to: ceo, purpose: assign}
+  - {from: founder, to: chief-of-staff, purpose: assign}
+  - {from: founder, to: board-advisor, purpose: assign}
+  - {from: founder, to: engineering-director, purpose: assign}
+  - {from: founder, to: coding-workers, purpose: assign}
+  - {from: founder, to: qa, purpose: assign}
+  - {from: founder, to: efficiency-assurance, purpose: assign}
+  # CEO <-> Directors, CEO <-> Board Advisor
+  - {from: ceo, to: engineering-director, purpose: work}
+  - {from: engineering-director, to: ceo, purpose: report}
+  - {from: ceo, to: board-advisor, purpose: review}
+  - {from: board-advisor, to: ceo, purpose: review_result}
+  # Director <-> its workers
+  - {from: engineering-director, to: coding-workers, purpose: work}
+  - {from: coding-workers, to: engineering-director, purpose: report}
+  # direct-to-founder escalations: evidence required, rate limited
+  - {from: qa, to: founder, purpose: escalation, escalation: true}
+  - {from: efficiency-assurance, to: founder, purpose: escalation, escalation: true}
+  - {from: board-advisor, to: founder, purpose: disagreement, escalation: true}
+
+planning:
+  max_tasks: 10
+  board_review_min_risk: medium   # plans at/above this go to the Board Advisor
+  founder_min_risk: high          # plans at/above this (or major, or strong disagreement) need the founder
+  major_needs_founder: true
+  escalation_daily_limit: 3
+  size_floor_tasks: 6             # this many tasks or more is at least medium risk
+  high_keywords:
+    - delete production
+    - drop database
+    - drop table
+    - rm -rf
+    - force push
+    - wipe
+    - credential
+    - api key
+    - password
+    - wire transfer
+    - payment
+    - purchase
+    - spend money
+  medium_keywords:
+    - production
+    - deploy
+    - migration
+    - delete
+    - publish
+    - send email
+    - external
