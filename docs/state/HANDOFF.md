@@ -10,7 +10,8 @@
   risks (slices/S07.md, post-implementation-checks.md). Review did not pass; recorded as such. Merged to main.
   Not live yet: migration 0006 must be applied, then restart worker + rebuild dashboard. Next: S08.
   tests/integration/test_worker_crash.py passes outside build sessions (12/12); its failures inside sessions are environment-specific
-- **S08 BLOCKED at plan review (2026-12-13)**: branch slice/S08-ceo-chain-of-command, plan docs/state/plans/S08-plan.md
+- **S08 ESCALATION (MODEL_POLICY "Escalation rules (build)" rule 2, pre-approved; set by the setup session 2026-12-13): step 1: run Codex plan review r6 on Revision 5 only (does the two-gateway split close r5's data-exposure finding, and nothing new serious). If PASS/PASS_WITH_NOTES: implement per the plan. If FAIL: one revision by a `fable` subagent (Claude Fable 5.2; code-architect role), then Codex r7; PASS -> implement, FAIL -> BLOCKED with evidence. The plan review must pass before any code; no skipping it to the result review.**
+- **S08 was BLOCKED at plan review (2026-12-13)**: branch slice/S08-ceo-chain-of-command, plan docs/state/plans/S08-plan.md
   (Revisions 1-5). Codex plan review r1-r5 all FAIL, narrowing to 1 serious (r5: shared gateway also feeds chat/briefings);
   fixed in Revision 5 but not re-reviewed, review rounds exhausted. No code yet. Next: one more plan review (r6) of Rev 5, or
   founder accepts result-review coverage. See slices/S08.md
