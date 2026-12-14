@@ -100,3 +100,28 @@ def test_the_risk_floor_cannot_be_argued_down():
     assert governance.needs_founder(gov, "low", "major", "agree")
     assert governance.needs_founder(gov, "medium", "minor", "unavailable")
     assert not governance.needs_founder(gov, "medium", "minor", "prefer_alternative")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Delete the production database",
+        "start deleting all of the old production data",
+        "drop the users table",
+        "please remove the prod database",
+        "dropping the main customer database tonight",
+        "destroy the staging volumes",
+        "rotate the API keys",
+    ],
+)
+def test_destructive_requests_in_ordinary_words_are_high_risk(text):
+    gov = governance.load("config/governance.yaml")
+    floor = governance.floor_risk(gov, ceo_risk="low", change="minor", texts=[text], task_count=1)
+    assert floor.risk == "high", floor.reasons
+
+
+@pytest.mark.parametrize("text", ["Improve the docs", "update the table of contents"])
+def test_ordinary_requests_are_not_high_risk(text):
+    gov = governance.load("config/governance.yaml")
+    floor = governance.floor_risk(gov, ceo_risk="low", change="minor", texts=[text], task_count=1)
+    assert floor.risk == "low", floor.reasons

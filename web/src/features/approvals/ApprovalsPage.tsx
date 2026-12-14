@@ -54,6 +54,7 @@ function Decide({ approval }: { approval: Approval }) {
   })
   const close = () => {
     setChoice(null)
+    setReason('') // text typed for a rejection must never be saved as an approval's reason
     if (decide.isError) refresh() // it may have been decided elsewhere
     decide.reset()
   }

@@ -4,6 +4,7 @@ The file's sha256 is recorded in each audit row and plan, so a decision can be t
 policy text it used (diff, author, reason live in git history until DB-versioned policy lands)."""
 
 import hashlib
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -88,6 +89,26 @@ class Floor:
     reasons: list[str]
 
 
+def _word(word: str) -> str:
+    """The word with any ending; a final `e` may give way to `ing` (delete, deleting)."""
+    if len(word) > 3 and word.endswith("e"):
+        return re.escape(word[:-1]) + r"(?:e|ing)\w*"
+    return re.escape(word) + r"\w*"
+
+
+def _mentions(keyword: str, blob: str) -> bool:
+    """A plain substring, or for a phrase its words in order with a few others between, so that
+    "delete the production database" counts as "delete production". Over-matching only costs the
+    founder a click."""
+    kw = keyword.lower()
+    if kw in blob:
+        return True
+    words = kw.split()
+    if len(words) < 2:
+        return False
+    return re.search(r"\b" + r"(?:\W+\w+){0,4}?\W+".join(map(_word, words)), blob) is not None
+
+
 def floor_risk(
     gov: Governance, *, ceo_risk: str, change: str, texts: list[str], task_count: int
 ) -> Floor:
@@ -98,11 +119,11 @@ def floor_risk(
         reasons.append("unknown CEO risk")
     blob = "\n".join(texts).lower()
     for kw in p.high_keywords:
-        if kw.lower() in blob:
+        if _mentions(kw, blob):
             risk = max_risk(risk, "high")
             reasons.append(f"keyword: {kw}")
     for kw in p.medium_keywords:
-        if kw.lower() in blob:
+        if _mentions(kw, blob):
             risk = max_risk(risk, "medium")
             reasons.append(f"keyword: {kw}")
     if task_count >= p.size_floor_tasks:

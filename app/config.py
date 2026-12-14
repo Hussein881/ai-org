@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     fake_delay_s: float = 0.0  # tests only; honoured only when gateway_mode is fake
     fake_ignore_term: bool = False  # tests only: the fake child ignores SIGTERM
     test_crash_point: str = ""  # tests only; honoured only when gateway_mode is fake
+    # fake mode only: canned plan and review replies (dev, e2e, CI). Off, a fake planner produces
+    # an invalid plan, so a real request can never be auto-approved from a canned one.
+    fake_planning: bool = False
 
 
 def get_settings() -> Settings:

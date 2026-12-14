@@ -58,6 +58,19 @@ describe('ApprovalsPage', () => {
     expect(decide).toHaveBeenCalledWith('a1', 'reject', 'too risky')
   })
 
+  it('forgets a rejection reason when the founder goes back and approves instead', async () => {
+    vi.spyOn(api, 'approvals').mockResolvedValue([approval])
+    const decide = vi.spyOn(api, 'decideApproval').mockResolvedValue({ ...approval, status: 'approved' })
+    wrap()
+    await userEvent.click(await screen.findByRole('button', { name: /^Reject:/ }))
+    await userEvent.type(await screen.findByLabelText('Reason (required)'), 'too risky')
+    await userEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Approve:/ }))
+    expect(await screen.findByLabelText('Reason (optional)')).toHaveValue('')
+    await userEvent.click(screen.getByRole('button', { name: 'Approve plan' }))
+    expect(decide).toHaveBeenCalledWith('a1', 'approve', '')
+  })
+
   it('does not decide when the founder goes back, and keeps a failed decision on screen', async () => {
     vi.spyOn(api, 'approvals').mockResolvedValue([approval])
     const decide = vi.spyOn(api, 'decideApproval').mockRejectedValue(new Error('This has already been decided'))

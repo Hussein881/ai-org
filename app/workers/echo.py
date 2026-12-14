@@ -337,13 +337,17 @@ def finish_planning(db: Session, task: Task, run: Run, gateway: Gateway | None) 
     except AllRoutesFailed as e:
         retryable, unknown = e.retryable, e.maybe_sent and not e.malformed
         failure = "malformed reply" if e.malformed else "planning unavailable"
+    except planning.RouteNotPinned:
+        failure = "the planning route is not pinned"
     except planning.WrongProvider:
         failure = "reply came from an unpinned provider"
     except GatewayError as e:
         failure = type(e).__name__
     if output:
         db.rollback()
-        effects.resolve(db, effect_id, "done", output)  # saved on its own: replayable
+        # saved on its own, so replayable; stored redacted like every other copy of a reply
+        stored = {**output, "text": redact_text(output["text"])}
+        effects.resolve(db, effect_id, "done", stored)
         db.commit()
         crash.point("after_effect_done")
 

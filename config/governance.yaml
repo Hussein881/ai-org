@@ -37,10 +37,19 @@ planning:
   major_needs_founder: true
   escalation_daily_limit: 3
   size_floor_tasks: 6             # this many tasks or more is at least medium risk
+  # phrases also match with a few words in between ("delete the production database")
   high_keywords:
     - delete production
+    - delete database
+    - delete table
+    - remove production
+    - remove database
+    - drop production
     - drop database
     - drop table
+    - truncate table
+    - destroy
+    - erase
     - rm -rf
     - force push
     - wipe

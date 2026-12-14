@@ -41,6 +41,7 @@ class FakeProvider:
         ] = []
         self.is_available = True
         self.on_call: Callable[[], None] | None = None
+        self.canned_planning = False  # set from AIORG_FAKE_PLANNING, never on by itself
 
     def available(self) -> bool:
         return self.is_available
@@ -56,7 +57,7 @@ class FakeProvider:
             if callable(step):
                 return step(req)
             return step
-        if canned := _canned_planning_reply(req.prompt):
+        if self.canned_planning and (canned := _canned_planning_reply(req.prompt)):
             return ProviderResponse(text=canned)
         digest = hashlib.sha256(req.prompt.encode()).hexdigest()[:8]
         return ProviderResponse(text=f"fake:{digest}")  # tokens unknown -> None

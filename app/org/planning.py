@@ -79,14 +79,32 @@ def assignees() -> set[str]:
 # ---- parsing --------------------------------------------------------------------
 
 
+def _clean(text: str) -> str:
+    """Model text made storable: Postgres takes neither NUL nor lone surrogates."""
+    return text.replace("\x00", "�").encode("utf-8", "replace").decode("utf-8")
+
+
+def _storable(value: object) -> bool:
+    if isinstance(value, str):
+        return value == _clean(value)
+    if isinstance(value, dict):
+        return all(_storable(x) for pair in value.items() for x in pair)
+    if isinstance(value, list):
+        return all(map(_storable, value))
+    return True
+
+
 def _parse[T: BaseModel](schema: type[T], text: str) -> T:
     raw = text.strip()
     if fenced := _FENCE.fullmatch(raw):
         raw = fenced.group(1)
     try:
         data = json.loads(raw)
+        storable = _storable(data)  # escapes such as \u0000 only appear after parsing
     except (ValueError, RecursionError):
         raise MalformedPlan("reply is not a JSON object") from None
+    if not storable:
+        raise MalformedPlan("reply has characters that cannot be stored")
     try:
         return schema.model_validate(data)
     except ValidationError as e:
@@ -187,11 +205,17 @@ class WrongProvider(Exception):
     """The reply did not come from the pinned route; it is not trusted."""
 
 
+class RouteNotPinned(Exception):
+    """The model policy no longer pins planning to its one provider and model: send nothing."""
+
+
 def call(
     db: Session, task: Task, run_id: str, gateway: Gateway, cancelled: Callable[[], bool]
 ) -> dict[str, str]:
     """One model call for a plan_request or board_review task."""
     role, purpose, provider, model = PINNED[task.kind]
+    if gateway.policy.route_for(role, purpose) != [(provider, model)]:
+        raise RouteNotPinned(f"{role}.{purpose}")  # before anything is sent or spent
     parts = _plan_parts(db, task) if task.kind == "plan_request" else _board_parts(db, task)
     ref = TaskRef(task.id, run_id)
     expected = gateway.policy.providers[provider].models[model].id
@@ -209,7 +233,7 @@ def call(
     )
     if (res.provider, res.model) != (provider, expected):
         raise WrongProvider(f"{res.provider}:{res.model}")
-    return {"text": res.text, "provider": res.provider, "model": res.model}
+    return {"text": _clean(res.text), "provider": res.provider, "model": res.model}
 
 
 # ---- applying results (all inside the caller's transaction) ---------------------
@@ -294,6 +318,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
             plan_id=plan.id,
             commit=False,
         )
+        children[item["key"]].data_class = "founder_private"  # text derived from the request
     for item in cards:
         for dep in set(item["depends_on"]):
             db.add(TaskDependency(task_id=children[item["key"]].id, depends_on_id=children[dep].id))
@@ -312,6 +337,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
             commit=False,
             message_body=plan.summary,
         )
+        review.data_class = "founder_private"
         plan.review_task_id = review.id
         db.flush()
     elif governance.needs_founder(gov, floor.risk, out.change, None):

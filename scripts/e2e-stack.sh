@@ -30,7 +30,7 @@ ENV
     printf '#!/bin/sh\necho inactive\n' > "$D/bin/systemctl"
     chmod 0755 "$D/bin/systemctl"
     (PATH="$PWD/$D/bin:$PATH" AIORG_DATABASE_URL="postgresql+psycopg://aiorg:${pgpw}@127.0.0.1:55434/aiorg" AIORG_GATEWAY_MODE=fake \
-      PYTHONUNBUFFERED=1 exec .venv/bin/python -m app.workers.host) > "$D/worker.log" 2>&1 &
+      AIORG_FAKE_PLANNING=true PYTHONUNBUFFERED=1 exec .venv/bin/python -m app.workers.host) > "$D/worker.log" 2>&1 &
     echo $! > "$D/worker.pid"
     # the fake provider has a 5h call limit: start each run with an empty ledger
     docker exec aiorg-e2e-postgres-1 psql -U aiorg -d aiorg -qc "delete from model_usage; delete from provider_quota;"

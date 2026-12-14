@@ -4,6 +4,7 @@ unknown outcomes, and attempts to run a plan that was not approved."""
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -501,7 +502,63 @@ def test_only_the_pinned_provider_is_trusted(org):
     provs["codex_cli"].is_available = False
     provs["claude_cli"].script.append(ProviderResponse(text=plan_json()))
     run_next(g, tid)
+    assert the_plan().error == "the planning route is not pinned" and children() == []
+    assert calls(provs) == 0 and rows(ModelUsage) == []  # refused before anything is sent
+
+
+def test_a_reply_from_another_provider_is_refused(org, monkeypatch):
+    tid = request_task()
+    g, _ = scripted(plan=plan_json())
+    real = g.complete
+    monkeypatch.setattr(
+        g, "complete", lambda *a, **k: dataclasses.replace(real(*a, **k), provider="claude_cli")
+    )
+    run_next(g, tid)
     assert the_plan().error == "reply came from an unpinned provider" and children() == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        plan_json(summary="a\x00b"),
+        plan_json(summary="a\ud800b"),
+        plan_json([card("a", title="x\x00")]),
+        plan_json(**{"k\x00": 1}),
+        "not json \x00",
+    ],
+)
+def test_unstorable_characters_make_an_invalid_plan_not_a_crash(org, reply):
+    tid = request_task()
+    g, provs = scripted(plan=reply)
+    run_next(g, tid)
+    assert the_plan().status == "invalid" and children() == []
+    assert get(Task, tid).status == "failed_qa" and calls(provs) == 1
+
+
+def test_a_secret_echoed_by_the_model_is_not_stored_anywhere(org):
+    secret = "sk-ant-" + "a1b2c3d4e5f6"
+    tid = request_task()
+    g, _ = scripted(plan=plan_json(summary=f"Use {secret} to do it."))
+    run_next(g, tid)
+    (effect,) = rows(ExternalEffect)
+    assert secret not in str(effect.result) and secret not in str(the_plan().body)
+    assert the_plan().status == "approved"
+
+
+def test_text_derived_from_the_request_is_classed_private(org):
+    request_task("Deploy the new page")
+    g, _ = scripted(plan=plan_json())
+    run_next(g)
+    derived = [*children(), get(Task, the_plan().review_task_id)]
+    assert {t.data_class for t in derived} == {"founder_private"}
+
+
+def test_fake_mode_alone_never_invents_a_plan(executor_mode, monkeypatch):
+    executor_mode("fake")
+    monkeypatch.setenv("AIORG_FAKE_PLANNING", "false")
+    tid = request_task()
+    run_dev_executor_until(lambda: get(Task, tid).status == "failed_qa")
+    assert the_plan().status == "invalid" and children() == []
 
 
 def test_without_a_gateway_nothing_is_planned_or_approved(org):
@@ -596,7 +653,9 @@ def test_a_late_verdict_changes_nothing(org):
 def test_the_fake_provider_shows_the_whole_debate(org):
     """What fake mode (dev, e2e) does with no script: a plan, a disagreement, a decision card."""
     tid = request_task("Deploy the new page [fake:disagree]")
-    g, _ = gw()
+    g, provs = gw()
+    for provider in provs.values():
+        provider.canned_planning = True
     run_next(g, tid)
     run_next(g, the_plan().review_task_id)
     assert the_plan().status == "awaiting_founder" and rows(Approval)[0].kind == "decision"
@@ -628,6 +687,7 @@ def executor_mode(org, monkeypatch):
         monkeypatch.setenv("AIORG_GATEWAY_MODE", mode)
         monkeypatch.setenv("AIORG_CEO_LIVE_REPLY", "true")
         monkeypatch.setenv("AIORG_ECHO_SECONDS", "0")
+        monkeypatch.setenv("AIORG_FAKE_PLANNING", "true")
 
     return set_mode
 
