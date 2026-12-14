@@ -9,15 +9,13 @@
 - **S07 `[x]` 2026-12-13 via D-043**: Codex round 5 FAIL, its 4 defects classified low and recorded as accepted residual
   risks (slices/S07.md, post-implementation-checks.md). Review did not pass; recorded as such. Merged to main.
   Not live yet: migration 0006 must be applied, then restart worker + rebuild dashboard. Next: S08.
-  tests/integration/test_worker_crash.py passes outside build sessions (12/12); its failures inside sessions are environment-specific
-- **S08: plan review PASSED (Codex r7 on Revision 6, 2026-12-13)** via the pre-approved escalation (r6 FAIL -> `fable` Revision 6 -> r7 PASS).
-  Branch slice/S08-ceo-chain-of-command, plan docs/state/plans/S08-plan.md (Revisions 1-6; later supersede earlier).
-  **Checkpoint 1 (WIP commit): gateway Rev 6, migration 0007 + models, governance.yaml, policy/governance.py + chain.py, create_task/chat/
-  briefing via chain are written; NO tests run yet.** Next session resumes at "Remaining" step 1 in slices/S08.md (run migration + existing
-  suite, then deps.claimable, planning.py, API, frontend, tests, /review-slice). Status CONTINUE.
-- **S08 unblocked 2026-12-14**: integration tests run via `bash scripts/test-db.sh <pytest args>` (allowlisted; never use an
-  env-prefixed command). Checkpoint-1 code: 239 integration passed, 0 skipped. Resume at "Remaining" step 2 in slices/S08.md. Status CONTINUE.
-- The live worker (aiorg-worker.service) runs from this working tree (main)
+  test_worker_crash.py used to fail in build sessions (the build pause on claude_cli); fixed 2026-12-14 with a test stub (12/12)
+- **S08 `[~]` checkpoint 2 (2026-12-14): backend done and tested; frontend + review remain.** Branch
+  slice/S08-ceo-chain-of-command, plan docs/state/plans/S08-plan.md (plan review PASSED, Codex r7). Resume at "Remaining"
+  step 1 in slices/S08.md. Integration tests: `bash scripts/test-db.sh <pytest args>` (never an env-prefixed command).
+  Status CONTINUE.
+- The live worker (aiorg-worker.service) runs from this working tree. **It is checked out on the S08 branch**, so a worker
+  restart now would run unreviewed S08 code: don't restart it before S08 is merged
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;
   password known only to the founder. Reset: founder runs `uv run python -m app.cli set-password` in their
   own SSH terminal, then `docker compose up -d`. From a laptop: `ssh -N -L 18000:100.66.205.39:8000 aiorg@100.66.205.39`
@@ -41,11 +39,7 @@
 - Gates removed (D-040): don't stop for founder decisions; take the smallest option within AUTONOMY limits and record it
 
 ## (Superseded) build runner fix (founder asked for hands-free slices, 2026-11-27)
-- Branch slice/S00-runner-fix, worktree .claude/worktrees/runner-fix. Tier T2. NO code changed yet
-- Plan: docs/state/plans/S00-runner-fix-plan.md (on that branch). Codex plan review round 1 FAIL, items at
-  the end of the plan. Next: revise plan (code-architect, opus) -> Codex re-review -> implement -> review
-- Critical: runner can't parse annotated slice headers (S01-S05) nor the `S05b` id; slices run by hand
-- After it: founder runs `sudo bash scripts/ops/install-units.sh`
+- Branch slice/S00-runner-fix, plan docs/state/plans/S00-runner-fix-plan.md (on that branch). No code changed; superseded above
 
 ## Post-implementation checks (deferred, founder decision)
 - docs/state/plans/post-implementation-checks.md: S04 items (H1 stop fence, H2 watcher restart, M8 first)
@@ -59,7 +53,7 @@
 - Secret status (names, SET/EMPTY only): /srv/aiorg/artifacts/secrets-status.txt
 - Founder decisions: docs/state/FOUNDER_GATES.md. Worker log: /srv/aiorg/artifacts/logs/aiorg-worker.log
 - Tests: DB tests via `bash scripts/test-db.sh <pytest args>` (wraps test-only aiorg-testpg on 127.0.0.1:55433).
-  Never run two pytest runs at once (shared DB)
+  Never run two pytest runs at once (shared DB). Commits: pre-commit's ruff is stricter than `uv run ruff`
 - e2e: compose project aiorg-e2e (127.0.0.1, API 8001, PG 55434) + fake-mode host worker; clear its
   model_usage/provider_quota first (5h call limit); run serially `--workers=1`.
   LD_LIBRARY_PATH=~/.local/pwlibs/root/usr/lib/x86_64-linux-gnu

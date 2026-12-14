@@ -49,6 +49,14 @@ class Worker:
             "AIORG_BRIEFING_ENABLED": "false",  # its summary call would hit the crash hooks
             **{f"AIORG_{k.upper()}": str(v) for k, v in overrides.items()},
         }
+        # A real worker pauses claude_cli (even the fake one) while build-runner is active, so
+        # without this stub the result depends on what the machine is doing. The pause itself is
+        # covered in-process by the gateway tests.
+        stub = log.parent / "bin" / "systemctl"
+        stub.parent.mkdir(exist_ok=True)
+        stub.write_text("#!/bin/sh\necho inactive\n")
+        stub.chmod(0o755)
+        env["PATH"] = f"{stub.parent}{os.pathsep}{env['PATH']}"
         self.log = log
         with log.open("ab") as out:
             self.proc = subprocess.Popen(
