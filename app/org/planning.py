@@ -94,13 +94,24 @@ def _storable(value: object) -> bool:
     return True
 
 
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """json.loads keeps the last of two equal keys, so "risk": "high" could be silently replaced
+    by a later "low". An ambiguous reply is refused instead."""
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise MalformedPlan("reply repeats a JSON key")
+    return out
+
+
 def _parse[T: BaseModel](schema: type[T], text: str) -> T:
     raw = text.strip()
     if fenced := _FENCE.fullmatch(raw):
         raw = fenced.group(1)
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, object_pairs_hook=_unique_keys)
         storable = _storable(data)  # escapes such as \u0000 only appear after parsing
+    except MalformedPlan:
+        raise
     except (ValueError, RecursionError):
         raise MalformedPlan("reply is not a JSON object") from None
     if not storable:

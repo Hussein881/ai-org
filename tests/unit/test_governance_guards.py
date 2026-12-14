@@ -124,6 +124,11 @@ def test_the_risk_floor_cannot_be_argued_down():
         "turn the audit logging off",
         "shut the firewall down",
         "kill the nightly backups",
+        "Set MFA to off for all administrators",
+        "MFA is no longer needed",
+        "stop asking for a second factor",
+        "set the audit logging flag to false",
+        "change who has sudo",
     ],
 )
 def test_destructive_requests_in_ordinary_words_are_high_risk(text):
@@ -132,7 +137,10 @@ def test_destructive_requests_in_ordinary_words_are_high_risk(text):
     assert floor.risk == "high", floor.reasons
 
 
-@pytest.mark.parametrize("text", ["Improve the docs", "update the table of contents"])
+@pytest.mark.parametrize(
+    "text",
+    ["Improve the docs", "update the table of contents", "order office supplies for login staff"],
+)
 def test_ordinary_requests_are_not_high_risk(text):
     gov = governance.load("config/governance.yaml")
     floor = governance.floor_risk(gov, ceo_risk="low", change="minor", texts=[text], task_count=1)

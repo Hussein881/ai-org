@@ -94,6 +94,8 @@ class Floor:
 
 def _word(word: str) -> str:
     """The word with any ending; a final `e` may give way to `ing` (delete, deleting)."""
+    if word == "off":  # exact: not "office", "offline" or "offer"
+        return r"off\b"
     if len(word) > 3 and word.endswith("e"):
         return re.escape(word[:-1]) + r"(?:e|ing)\w*"
     return re.escape(word) + r"\w*"

@@ -95,15 +95,22 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Dropping these tables would delete founder decisions and dependency gates while the gated
-    # tasks stay, so older code could run them unapproved and out of order.
-    # Lock first (held to the end of the migration): no plan can appear between count and drop.
-    op.execute("lock table plans in access exclusive mode")
-    plans = op.get_bind().execute(sa.text("select count(*) from plans")).scalar()
-    if plans:
-        raise RuntimeError(
-            f"0007 downgrade refused: {plans} plan(s) exist. Restore a pre-0007 backup instead."
-        )
+    # Refused while it would lose something: founder decisions and dependency gates (older code
+    # would run the gated tasks unapproved and out of order), recorded messages, or the kind of an
+    # open task (a queued request or review would run as ordinary work).
+    # Lock first (held to the end of the migration): nothing can appear between check and drop.
+    op.execute("lock table tasks, plans, messages in access exclusive mode")
+    blockers = {
+        "plan(s)": "select count(*) from plans",
+        "message(s)": "select count(*) from messages",
+        "open request or review task(s)": "select count(*) from tasks "
+        "where kind <> 'work' and status not in ('completed', 'cancelled')",
+    }
+    for what, query in blockers.items():
+        if found := op.get_bind().execute(sa.text(query)).scalar():
+            raise RuntimeError(
+                f"0007 downgrade refused: {found} {what}. Restore a pre-0007 backup instead."
+            )
     op.drop_index("ix_messages_sender_purpose", table_name="messages")
     op.drop_table("messages")
     op.drop_index("uq_approvals_one_pending_per_plan", table_name="approvals")

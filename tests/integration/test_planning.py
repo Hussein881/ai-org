@@ -275,8 +275,25 @@ def test_steps_behind_a_cancelled_step_are_listed_as_blocked(org):
     assert after["Step b"][1] == after["Step c"][1] == "“Step a” was cancelled"
 
 
+@pytest.mark.parametrize("left", ["message", "queued request"])
+def test_downgrade_is_refused_while_messages_or_queued_requests_would_be_lost(org, left):
+    if left == "message":
+        with Session(engine()) as db:
+            db.add(Message(sender="founder", recipient="ceo", purpose="chat", body="hello"))
+            db.commit()
+    else:
+        request_task()
+    engine().dispose()
+    with pytest.raises(subprocess.CalledProcessError):
+        alembic("downgrade", "0006")
+    assert rows(Message) if left == "message" else rows(Task, Task.kind == "plan_request")
+
+
 def test_downgrade_waits_for_a_plan_being_written_and_then_refuses(org):
-    tid = request_task()
+    with Session(engine()) as db:  # kind "work": only the uncommitted plan can block the downgrade
+        tid = tasks.create_task(
+            db, title="t", description="", assignee="ceo", actor="f@x.io", kind="work"
+        ).id
     engine().dispose()
     waiting = text("select count(*) from pg_locks where not granted")
     with ThreadPoolExecutor(1) as pool, Session(engine()) as writer:
@@ -466,6 +483,7 @@ def test_a_cancelled_child_stays_cancelled_when_the_plan_is_approved(org):
         plan_json([card(f"t{i}") for i in range(11)]),
         plan_json([]),
         plan_json(risk="none"),
+        plan_json().replace('"risk"', '"risk": "high", "risk"', 1),  # last one would win
     ],
 )
 def test_malformed_ceo_output_is_rejected_after_exactly_one_call(org, reply):
@@ -480,6 +498,12 @@ def test_malformed_ceo_output_is_rejected_after_exactly_one_call(org, reply):
     r = org.post(f"/api/tasks/{tid}/transition", json={"to": "ready"}, headers=h)
     assert r.status_code == 409
     assert calls(provs) == 1
+
+
+def test_a_verdict_given_twice_is_refused():
+    twice = board_json("agree").replace('"verdict"', '"verdict": "strong_disagreement", "verdict"')
+    with pytest.raises(planning.MalformedPlan, match="repeats a JSON key"):
+        planning.parse_board(twice)
 
 
 def test_a_fenced_json_reply_is_accepted(org):
