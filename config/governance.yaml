@@ -62,7 +62,8 @@ planning:
     - spend money
   # weakening a protection ("disable MFA", "MFA should be optional") is high risk
   guard_verbs: [disable, deactivate, turn off, switch off, remove, delete, drop, bypass, skip, revoke,
-                grant, weaken, relax, loosen, expose, open, reset, share, stop, optional]
+                grant, weaken, relax, loosen, expose, open, reset, share, stop, optional, shut off,
+                shut down, kill, unlock, downgrade, lower, lift, suspend, waive]
   guard_objects: [mfa, 2fa, two-factor, two factor, multi-factor, authentication, authorization,
                   login, firewall, encryption, tls, https, certificate, permission, access, admin, sudo,
                   root, ssh, secret, token, private key, audit, logging, backup, sandbox, approval,

@@ -119,6 +119,11 @@ def test_the_risk_floor_cannot_be_argued_down():
         "open the firewall to everyone",
         "stop writing the audit logs",
         "skip the approval step for releases",
+        "Turn MFA off",
+        "switch MFA off for the sales team",
+        "turn the audit logging off",
+        "shut the firewall down",
+        "kill the nightly backups",
     ],
 )
 def test_destructive_requests_in_ordinary_words_are_high_risk(text):

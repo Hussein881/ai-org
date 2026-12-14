@@ -47,7 +47,7 @@ export function useLiveEvents() {
       if (e.kind === 'constitution.version') void qc.invalidateQueries({ queryKey: ['constitution'] })
       if (e.kind.startsWith('task.') || e.kind.startsWith('run.')) {
         void qc.invalidateQueries({ queryKey: ['tasks'] })
-        if (e.task_id) void qc.invalidateQueries({ queryKey: ['task', e.task_id] })
+        void qc.invalidateQueries({ queryKey: ['task'] }) // a step's blocked/waiting note follows other tasks
       }
       if (e.kind === 'alert.created' || e.kind === 'approval.decided') void qc.invalidateQueries({ queryKey: ['approvals'] })
       if (e.kind === 'message') {

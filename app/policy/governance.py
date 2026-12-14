@@ -112,6 +112,15 @@ def _mentions(keyword: str, blob: str) -> bool:
     return re.search(r"\b" + r"(?:\W+\w+){0,4}?\W+".join(map(_word, words)), blob) is not None
 
 
+def _guarded(verb: str, obj: str, blob: str) -> bool:
+    """`verb` acting on `obj`: before it, after it, or split around it ("turn MFA off")."""
+    forms = [f"{verb} {obj}", f"{obj} {verb}"]
+    head, _, particle = verb.partition(" ")
+    if particle:
+        forms.append(f"{head} {obj} {particle}")
+    return any(_mentions(form, blob) for form in forms)
+
+
 def floor_risk(
     gov: Governance, *, ceo_risk: str, change: str, texts: list[str], task_count: int
 ) -> Floor:
@@ -130,7 +139,7 @@ def floor_risk(
             f"{verb} {obj}"
             for verb in p.guard_verbs
             for obj in p.guard_objects
-            if _mentions(f"{verb} {obj}", blob) or _mentions(f"{obj} {verb}", blob)
+            if _guarded(verb, obj, blob)
         ),
         None,
     )

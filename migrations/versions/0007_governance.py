@@ -97,6 +97,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     # Dropping these tables would delete founder decisions and dependency gates while the gated
     # tasks stay, so older code could run them unapproved and out of order.
+    # Lock first (held to the end of the migration): no plan can appear between count and drop.
+    op.execute("lock table plans in access exclusive mode")
     plans = op.get_bind().execute(sa.text("select count(*) from plans")).scalar()
     if plans:
         raise RuntimeError(

@@ -10,12 +10,12 @@
   risks (slices/S07.md, post-implementation-checks.md). Review did not pass; recorded as such. Merged to main.
   Not live yet: migration 0006 must be applied, then restart worker + rebuild dashboard. Next: S08.
   test_worker_crash.py used to fail in build sessions (the build pause on claude_cli); fixed 2026-12-14 with a test stub (12/12)
-- **S08 `[~]` checkpoint 3 (2026-12-14): built, first review round fixed, all tests green on a6d726a** (401 pytest,
-  46 vitest, 29 e2e). Branch slice/S08-ceo-chain-of-command. Remaining: (1) Codex per /review-slice (input
-  artifacts/review/S08-input.md, test output artifacts/review/S08-pytest.txt; don't repeat the other reviewers);
-  (2) repair if needed, record, post-implementation checks (open lows are listed in slices/S08.md), TASKS.md `[x]`,
-  merge. The full pytest run takes over 10 min: run_in_background with timeout 7200000.
-  Deploy after merge: migrations 0006 + 0007, worker restart, dashboard rebuild. Status CONTINUE.
+- **S08 `[~]`: Codex rounds 1 and 2 FAIL, both repaired; round 3 pending** (slices/S08.md). Branch
+  slice/S08-ceo-chain-of-command. The full pytest run takes about 10 min: run_in_background, timeout 7200000.
+- **S08 deploy (founder, after merge), in this order. Never migrate while the old worker runs: it ignores the new
+  dependency gates.** (1) `sudo -n systemctl stop aiorg-worker.service` (2) `docker compose up -d --build`
+  (applies migrations 0006 + 0007, rebuilds the dashboard) (3) `sudo -n systemctl start aiorg-worker.service`.
+  Once a plan exists, 0007 cannot be downgraded: take a database backup before step 2.
 - The live worker (aiorg-worker.service) runs from this working tree. **It is checked out on the S08 branch**, so a worker
   restart now would run unreviewed S08 code: don't restart it before S08 is merged
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;

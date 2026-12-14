@@ -8,10 +8,11 @@ import dataclasses
 import json
 import subprocess
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import control, effects, tasks
@@ -272,6 +273,26 @@ def test_steps_behind_a_cancelled_step_are_listed_as_blocked(org):
         control.cancel_task(db, db.get(Task, first, with_for_update=True), "f@x.io")
     after = listed()
     assert after["Step b"][1] == after["Step c"][1] == "“Step a” was cancelled"
+
+
+def test_downgrade_waits_for_a_plan_being_written_and_then_refuses(org):
+    tid = request_task()
+    engine().dispose()
+    waiting = text("select count(*) from pg_locks where not granted")
+    with ThreadPoolExecutor(1) as pool, Session(engine()) as writer:
+        planning.apply_invalid(writer, writer.get(Task, tid), "not committed yet")
+        writer.flush()
+        downgrade = pool.submit(alembic, "downgrade", "0006")
+        deadline = time.monotonic() + 20
+        while not downgrade.done() and time.monotonic() < deadline:
+            with engine().connect() as c:
+                if c.execute(waiting).scalar():
+                    break
+            time.sleep(0.05)
+        writer.commit()
+        with pytest.raises(subprocess.CalledProcessError):
+            downgrade.result(timeout=30)
+    assert the_plan().status == "invalid"
 
 
 def test_the_history_cap_never_hides_a_pending_approval(org, monkeypatch):

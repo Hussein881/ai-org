@@ -99,14 +99,11 @@ def list_approvals(
     state: Literal["pending", "decided"] = "pending", db: Session = Depends(get_db)
 ) -> list[ApprovalOut]:
     wanted = Approval.status == "pending" if state == "pending" else Approval.status != "pending"
-    query = (
-        select(Approval, Plan)
-        .join(Plan, Plan.id == Approval.plan_id)
-        .where(wanted)
-        .order_by(Approval.created_at.desc())
-    )
+    query = select(Approval, Plan).join(Plan, Plan.id == Approval.plan_id).where(wanted)
     if state == "decided":  # history is capped (the page says so); nothing undecided is ever hidden
-        query = query.limit(DECIDED_LIMIT)
+        query = query.order_by(Approval.decided_at.desc()).limit(DECIDED_LIMIT)
+    else:
+        query = query.order_by(Approval.created_at.desc())
     return [_out(a, p) for a, p in db.execute(query).all()]
 
 
