@@ -562,7 +562,16 @@ async def loop() -> None:
                         await asyncio.sleep(1)
                         continue
                     await asyncio.sleep(delay)
-                    await asyncio.to_thread(finish, db, *claimed, gateway, planner)
+                    step = asyncio.ensure_future(
+                        asyncio.to_thread(finish, db, *claimed, gateway, planner)
+                    )
+                    try:
+                        await asyncio.shield(step)
+                    except asyncio.CancelledError:
+                        # the thread owns the session until it returns; closing it underneath
+                        # raises instead of CancelledError and the loop would carry on
+                        await asyncio.wait([step])
+                        raise
             except asyncio.CancelledError:
                 raise
             except Exception:

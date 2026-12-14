@@ -707,6 +707,33 @@ def test_the_dev_executor_calls_nothing_when_the_gateway_is_off(executor_mode):
     assert rows(ModelUsage) == [] and rows(ExternalEffect) == []
 
 
+def test_stopping_the_dev_executor_waits_for_the_step_in_its_thread(executor_mode, monkeypatch):
+    """Closing the session under the running thread raised instead of CancelledError, and the
+    executor carried on for ever."""
+    executor_mode("fake")
+    request_task()
+    started, release = threading.Event(), threading.Event()
+
+    def slow_finish(*args):
+        started.set()
+        release.wait(5)
+
+    monkeypatch.setattr(echo, "finish", slow_finish)
+
+    async def go():
+        worker = asyncio.create_task(echo.loop())
+        assert await asyncio.to_thread(started.wait, 10)
+        worker.cancel()
+        await asyncio.sleep(0.3)
+        assert not worker.done()  # its thread still owns the session
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            async with asyncio.timeout(10):
+                await worker
+
+    asyncio.run(go())
+
+
 def test_once_and_smoke_refuse_before_claiming_when_the_gateway_is_off(
     executor_mode, monkeypatch, capsys
 ):
