@@ -10,8 +10,14 @@
   risks (slices/S07.md, post-implementation-checks.md). Review did not pass; recorded as such. Merged to main.
   Not live yet: migration 0006 must be applied, then restart worker + rebuild dashboard. Next: S08.
   test_worker_crash.py used to fail in build sessions (the build pause on claude_cli); fixed 2026-12-14 with a test stub (12/12)
-- **S08 `[~]`: Codex rounds 1-3 FAIL, all repaired (round 3 under D-042); round 4 pending** (slices/S08.md). Branch
-  slice/S08-ceo-chain-of-command. The full pytest run takes about 10 min: run_in_background, timeout 7200000.
+- **S08 `[~]`: result review FAIL after 5 Codex rounds; all 4 repair rounds used** (slices/S08.md). Branch
+  slice/S08-ceo-chain-of-command, code at b82911f (443 pytest, 47 vitest, 29 e2e pass). **Next session, exactly:**
+  MODEL_POLICY escalation rule 2 = ONE attempt by a `fable` subagent (Agent tool, model fable) on the 3 open serious
+  defects (slices/S08.md "Open after round 5") + their tests; then full pytest, e2e if web changed, one Codex round 6
+  (prompt as in /review-slice, rate serious|low, no steering text; input artifacts/review/S08-input.md).
+  PASS or only low -> record, post-implementation-checks, TASKS `[x]`, merge. Any serious -> `BLOCKED`, no more rounds.
+  (The earlier `fable` use was the plan-review one, pre-approved for that gate only.) Full pytest takes ~13 min:
+  run_in_background, timeout 7200000.
 - **S08 deploy (founder, after merge), in this order. Never migrate while the old worker runs: it ignores the new
   dependency gates.** (1) `sudo -n systemctl stop aiorg-worker.service` (2) `docker compose up -d --build`
   (applies migrations 0006 + 0007, rebuilds the dashboard) (3) `sudo -n systemctl start aiorg-worker.service`.
