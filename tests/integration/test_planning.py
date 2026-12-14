@@ -1,0 +1,596 @@
+"""S08: CEO planning, Board review, approvals and the chain of command, including the adversarial
+cases: disallowed messages, forged or unlinked evidence, rate limits, malformed model output,
+unknown outcomes, and attempts to run a plan that was not approved."""
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core import control, effects, tasks
+from app.core.state import InvalidTransitionError
+from app.db.models import (
+    Alert,
+    Approval,
+    AuditLog,
+    Event,
+    ExternalEffect,
+    Message,
+    ModelUsage,
+    Plan,
+    Run,
+    Task,
+)
+from app.db.session import engine
+from app.gateway.types import ProviderError, ProviderResponse
+from app.org import planning
+from app.org.seed import seed_roles
+from app.policy import chain
+from app.workers import echo
+from tests.integration.test_api import _csrf
+from tests.integration.test_echo_gateway import gw
+
+
+@pytest.fixture
+def org(client):
+    """Seeded roles and a fresh, migrated database. Returns the (logged out) API client."""
+    with Session(engine()) as db:
+        seed_roles(db, "roles")
+    return client
+
+
+def card(key, *deps, assignee="engineering-director", title=None):
+    return {
+        "key": key,
+        "title": title or f"Step {key}",
+        "description": "",
+        "assignee": assignee,
+        "depends_on": list(deps),
+    }
+
+
+def plan_json(cards=None, risk="low", change="minor", summary="Do it in two steps.", **extra):
+    body = {
+        "summary": summary,
+        "risk": risk,
+        "change": change,
+        "tasks": cards if cards is not None else [card("a"), card("b", "a")],
+    }
+    return json.dumps({**body, **extra})
+
+
+def board_json(verdict="agree", rationale="Sound."):
+    return json.dumps({"verdict": verdict, "rationale": rationale, "alternative": ""})
+
+
+def scripted(plan=None, board=None):
+    g, provs = gw()
+    for name, reply in (("codex_cli", plan), ("claude_cli", board)):
+        if reply is not None:
+            provs[name].script.append(
+                reply if isinstance(reply, Exception) else ProviderResponse(text=reply)
+            )
+    return g, provs
+
+
+def request_task(title="Improve the docs", description=""):
+    """What POST /api/tasks and founder chat create for the CEO."""
+    with Session(engine()) as db:
+        return tasks.create_task(
+            db, title=title, description=description, assignee="ceo", actor="f@x.io"
+        ).id
+
+
+def run_next(planner, task_id=None):
+    with Session(engine()) as db:
+        claimed = echo.claim_one(db, task_id=task_id)
+        assert claimed is not None, "nothing claimable"
+        ran = claimed[0].id
+        echo.finish(db, *claimed, None, planner)
+        return ran
+
+
+def get(model, ident):
+    with Session(engine()) as db:
+        return db.get(model, ident)
+
+
+def rows(model, *where):
+    with Session(engine()) as db:
+        return list(db.scalars(select(model).where(*where)))
+
+
+def the_plan():
+    (plan,) = rows(Plan)
+    return plan
+
+
+def children():
+    return sorted(rows(Task, Task.plan_id.is_not(None)), key=lambda t: t.title)
+
+
+def calls(provs):
+    return sum(len(p.calls) for p in provs.values())
+
+
+def claimable_ids():
+    """Every task id the queue would hand out right now."""
+    got = []
+    for t in rows(Task, Task.status == "ready"):
+        with Session(engine()) as db:
+            if echo.claim_one(db, task_id=t.id) is not None:
+                got.append(t.id)
+                run = db.scalars(select(Run).where(Run.task_id == t.id)).one()
+                echo.hand_back(db, db.get(Task, t.id), run)
+    return got
+
+
+# ---- chain of command ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("sender", "recipient", "purpose"),
+    [
+        ("coding-workers", "founder", "report"),
+        ("coding-workers", "founder", "escalation"),
+        ("engineering-director", "founder", "report"),
+        ("ceo", "coding-workers", "work"),
+        ("qa", "founder", "chat"),
+        ("intruder", "founder", "chat"),
+    ],
+)
+def test_disallowed_message_is_rejected_and_the_audit_survives_rollback(
+    org, sender, recipient, purpose
+):
+    with Session(engine()) as db:
+        with pytest.raises(chain.ChainOfCommandError) as e:
+            chain.send(db, sender, recipient, purpose, "hello")
+        db.rollback()
+    assert e.value.status == 403
+    (audit,) = rows(AuditLog, AuditLog.action == "message.rejected")
+    assert audit.actor == sender and audit.detail["to"] == recipient
+    assert rows(Message) == []
+    assert rows(Event, Event.kind == "message") == []
+
+
+def qa_task(title="checked"):
+    with Session(engine()) as db:
+        return tasks.create_task(db, title=title, description="", assignee="qa", actor="f").id
+
+
+def escalate(refs, sender="qa"):
+    with Session(engine()) as db:
+        chain.send(db, sender, "founder", "escalation", "look", evidence_refs=refs)
+        db.commit()
+
+
+def test_escalation_needs_evidence_that_exists_and_involves_the_sender(org):
+    mine = qa_task()
+    with Session(engine()) as db:
+        other = tasks.create_task(db, title="x", description="", assignee="ceo", actor="f").id
+    for refs in ([], ["task:nope"], ["message:" + mine], [f"task:{other}"], ["free text"]):
+        with pytest.raises(chain.ChainOfCommandError):
+            escalate(refs)
+    assert rows(Message) == []
+    escalate([f"task:{mine}"])
+    (msg,) = rows(Message)
+    assert msg.escalation and msg.evidence_refs == [f"task:{mine}"]
+    (event,) = rows(Event, Event.kind == "message", Event.actor == "qa")
+    assert event.payload["escalation"] is True
+
+
+def test_fourth_escalation_in_a_day_is_refused_even_when_concurrent(org):
+    ref = [f"task:{qa_task()}"]
+    escalate(ref)
+    escalate(ref)
+
+    def attempt(_):
+        try:
+            escalate(ref)
+            return 200
+        except chain.ChainOfCommandError as e:
+            return e.status
+
+    with ThreadPoolExecutor(4) as pool:
+        got = sorted(pool.map(attempt, range(4)))
+    assert got == [200, 429, 429, 429]
+    assert len(rows(Message, Message.escalation.is_(True))) == 3
+
+
+def test_message_api_always_sends_as_the_founder(org):
+    h = _csrf(org)
+    forged = {
+        "recipient": "ceo",
+        "purpose": "chat",
+        "body": "hi",
+        "sender": "qa",
+        "escalation": True,
+    }
+    r = org.post("/api/messages", json=forged, headers=h)
+    assert r.status_code == 201 and r.json()["sender"] == "founder"
+    assert rows(Message)[0].escalation is False
+    for recipient, purpose in (("coding-workers", "chat"), ("coding-workers", "assign")):
+        body = {"recipient": recipient, "purpose": purpose, "body": "do it"}
+        r = org.post("/api/messages", json=body, headers=h)
+        assert r.status_code == 403
+        assert r.json()["detail"]["code"] == "chain_of_command"
+    assert len(rows(AuditLog, AuditLog.action == "message.rejected")) == 2
+    assert org.post("/api/messages", json=forged).status_code == 403  # no CSRF token
+
+
+# ---- planning --------------------------------------------------------------------
+
+
+def test_founder_request_to_ceo_is_a_plan_request(org):
+    h = _csrf(org)
+    tid = org.post("/api/tasks", json={"title": "Improve the docs"}, headers=h).json()["id"]
+    assert get(Task, tid).kind == "plan_request"
+
+
+def test_low_risk_plan_is_approved_and_runs_in_dependency_order(org):
+    tid = request_task()
+    g, provs = scripted(plan=plan_json())
+    run_next(g, tid)
+    plan = the_plan()
+    assert (plan.status, plan.risk, plan.ceo_model) == ("approved", "low", "codex_cli:default")
+    assert get(Task, tid).status == "completed" and calls(provs) == 1
+    a, b = children()
+    assert (a.status, b.status) == ("ready", "ready")
+    assert claimable_ids() == [a.id]
+    run_next(g, a.id)
+    assert claimable_ids() == [b.id]
+    assert rows(Approval) == []
+
+
+def test_medium_risk_waits_for_the_board_then_agreement_releases_it(org):
+    tid = request_task("Deploy the new page")
+    g, provs = scripted(plan=plan_json(), board=board_json("agree"))
+    run_next(g, tid)
+    plan = the_plan()
+    assert plan.status == "in_review" and plan.risk == "medium"
+    assert [c.status for c in children()] == ["draft", "draft"]
+    assert claimable_ids() == [plan.review_task_id]
+    run_next(g, plan.review_task_id)
+    plan = the_plan()
+    assert (plan.status, plan.board_verdict, plan.board_model) == (
+        "approved",
+        "agree",
+        "claude_cli:opus",
+    )
+    assert [c.status for c in children()] == ["ready", "ready"]
+    assert {(m.sender, m.recipient) for m in rows(Message)} == {
+        ("ceo", "board-advisor"),
+        ("board-advisor", "ceo"),
+    }
+    assert calls(provs) == 2
+
+
+def awaiting_founder(verdict="strong_disagreement", title="Deploy the new page", **plan):
+    tid = request_task(title)
+    g, provs = scripted(plan=plan_json(**plan), board=board_json(verdict, "Serious mistake."))
+    run_next(g, tid)
+    run_next(g, the_plan().review_task_id)
+    return tid, g, provs
+
+
+def test_strong_disagreement_becomes_a_founder_decision_with_an_alert(org):
+    awaiting_founder()
+    plan = the_plan()
+    (approval,) = rows(Approval)
+    assert plan.status == "awaiting_founder"
+    assert (approval.kind, approval.status) == ("decision", "pending")
+    (alert,) = rows(Alert, Alert.kind == "decision_needed")
+    assert alert.action_needed and alert.severity == "critical"
+    (escalation,) = rows(Message, Message.escalation.is_(True))
+    assert (escalation.sender, escalation.recipient) == ("board-advisor", "founder")
+    assert claimable_ids() == []
+    assert [c.status for c in children()] == ["draft", "draft"]
+
+
+def test_decision_survives_the_escalation_rate_limit(org):
+    tid = request_task("Deploy the new page")
+    g, _ = scripted(plan=plan_json(), board=board_json("strong_disagreement"))
+    run_next(g, tid)
+    with Session(engine()) as db:
+        db.add_all(
+            [
+                Message(sender="board-advisor", recipient="founder", purpose="x", escalation=True)
+                for _ in range(3)
+            ]
+        )
+        db.commit()
+    run_next(g, the_plan().review_task_id)
+    assert the_plan().status == "awaiting_founder" and len(rows(Approval)) == 1
+    assert len(rows(Message, Message.escalation.is_(True))) == 3
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        {"cards": [card("a", title="delete production database")], "risk": "low"},
+        {"risk": "high"},
+        {"change": "major", "risk": "low"},
+    ],
+)
+def test_high_risk_and_major_plans_need_the_founder_even_if_the_board_agrees(org, plan):
+    awaiting_founder("agree", title="Tidy up", **plan)
+    assert the_plan().status == "awaiting_founder"
+    assert rows(Approval)[0].kind == "plan"
+    assert claimable_ids() == []
+
+
+def test_an_unapproved_plan_cannot_be_forced_to_run(org):
+    awaiting_founder()
+    h = _csrf(org)
+    child = children()[0]
+    r = org.post(f"/api/tasks/{child.id}/transition", json={"to": "ready"}, headers=h)
+    assert r.status_code == 409
+    with Session(engine()) as db, pytest.raises(InvalidTransitionError):
+        tasks.transition(db, db.get(Task, child.id), "ready", actor="chat")
+    with Session(engine()) as db:  # even a row forced to ready is never claimed
+        db.get(Task, child.id).status = "ready"
+        db.commit()
+    assert claimable_ids() == []
+
+
+def decide(client, decision, reason=""):
+    (approval,) = rows(Approval)
+    return client.post(
+        f"/api/approvals/{approval.id}/decision",
+        json={"decision": decision, "reason": reason},
+        headers=_csrf(client),
+    )
+
+
+def test_founder_approval_releases_the_plan_once(org):
+    awaiting_founder()
+    _csrf(org)
+    listed = org.get("/api/approvals").json()
+    assert listed[0]["plan"]["board_verdict"] == "strong_disagreement"
+    assert [t["key"] for t in listed[0]["plan"]["tasks"]] == ["a", "b"]
+    (approval,) = rows(Approval)
+    url = f"/api/approvals/{approval.id}/decision"
+    assert org.post(url, json={"decision": "approve"}).status_code == 403  # no CSRF token
+    assert decide(org, "approve").status_code == 200
+    assert the_plan().status == "approved"
+    assert [c.status for c in children()] == ["ready", "ready"]
+    assert decide(org, "reject", "changed my mind").status_code == 409
+    assert org.get("/api/approvals").json() == []
+    assert len(org.get("/api/approvals?state=decided").json()) == 1
+    assert rows(Alert, Alert.kind == "decision_needed")[0].read_at is not None
+
+
+def test_rejection_needs_a_reason_and_persists(org):
+    awaiting_founder()
+    assert decide(org, "reject", "  ").status_code == 422
+    assert decide(org, "reject", "too risky").status_code == 200
+    plan, (approval,) = the_plan(), rows(Approval)
+    assert (plan.status, approval.status, approval.reason) == ("rejected", "rejected", "too risky")
+    assert [c.status for c in children()] == ["cancelled", "cancelled"]
+    assert decide(org, "approve").status_code == 409
+    for child in children():
+        with Session(engine()) as db, pytest.raises(InvalidTransitionError):
+            tasks.transition(db, db.get(Task, child.id), "ready", actor="t")
+
+
+def test_a_cancelled_child_stays_cancelled_when_the_plan_is_approved(org):
+    awaiting_founder()
+    with Session(engine()) as db:
+        control.cancel_task(db, db.get(Task, children()[0].id), "f@x.io")
+    assert decide(org, "approve").status_code == 200
+    assert [c.status for c in children()] == ["cancelled", "ready"]
+    assert claimable_ids() == []  # its dependent stays blocked
+
+
+# ---- refused output and unknown outcomes ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Sure! Here is the plan.",
+        "[]",
+        plan_json(extra_key=1),
+        plan_json([card("a", "b"), card("b", "a")]),
+        plan_json([card("a", "zz")]),
+        plan_json([card("a"), card("a")]),
+        plan_json([card("a", assignee="coding-workers")]),
+        plan_json([card("a", assignee="founder")]),
+        plan_json([card(f"t{i}") for i in range(11)]),
+        plan_json([]),
+        plan_json(risk="none"),
+    ],
+)
+def test_malformed_ceo_output_is_rejected_after_exactly_one_call(org, reply):
+    tid = request_task()
+    g, provs = scripted(plan=reply)
+    run_next(g, tid)
+    plan = the_plan()
+    assert plan.status == "invalid" and plan.error.startswith("malformed output")
+    assert get(Task, tid).status == "failed_qa"
+    assert children() == [] and calls(provs) == 1
+    h = _csrf(org)  # no retry: the founder asks again
+    r = org.post(f"/api/tasks/{tid}/transition", json={"to": "ready"}, headers=h)
+    assert r.status_code == 409
+    assert calls(provs) == 1
+
+
+def test_a_fenced_json_reply_is_accepted(org):
+    g, _ = scripted(plan=f"```json\n{plan_json()}\n```")
+    run_next(g, request_task())
+    assert the_plan().status == "approved"
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (ProviderError("timeout"), "outcome unknown"),
+        (ProviderError("malformed_output"), "malformed reply"),
+    ],
+)
+def test_a_possibly_sent_or_empty_reply_is_not_sent_again(org, error, expected):
+    tid = request_task()
+    g, provs = scripted(plan=error)
+    run_next(g, tid)
+    assert the_plan().error == expected
+    assert get(Task, tid).status == "failed_qa" and calls(provs) == 1
+
+
+def test_a_crash_mid_call_is_never_resent(org):
+    tid = request_task()
+    with Session(engine()) as db:
+        task, run = echo.claim_one(db)
+        effects.begin(db, task.id, run.id, effects.MODEL_ACK)
+        db.commit()
+    with Session(engine()) as db:
+        echo.reconcile(db)
+    g, provs = scripted()
+    run_next(g, tid)
+    assert the_plan().error == "outcome unknown" and calls(provs) == 0
+
+
+def test_a_saved_reply_is_applied_once_without_a_second_call(org):
+    tid = request_task()
+    with Session(engine()) as db:
+        task, run = echo.claim_one(db)
+        row = effects.begin(db, task.id, run.id, effects.MODEL_ACK)
+        saved = {"text": plan_json(), "provider": "codex_cli", "model": "default"}
+        effects.resolve(db, row.id, "done", saved)
+        db.commit()
+    with Session(engine()) as db:
+        echo.reconcile(db)
+    g, provs = scripted()
+    run_next(g, tid)
+    assert the_plan().status == "approved" and calls(provs) == 0 and len(children()) == 2
+
+
+def test_a_failure_while_applying_rolls_everything_back_and_replays(org, monkeypatch):
+    tid = request_task()
+    g, provs = scripted(plan=plan_json())
+    real, made = tasks.create_task, []
+
+    def fail_on_second(db, **kw):
+        if made:
+            raise RuntimeError("boom")
+        made.append(1)
+        return real(db, **kw)
+
+    monkeypatch.setattr(tasks, "create_task", fail_on_second)
+    with pytest.raises(RuntimeError):
+        run_next(g, tid)
+    assert rows(Plan) == [] and children() == []
+    monkeypatch.setattr(tasks, "create_task", real)
+    with Session(engine()) as db:
+        echo.reconcile(db)
+    run_next(g, tid)
+    assert the_plan().status == "approved" and len(children()) == 2 and calls(provs) == 1
+
+
+def test_only_the_pinned_provider_is_trusted(org):
+    tid = request_task()
+    g, provs = scripted()
+    g.policy.routes["ceo.plan"] = ["codex_cli:default", "claude_cli:sonnet"]
+    provs["codex_cli"].is_available = False
+    provs["claude_cli"].script.append(ProviderResponse(text=plan_json()))
+    run_next(g, tid)
+    assert the_plan().error == "reply came from an unpinned provider" and children() == []
+
+
+def test_without_a_gateway_nothing_is_planned_or_approved(org):
+    tid = request_task()
+    run_next(None, tid)
+    assert the_plan().error == "planning unavailable"
+    assert get(Task, tid).status == "failed_qa" and children() == []
+    assert rows(ModelUsage) == [] and rows(ExternalEffect) == []
+
+
+# ---- a review that never produces a verdict ---------------------------------------
+
+
+def in_review():
+    tid = request_task("Deploy the new page")
+    g, provs = scripted(plan=plan_json())
+    run_next(g, tid)
+    return the_plan().review_task_id, g, provs
+
+
+def assert_fails_closed():
+    plan = the_plan()
+    assert (plan.status, plan.board_verdict) == ("awaiting_founder", "unavailable")
+    (approval,) = rows(Approval)
+    assert approval.status == "pending"
+    assert claimable_ids() == []
+
+
+@pytest.mark.parametrize(
+    "reply", ["I agree.", ProviderError("timeout"), ProviderError("malformed_output")]
+)
+def test_a_failed_review_goes_to_the_founder_and_cannot_be_retried(org, reply):
+    review, g, provs = in_review()
+    provs["claude_cli"].script.append(
+        reply if isinstance(reply, Exception) else ProviderResponse(text=reply)
+    )
+    run_next(g, review)
+    assert_fails_closed()
+    h = _csrf(org)
+    r = org.post(f"/api/tasks/{review}/transition", json={"to": "ready"}, headers=h)
+    assert r.status_code == 409
+    r = org.post(f"/api/admin/dead-letter/{review}/retry", headers=h)
+    assert r.status_code == 409
+
+
+def test_a_review_without_a_gateway_goes_to_the_founder(org):
+    review, _, _ = in_review()
+    run_next(None, review)
+    assert_fails_closed()
+
+
+def test_a_cancelled_review_goes_to_the_founder(org):
+    review, _, _ = in_review()
+    with Session(engine()) as db:
+        control.cancel_task(db, db.get(Task, review), "f@x.io")
+    assert_fails_closed()
+
+
+def test_an_emergency_stop_during_review_goes_to_the_founder(org):
+    review, _, _ = in_review()
+    with Session(engine()) as db:
+        echo.claim_one(db, task_id=review)
+    with Session(engine()) as db:
+        control.request_stop(db, "f@x.io", "stop")
+        control.resume(db, "f@x.io")
+    assert_fails_closed()
+
+
+def test_the_sweep_closes_a_stranded_review(org):
+    review, _, _ = in_review()
+    with Session(engine()) as db:
+        db.get(Task, review).status = "completed"  # as if the verdict was lost
+        db.commit()
+    assert planning.sweep_stranded(sessionmaker(engine())) == 1
+    assert planning.sweep_stranded(sessionmaker(engine())) == 0
+    assert_fails_closed()
+
+
+def test_a_late_verdict_changes_nothing(org):
+    awaiting_founder("agree", risk="high")
+    assert decide(org, "reject", "no").status_code == 200
+    plan = the_plan()
+    with Session(engine()) as db:
+        late = planning.BoardOut(verdict="agree", rationale="fine")
+        planning.apply_review(db, db.get(Task, plan.review_task_id), late, "claude_cli:opus")
+        db.commit()
+    assert the_plan().status == "rejected"
+    assert len(rows(AuditLog, AuditLog.action == "review.ignored")) == 1
+    assert [c.status for c in children()] == ["cancelled", "cancelled"]
+
+
+def test_the_fake_provider_shows_the_whole_debate(org):
+    """What fake mode (dev, e2e) does with no script: a plan, a disagreement, a decision card."""
+    tid = request_task("Deploy the new page [fake:disagree]")
+    g, _ = gw()
+    run_next(g, tid)
+    run_next(g, the_plan().review_task_id)
+    assert the_plan().status == "awaiting_founder" and rows(Approval)[0].kind == "decision"

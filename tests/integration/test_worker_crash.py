@@ -88,7 +88,9 @@ def start(db_url, tmp_path):
 
 def add(title="t"):
     with Session(engine()) as s:
-        return tasks.create_task(s, title=title, description="", assignee="ceo", actor="f").id
+        return tasks.create_task(
+            s, title=title, description="", assignee="ceo", actor="f", kind="work"
+        ).id
 
 
 def rows(query):

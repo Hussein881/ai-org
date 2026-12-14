@@ -155,11 +155,21 @@ def test_invalid_transition_rejected_and_audited(client):
     assert n == 2
 
 
+def _work_task(title):
+    """An echo-path CEO task. A founder request through the API is a plan_request since S08."""
+    from app.core import tasks
+
+    with Session(engine()) as db:
+        return tasks.create_task(
+            db, title=title, description="", assignee="ceo", actor="f@x.io", kind="work"
+        ).id
+
+
 def test_echo_worker_completes_task_and_drives_role_status(client):
     from app.workers import echo
 
-    h = _csrf(client)
-    tid = client.post("/api/tasks", json={"title": "hello"}, headers=h).json()["id"]
+    _csrf(client)
+    tid = _work_task("hello")
     with Session(engine()) as s:
         task, run = echo.claim_one(s)
         assert task.status == "running"
@@ -177,8 +187,8 @@ def test_echo_worker_completes_task_and_drives_role_status(client):
 def test_restart_requeues_running_task(client):
     from app.workers import echo
 
-    h = _csrf(client)
-    tid = client.post("/api/tasks", json={"title": "x"}, headers=h).json()["id"]
+    _csrf(client)
+    tid = _work_task("x")
     with Session(engine()) as s:
         echo.claim_one(s)
     with Session(engine()) as s:
@@ -211,7 +221,7 @@ def test_cancel_during_run_does_not_strand_role_or_run(client):
     from app.workers import echo
 
     h = _csrf(client)
-    tid = client.post("/api/tasks", json={"title": "c"}, headers=h).json()["id"]
+    tid = _work_task("c")
     with Session(engine()) as s:
         task, run = echo.claim_one(s)
         assert (
@@ -232,8 +242,8 @@ def test_restart_requeues_verifying_task(client):
     from app.db.models import Task
     from app.workers import echo
 
-    h = _csrf(client)
-    tid = client.post("/api/tasks", json={"title": "v"}, headers=h).json()["id"]
+    _csrf(client)
+    tid = _work_task("v")
     with Session(engine()) as s:
         task, _ = echo.claim_one(s)
         svc.transition(s, task, "verifying", actor="t")
@@ -277,8 +287,8 @@ def test_reconcile_resets_stuck_working_role(client):
 def test_reconcile_abandons_run_of_cancelled_task(client):
     from app.workers import echo
 
-    h = _csrf(client)
-    tid = client.post("/api/tasks", json={"title": "c"}, headers=h).json()["id"]
+    _csrf(client)
+    tid = _work_task("c")
     with Session(engine()) as s:
         echo.claim_one(s)
         # a cancelled task whose run was left running (data from before the cancel closed runs)

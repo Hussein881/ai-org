@@ -1,9 +1,35 @@
 """Deterministic provider for CI. Responses and failures can be scripted."""
 
 import hashlib
+import json
 from collections.abc import Callable
 
 from app.gateway.types import ProviderRequest, ProviderResponse
+
+
+def _canned_planning_reply(prompt: str) -> str | None:
+    """Fake mode only: valid plan and review replies, so the CEO/Board flow can be seen and
+    tested end to end. "[fake:disagree]" in a request makes the Board strongly disagree."""
+    if "Turn the founder's request below into a plan." in prompt:
+        cards = [
+            {
+                "key": key,
+                "title": title,
+                "description": "",
+                "assignee": "engineering-director",
+                "depends_on": deps,
+            }
+            for key, title, deps in (("a", "Scope the request", []), ("b", "Carry it out", ["a"]))
+        ]
+        summary = "Scope the request, then carry it out."
+        return json.dumps({"summary": summary, "risk": "low", "change": "minor", "tasks": cards})
+    if "Review the CEO's plan independently." in prompt:
+        strong = "[fake:disagree]" in prompt
+        verdict = "strong_disagreement" if strong else "agree"
+        rationale = "This would be a serious mistake." if strong else "The plan is sound."
+        alternative = "Try it in a test environment first." if strong else ""
+        return json.dumps({"verdict": verdict, "rationale": rationale, "alternative": alternative})
+    return None
 
 
 class FakeProvider:
@@ -30,5 +56,7 @@ class FakeProvider:
             if callable(step):
                 return step(req)
             return step
+        if canned := _canned_planning_reply(req.prompt):
+            return ProviderResponse(text=canned)
         digest = hashlib.sha256(req.prompt.encode()).hexdigest()[:8]
         return ProviderResponse(text=f"fake:{digest}")  # tokens unknown -> None
