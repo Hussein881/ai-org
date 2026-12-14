@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import state
+from app.core import deps, state
 from app.db.models import AuditLog, Event, Role, Task
 
 
@@ -49,9 +49,11 @@ def create_task(
     kind: str | None = None,
     plan_id: str | None = None,
     commit: bool = True,
+    message_body: str | None = None,
 ) -> Task:
     """Creates a task and routes the hand-off through the chain of command. A founder-created CEO
-    task is a `plan_request` (the CEO answers with a plan; nothing else runs from it)."""
+    task is a `plan_request` (the CEO answers with a plan; nothing else runs from it). With
+    `message_body` the hand-off is also stored as a message."""
     from app.policy import chain  # deferred: policy.chain imports this module
 
     if db.scalar(select(Role.id).where(Role.slug == assignee)) is None:
@@ -59,7 +61,8 @@ def create_task(
     if kind is None:
         kind = "plan_request" if sender == "founder" and assignee == "ceo" else "work"
     purpose = purpose or ("assign" if sender == "founder" else "work")
-    chain.authorize(db, sender, assignee, purpose)  # raises ChainOfCommandError (audited)
+    if message_body is None:
+        chain.authorize(db, sender, assignee, purpose)  # raises ChainOfCommandError (audited)
     task = Task(
         title=title,
         description=description,
@@ -71,6 +74,8 @@ def create_task(
     )
     db.add(task)
     db.flush()
+    if message_body is not None:
+        chain.send(db, sender, assignee, purpose, message_body, task_id=task.id, plan_id=plan_id)
     emit(db, "task.created", actor, task_id=task.id, payload={"title": title, "assignee": assignee})
     db.add(AuditLog(actor=actor, action="task.create", task_id=task.id, detail={"to": status}))
     if commit:
@@ -78,6 +83,10 @@ def create_task(
     else:
         db.flush()
     return task
+
+
+# a board_review task ending in one of these leaves no verdict: its plan goes to the founder
+_REVIEW_DEAD = ("failed_execution", "failed_qa", "cancelled")
 
 
 def transition(
@@ -96,6 +105,10 @@ def transition(
         task.check_record = check_record
     new = state.check(task.status, target, has_check_record=task.check_record is not None)
     old = task.status
+    if new is state.TaskStatus.READY and old not in ("running", "verifying"):
+        refusal = deps.ready_refusal(db, task)
+        if refusal is not None:
+            raise state.InvalidTransitionError(refusal)
     task.status = new.value
     task.status_reason = reason[:200] if reason else None
     task.updated_at = datetime.now(UTC)
@@ -108,6 +121,11 @@ def transition(
             detail={"from": old, "to": new.value},
         )
     )
+    if task.kind == "board_review" and new.value in _REVIEW_DEAD:
+        from app.org import planning  # deferred: app.org.planning imports this module
+
+        db.flush()
+        planning.fail_review_closed(db, task, f"review task {new.value}")
     if commit:
         db.commit()
     else:

@@ -1,0 +1,525 @@
+"""CEO planning, Board review and founder decisions (S08).
+
+Model output is untrusted data: it is parsed into strict schemas, and only the backend decides the
+risk floor, whether the Board and the founder are needed, and what may run. A plan's children are
+`draft` until the plan is approved; no failure path ends in approval."""
+
+import json
+import logging
+import re
+from collections.abc import Callable
+from graphlib import CycleError, TopologicalSorter
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core import tasks
+from app.db.models import Alert, Approval, AuditLog, Plan, Role, RoleVersion, Task, TaskDependency
+from app.gateway.redact import redact_text
+from app.gateway.router import Gateway, TaskRef
+from app.gateway.types import PromptPart, utcnow
+from app.org.alerts import raise_alert
+from app.policy import chain, governance
+
+log = logging.getLogger("aiorg.planning")
+
+# planning calls are pinned: no fallback to another provider or model, whatever the policy file says
+PINNED = {
+    "plan_request": ("ceo", "plan", "codex_cli", "default"),
+    "board_review": ("board-advisor", "review", "claude_cli", "opus"),
+}
+PLANNING_KINDS = tuple(PINNED)
+DEAD_REVIEW = ("failed_execution", "failed_qa", "cancelled", "completed")
+_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.S)
+
+Risk = Literal["low", "medium", "high"]
+Change = Literal["minor", "major"]
+Verdict = Literal["agree", "prefer_alternative", "strong_disagreement"]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class TaskCard(_Strict):
+    key: str = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    assignee: str = Field(max_length=64)
+    depends_on: list[str] = Field(default_factory=list, max_length=20)
+
+
+class PlanOut(_Strict):
+    summary: str = Field(min_length=1, max_length=2000)
+    risk: Risk
+    change: Change
+    tasks: list[TaskCard] = Field(min_length=1, max_length=50)
+
+
+class BoardOut(_Strict):
+    verdict: Verdict
+    rationale: str = Field(min_length=1, max_length=2000)
+    alternative: str = Field(default="", max_length=2000)
+
+
+class MalformedPlan(ValueError):
+    """Why a model reply was refused. The text never contains the reply itself."""
+
+
+class NotPending(Exception):
+    """The approval was already decided."""
+
+
+def assignees() -> set[str]:
+    return governance.get().recipients("ceo", "work")
+
+
+# ---- parsing --------------------------------------------------------------------
+
+
+def _parse[T: BaseModel](schema: type[T], text: str) -> T:
+    raw = text.strip()
+    if fenced := _FENCE.fullmatch(raw):
+        raw = fenced.group(1)
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise MalformedPlan("reply is not a JSON object") from None
+    try:
+        return schema.model_validate(data)
+    except ValidationError as e:
+        first = e.errors(include_url=False, include_input=False)[0]
+        where = ".".join(str(x) for x in first["loc"])
+        raise MalformedPlan(redact_text(f"{where}: {first['msg']}")[:200]) from None
+
+
+def parse_plan(text: str) -> PlanOut:
+    plan = _parse(PlanOut, text)
+    limit = governance.get().planning.max_tasks
+    if len(plan.tasks) > limit:
+        raise MalformedPlan(f"more than {limit} tasks")
+    keys = [c.key for c in plan.tasks]
+    if len(set(keys)) != len(keys):
+        raise MalformedPlan("duplicate task keys")
+    allowed = assignees()
+    for card in plan.tasks:
+        if card.assignee not in allowed:
+            raise MalformedPlan(
+                f"the CEO may not assign work to {redact_text(card.assignee)[:40]!r}"
+            )
+        if any(d not in keys or d == card.key for d in card.depends_on):
+            raise MalformedPlan("unknown or self dependency")
+    try:
+        TopologicalSorter({c.key: c.depends_on for c in plan.tasks}).prepare()
+    except CycleError:
+        raise MalformedPlan("dependencies form a cycle") from None
+    return plan
+
+
+def parse_board(text: str) -> BoardOut:
+    return _parse(BoardOut, text)
+
+
+# ---- model calls ----------------------------------------------------------------
+
+
+def _card_text(db: Session, slug: str) -> str:
+    row = db.execute(
+        select(RoleVersion.card)
+        .join(Role, Role.id == RoleVersion.role_id)
+        .where(Role.slug == slug, RoleVersion.version == Role.current_version)
+    ).first()
+    card = row[0] if row else {}
+    return f"You are the {card.get('name', slug)}. {card.get('summary', '')}"
+
+
+def _plan_parts(db: Session, task: Task) -> list[PromptPart]:
+    instructions = (
+        "Turn the founder's request below into a plan. Reply with ONE JSON object and nothing "
+        'else: {"summary": str, "risk": "low"|"medium"|"high", "change": "minor"|"major", '
+        '"tasks": [{"key": str, "title": str, "description": str, "assignee": str, '
+        '"depends_on": [key]}]}. '
+        f"Allowed assignees: {', '.join(sorted(assignees()))}. "
+        f"At most {governance.get().planning.max_tasks} tasks; dependencies must not form a cycle."
+    )
+    return [
+        PromptPart("role_card", _card_text(db, "ceo"), "public"),
+        PromptPart("policy", instructions, "public"),
+        PromptPart(
+            "task",
+            f"Request title: {task.title}\nDetails: {task.description}",
+            "founder_private",
+            untrusted=True,
+        ),
+    ]
+
+
+def _board_parts(db: Session, review_task: Task) -> list[PromptPart]:
+    plan = db.scalars(select(Plan).where(Plan.review_task_id == review_task.id)).one()
+    request = db.get(Task, plan.request_task_id)
+    instructions = (
+        "Review the CEO's plan independently. Reply with ONE JSON object and nothing else: "
+        '{"verdict": "agree"|"prefer_alternative"|"strong_disagreement", "rationale": str, '
+        '"alternative": str}. Use strong_disagreement only when carrying out the plan would be '
+        "a serious mistake; it asks the founder to decide."
+    )
+    body = json.dumps(
+        {
+            "request": {
+                "title": request.title if request else "",
+                "details": request.description if request else "",
+            },
+            "plan": plan.body,
+            "risk": plan.risk,
+            "change": plan.change,
+        }
+    )
+    return [
+        PromptPart("role_card", _card_text(db, "board-advisor"), "public"),
+        PromptPart("policy", instructions, "public"),
+        PromptPart("task", body, "founder_private", untrusted=True),
+    ]
+
+
+class WrongProvider(Exception):
+    """The reply did not come from the pinned route; it is not trusted."""
+
+
+def call(
+    db: Session, task: Task, run_id: str, gateway: Gateway, cancelled: Callable[[], bool]
+) -> dict[str, str]:
+    """One model call for a plan_request or board_review task."""
+    role, purpose, provider, model = PINNED[task.kind]
+    parts = _plan_parts(db, task) if task.kind == "plan_request" else _board_parts(db, task)
+    ref = TaskRef(task.id, run_id)
+    expected = gateway.policy.providers[provider].models[model].id
+    db.rollback()  # never hold a transaction open across a model call
+    res = gateway.complete(
+        role,
+        ref,
+        parts,
+        None,
+        "founder_private",
+        purpose=purpose,
+        max_output_tokens=4000,
+        timeout_s=300.0,
+        cancelled=cancelled,
+    )
+    if (res.provider, res.model) != (provider, expected):
+        raise WrongProvider(f"{res.provider}:{res.model}")
+    return {"text": res.text, "provider": res.provider, "model": res.model}
+
+
+# ---- applying results (all inside the caller's transaction) ---------------------
+
+
+def _audit(db: Session, actor: str, action: str, task_id: str | None, **detail: object) -> None:
+    detail["policy"] = governance.get().sha256
+    db.add(AuditLog(actor=actor, action=action, task_id=task_id, detail=detail))
+
+
+def plan_for_request(db: Session, task_id: str) -> Plan | None:
+    return db.scalars(select(Plan).where(Plan.request_task_id == task_id)).first()
+
+
+def apply_invalid(db: Session, task: Task, error: str, raw: str = "", model: str = "") -> Plan:
+    """Record a refused or impossible plan: no children, nothing runs."""
+    if existing := plan_for_request(db, task.id):
+        return existing
+    plan = Plan(
+        request_task_id=task.id,
+        status="invalid",
+        error=redact_text(error)[:500],
+        raw_excerpt=redact_text(raw)[:2000] or None,
+        ceo_model=model or None,
+        policy_hash=governance.get().sha256,
+        data_class="founder_private",
+    )
+    db.add(plan)
+    db.flush()
+    _audit(db, "ceo", "plan.invalid", task.id, plan=plan.id, error=plan.error)
+    return plan
+
+
+def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
+    """Create the plan, its draft children, dependencies and (if needed) the Board review task."""
+    if existing := plan_for_request(db, task.id):
+        return existing
+    gov = governance.get()
+    texts = [task.title, task.description, out.summary]
+    for card in out.tasks:
+        texts += [card.title, card.description]
+    floor = governance.floor_risk(
+        gov, ceo_risk=out.risk, change=out.change, texts=texts, task_count=len(out.tasks)
+    )
+    summary = redact_text(out.summary)
+    cards: list[dict[str, Any]] = [
+        {
+            "key": c.key,
+            "title": redact_text(c.title),
+            "description": redact_text(c.description),
+            "assignee": c.assignee,
+            "depends_on": c.depends_on,
+        }
+        for c in out.tasks
+    ]
+    body = {"summary": summary, "tasks": cards}
+    plan = Plan(
+        request_task_id=task.id,
+        status="in_review",
+        summary=summary,
+        body=body,
+        ceo_risk=out.risk,
+        risk=floor.risk,
+        change=out.change,
+        risk_reasons=floor.reasons,
+        ceo_model=model,
+        policy_hash=gov.sha256,
+        data_class="founder_private",
+    )
+    db.add(plan)
+    db.flush()
+    children: dict[str, Task] = {}
+    for item in cards:
+        children[item["key"]] = tasks.create_task(
+            db,
+            title=item["title"][:200],
+            description=item["description"],
+            assignee=item["assignee"],
+            actor="ceo",
+            sender="ceo",
+            status="draft",
+            plan_id=plan.id,
+            commit=False,
+        )
+    for item in cards:
+        for dep in set(item["depends_on"]):
+            db.add(TaskDependency(task_id=children[item["key"]].id, depends_on_id=children[dep].id))
+    db.flush()
+    _audit(db, "ceo", "plan.created", task.id, plan=plan.id, risk=plan.risk, change=plan.change)
+    if governance.needs_board(gov, floor.risk, out.change):
+        review = tasks.create_task(
+            db,
+            title=f"Board review: {task.title}"[:200],
+            description="Review the CEO's plan.",
+            assignee="board-advisor",
+            actor="ceo",
+            sender="ceo",
+            purpose="review",
+            kind="board_review",
+            commit=False,
+            message_body=plan.summary,
+        )
+        plan.review_task_id = review.id
+        db.flush()
+    elif governance.needs_founder(gov, floor.risk, out.change, None):
+        _ask_founder(db, plan)
+    else:
+        _approve(db, plan, actor="ceo")
+    return plan
+
+
+def _children(db: Session, plan_id: str) -> list[Task]:
+    return list(
+        db.scalars(
+            select(Task)
+            .where(Task.plan_id == plan_id)
+            .order_by(Task.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+def _approve(db: Session, plan: Plan, actor: str) -> int:
+    """Approve and release the children still `draft` (a cancelled child stays cancelled)."""
+    plan.status = "approved"
+    db.flush()  # the READY gate reads the plan status
+    released = 0
+    for child in _children(db, plan.id):
+        if child.status == "draft":
+            tasks.transition(db, child, "ready", actor=actor, commit=False)
+            released += 1
+    return released
+
+
+def _ask_founder(db: Session, plan: Plan) -> Approval:
+    """Queue the founder's decision, with an alert. Caller holds the plan."""
+    strong = plan.board_verdict == "strong_disagreement"
+    plan.status = "awaiting_founder"
+    request = db.get(Task, plan.request_task_id)
+    title = (request.title if request else "Plan")[:180]
+    approval = Approval(
+        kind="decision" if strong else "plan",
+        plan_id=plan.id,
+        title=f"Decide: {title}" if strong else f"Approve plan: {title}",
+        summary=plan.summary,
+        risk=plan.risk or "high",
+        requested_by="board-advisor" if strong else "ceo",
+        data_class="founder_private",
+    )
+    db.add(approval)
+    db.flush()
+    raise_alert(
+        db,
+        kind="decision_needed" if strong else "approval_needed",
+        severity="critical" if strong else "warning",
+        title=("CEO and Board disagree: " if strong else "Plan needs your approval: ") + title,
+        body=(plan.board_rationale if strong else plan.summary) or "",
+        role=approval.requested_by,
+        link="/approvals",
+        evidence_kind="plan",
+        evidence_id=plan.id,
+        action_needed=True,
+        dedupe_key=f"approval:{plan.id}",
+    )
+    return approval
+
+
+def _locked_plan_of_review(db: Session, review_task_id: str) -> Plan | None:
+    return db.scalars(
+        select(Plan)
+        .where(Plan.review_task_id == review_task_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+
+
+def apply_review(db: Session, review_task: Task, out: BoardOut, model: str) -> None:
+    plan = _locked_plan_of_review(db, review_task.id)
+    if plan is None or plan.status != "in_review":  # late or repeated verdict: changes nothing
+        _audit(db, "board-advisor", "review.ignored", review_task.id, verdict=out.verdict)
+        return
+    gov = governance.get()
+    plan.board_verdict = out.verdict
+    plan.board_rationale = redact_text(out.rationale)
+    plan.board_alternative = redact_text(out.alternative) or None
+    plan.board_model = model
+    chain.send(
+        db,
+        "board-advisor",
+        "ceo",
+        "review_result",
+        f"{out.verdict}: {out.rationale}",
+        task_id=review_task.id,
+        plan_id=plan.id,
+    )
+    _audit(db, "board-advisor", "plan.reviewed", review_task.id, plan=plan.id, verdict=out.verdict)
+    if not governance.needs_founder(gov, plan.risk or "high", plan.change or "major", out.verdict):
+        _approve(db, plan, actor="board-advisor")
+        return
+    _ask_founder(db, plan)  # written first: a rate-limited message must not undo the decision
+    if out.verdict == "strong_disagreement":
+        try:
+            with db.begin_nested():
+                chain.send(
+                    db,
+                    "board-advisor",
+                    "founder",
+                    "disagreement",
+                    out.rationale,
+                    plan_id=plan.id,
+                    evidence_refs=[f"plan:{plan.id}"],
+                )
+        except chain.ChainOfCommandError as e:
+            log.warning("disagreement message not sent: %s", e.code)
+
+
+def fail_review_closed(db: Session, review_task: Task, why: str) -> None:
+    """No verdict will come: the founder decides. Idempotent; the caller commits."""
+    plan = _locked_plan_of_review(db, review_task.id)
+    if plan is None or plan.status != "in_review":
+        return
+    plan.board_verdict, plan.error = "unavailable", redact_text(why)[:500]
+    _audit(db, "board-advisor", "review.unavailable", review_task.id, plan=plan.id, why=plan.error)
+    _ask_founder(db, plan)
+
+
+def sweep_stranded(sessions: sessionmaker[Session]) -> int:
+    """Backstop: close any in_review plan whose review task can no longer produce a verdict."""
+    closed = 0
+    with sessions() as db:
+        rows = db.execute(
+            select(Plan.id, Task)
+            .outerjoin(Task, Task.id == Plan.review_task_id)
+            .where(Plan.status == "in_review", Task.id.is_(None) | Task.status.in_(DEAD_REVIEW))
+        ).all()
+        for plan_id, review in rows:
+            plan = db.get(Plan, plan_id, with_for_update=True, populate_existing=True)
+            if plan is None or plan.status != "in_review":
+                continue
+            plan.board_verdict, plan.error = "unavailable", "review did not produce a verdict"
+            _audit(
+                db, "board-advisor", "review.stranded", review.id if review else None, plan=plan_id
+            )
+            _ask_founder(db, plan)
+            closed += 1
+        db.commit()
+    return closed
+
+
+# ---- the founder's decision ------------------------------------------------------
+
+
+def decide(
+    db: Session, approval_id: str, decision: Literal["approve", "reject"], reason: str, actor: str
+) -> Approval:
+    """Raises LookupError (no such approval), NotPending, ValueError (reject without a reason).
+    Commits."""
+    reason = redact_text(reason.strip())[:1000]
+    if decision == "reject" and not reason:
+        raise ValueError("a rejection needs a reason")
+    db.rollback()
+    found = db.get(Approval, approval_id)
+    if found is None:
+        raise LookupError(approval_id)
+    plan = db.get(Plan, found.plan_id, with_for_update=True, populate_existing=True)
+    approval = db.get(Approval, approval_id, with_for_update=True, populate_existing=True)
+    if plan is None or approval is None:
+        raise LookupError(approval_id)
+    if approval.status != "pending" or plan.status != "awaiting_founder":
+        db.rollback()
+        raise NotPending(approval_id)
+    total = len(_children(db, plan.id))
+    if decision == "approve":
+        released = _approve(db, plan, actor)
+    else:
+        released = 0
+        plan.status = "rejected"
+        db.flush()
+        for child in _children(db, plan.id):
+            if child.status not in ("completed", "cancelled"):
+                tasks.transition(
+                    db, child, "cancelled", actor=actor, commit=False, reason="plan rejected"
+                )
+    now = utcnow()
+    approval.status = "approved" if decision == "approve" else "rejected"
+    approval.reason, approval.decided_by, approval.decided_at = reason or None, actor, now
+    plan.decided_at = now
+    db.execute(
+        update(Alert)
+        .where(Alert.dedupe_key == f"approval:{plan.id}", Alert.read_at.is_(None))
+        .values(read_at=now)
+    )
+    _audit(
+        db,
+        actor,
+        "approval.decided",
+        plan.request_task_id,
+        plan=plan.id,
+        decision=approval.status,
+        reason=reason,
+        children=total,
+        released=released,
+    )
+    tasks.emit(
+        db,
+        "approval.decided",
+        "founder",
+        task_id=plan.request_task_id,
+        payload={"plan_id": plan.id, "decision": approval.status},
+    )
+    db.commit()
+    return approval

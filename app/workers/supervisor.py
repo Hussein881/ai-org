@@ -15,15 +15,16 @@ from procrastinate import App
 from procrastinate.exceptions import AlreadyEnqueued
 from sqlalchemy import Engine, func, or_, select, text
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
-from app.core import control
+from app.core import control, deps
 from app.db.models import Run, Task, WorkerStatus
 from app.gateway import ledger
 from app.gateway.procs import ProcRegistry
 from app.gateway.router import Gateway
 from app.gateway.types import utcnow
+from app.org import planning
 from app.workers import echo
 from app.workers.queue import conninfo, run_task
 
@@ -65,8 +66,10 @@ class Supervisor:
         registry: ProcRegistry,
         free_mb: Callable[[], int] = available_mb,
         control_stale: Callable[[], float] = lambda: 0.0,
+        planning_gateway: Gateway | None = None,
     ) -> None:
         self.settings, self.engine, self.app = settings, engine, app
+        self.planning_gateway = planning_gateway  # plan_request / board_review only
         self.gateway, self.epoch, self.registry = gateway, epoch, registry
         self.free_mb = free_mb
         self.control_stale = control_stale  # seconds since the stop flag was last read
@@ -107,7 +110,7 @@ class Supervisor:
             if self.registry.wait(self.settings.echo_seconds):
                 echo.hand_back(db, *claimed)  # halted before anything was sent
                 return
-            echo.finish(db, *claimed, self.gateway)
+            echo.finish(db, *claimed, self.gateway, self.planning_gateway)
 
     async def sweep(self) -> None:
         def run() -> None:
@@ -196,6 +199,7 @@ class Supervisor:
         ids = db.scalars(
             select(Task.id)
             .where(Task.status == "ready", or_(Task.retry_at.is_(None), Task.retry_at <= utcnow()))
+            .where(deps.claimable())
             .order_by(Task.created_at)
             .limit(slots + len(queued))
         )
@@ -280,6 +284,7 @@ class Supervisor:
             db.rollback()
             log.warning("could not finish the emergency stop yet; retrying")
         self.kill_cancelled(db)
+        planning.sweep_stranded(sessionmaker(self.engine))
         self.release_stuck_jobs(db, time.monotonic())
         stale = self.control_stale()
         if stale > CONTROL_RESTART_S:

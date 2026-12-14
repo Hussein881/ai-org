@@ -12,14 +12,18 @@ from app.db.models import ModelUsage
 from app.db.session import engine
 from app.gateway.factory import build_gateway
 from app.gateway.redact import install_log_redaction
-from app.gateway.types import GatewayError, PromptPart
+from app.gateway.types import GatewayDisabled, GatewayError, PromptPart
 
 API_PROVIDERS = ("anthropic_api", "gemini_api", "openrouter_free")
 CLI_PROVIDERS = ("claude_cli", "codex_cli")
 
 
 def smoke(providers: list[str], allow_during_build: bool) -> int:
-    gw = build_gateway()
+    try:
+        gw = build_gateway()
+    except GatewayDisabled:
+        print("gateway is off")
+        return 2
     failures = 0
     for name in providers:
         pp = gw.policy.providers[name]
