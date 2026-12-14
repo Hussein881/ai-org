@@ -34,6 +34,8 @@ const RISK_TONE: Record<string, string> = {
   low: 'bg-muted text-muted-foreground',
 }
 
+const DECIDED_LIMIT = 100 // matches app/api/approvals.py
+
 type Choice = 'approve' | 'reject'
 
 const count = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`
@@ -235,6 +237,9 @@ export function ApprovalsPage() {
           </Alert>
         )}
         {q.data?.length === 0 && <p className="text-muted-foreground">{TABS.find((t) => t.state === state)?.empty}</p>}
+        {state === 'decided' && (q.data?.length ?? 0) >= DECIDED_LIMIT && (
+          <p className="text-sm text-muted-foreground">Showing the latest {DECIDED_LIMIT} decisions. Older ones are not listed here.</p>
+        )}
         {q.data && q.data.length > 0 && (
           <ul className="space-y-3">
             {q.data.map((a) => (

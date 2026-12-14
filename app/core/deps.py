@@ -34,6 +34,44 @@ def claimable() -> ColumnElement[bool]:
     )
 
 
+_ENDED = {"failed_execution": "failed", "failed_qa": "failed QA", "cancelled": "was cancelled"}
+
+
+def holds(db: Session, rows: list[Task]) -> dict[str, tuple[str | None, str | None]]:
+    """For planned steps that have not started: task id -> (blocked_by, waiting_on).
+
+    Derived, not stored: `blocked_by` names an upstream step that ended without completing (so
+    this one cannot run unless that is retried); `waiting_on` the step it is merely waiting for."""
+    held = [t for t in rows if t.plan_id is not None and t.status in ("draft", "ready")]
+    if not held:
+        return {}
+    dep = aliased(Task)
+    upstream: dict[str, list[Task]] = {}
+    for task_id, parent in db.execute(
+        select(TaskDependency.task_id, dep)
+        .join(dep, dep.id == TaskDependency.depends_on_id)
+        .where(dep.plan_id.in_({t.plan_id for t in held}))
+        .order_by(dep.title)
+    ):
+        upstream.setdefault(task_id, []).append(parent)
+
+    def ended(task_id: str) -> Task | None:  # plans are small and acyclic
+        for parent in upstream.get(task_id, []):
+            if parent.status in _ENDED:
+                return parent
+            if parent.status != "completed" and (found := ended(parent.id)) is not None:
+                return found
+        return None
+
+    out: dict[str, tuple[str | None, str | None]] = {}
+    for t in held:
+        if (dead := ended(t.id)) is not None:
+            out[t.id] = (f"“{dead.title}” {_ENDED[dead.status]}", None)
+        elif unmet := [p for p in upstream.get(t.id, []) if p.status != "completed"]:
+            out[t.id] = (None, f"“{unmet[0].title}”")
+    return out
+
+
 def ready_refusal(db: Session, task: Task) -> str | None:
     """Why `task` may not be moved to READY, or None. Not for requeues of running work."""
     if task.plan_id is not None:

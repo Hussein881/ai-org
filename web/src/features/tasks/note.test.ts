@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { taskNote } from './note'
+import { displayStatus, taskNote } from './note'
 
 const now = Date.parse('2026-11-26T12:00:00Z')
 const later = '2026-11-26T12:30:00Z'
@@ -13,6 +13,15 @@ describe('taskNote', () => {
   it('stays quiet for a ready task that is due', () => {
     expect(taskNote({ status: 'ready', status_reason: null, retry_at: null }, now)).toBeNull()
     expect(taskNote({ status: 'ready', status_reason: 'waiting_quota', retry_at: '2026-11-26T11:00:00Z' }, now)).toBeNull()
+  })
+
+  it('shows a step behind a failed one as blocked, and says what an open one waits for', () => {
+    const stuck = { status: 'ready', status_reason: null, retry_at: null, blocked_by: '“Build it” failed' }
+    expect(displayStatus(stuck)).toBe('blocked')
+    expect(taskNote(stuck, now)).toBe('Blocked: “Build it” failed')
+    const waiting = { status: 'ready', status_reason: null, retry_at: null, waiting_on: '“Build it”' }
+    expect(displayStatus(waiting)).toBe('ready')
+    expect(taskNote(waiting, now)).toBe('Waiting for “Build it”')
   })
 
   it('explains a failure that may have reached the provider', () => {

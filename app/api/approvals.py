@@ -19,6 +19,9 @@ router = APIRouter(
 )
 
 
+DECIDED_LIMIT = 100
+
+
 class PlanTaskOut(BaseModel):
     key: str
     title: str
@@ -96,14 +99,15 @@ def list_approvals(
     state: Literal["pending", "decided"] = "pending", db: Session = Depends(get_db)
 ) -> list[ApprovalOut]:
     wanted = Approval.status == "pending" if state == "pending" else Approval.status != "pending"
-    rows = db.execute(
+    query = (
         select(Approval, Plan)
         .join(Plan, Plan.id == Approval.plan_id)
         .where(wanted)
         .order_by(Approval.created_at.desc())
-        .limit(100)
-    ).all()
-    return [_out(a, p) for a, p in rows]
+    )
+    if state == "decided":  # history is capped (the page says so); nothing undecided is ever hidden
+        query = query.limit(DECIDED_LIMIT)
+    return [_out(a, p) for a, p in db.execute(query).all()]
 
 
 @router.post("/{approval_id}/decision", response_model=ApprovalOut)

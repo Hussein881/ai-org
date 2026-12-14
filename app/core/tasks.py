@@ -18,8 +18,18 @@ def emit(
     task_id: str | None = None,
     run_id: str | None = None,
     payload: dict[str, Any] | None = None,
+    data_class: str = "public",
 ) -> None:
-    db.add(Event(kind=kind, actor=actor, task_id=task_id, run_id=run_id, payload=payload or {}))
+    db.add(
+        Event(
+            kind=kind,
+            actor=actor,
+            task_id=task_id,
+            run_id=run_id,
+            payload=payload or {},
+            data_class=data_class,
+        )
+    )
 
 
 def set_role_status(db: Session, slug: str, status: str, task_id: str | None = None) -> None:
@@ -50,6 +60,7 @@ def create_task(
     plan_id: str | None = None,
     commit: bool = True,
     message_body: str | None = None,
+    data_class: str = "public",
 ) -> Task:
     """Creates a task and routes the hand-off through the chain of command. A founder-created CEO
     task is a `plan_request` (the CEO answers with a plan; nothing else runs from it). With
@@ -71,12 +82,20 @@ def create_task(
         status=status,
         kind=kind,
         plan_id=plan_id,
+        data_class=data_class,
     )
     db.add(task)
     db.flush()
     if message_body is not None:
         chain.send(db, sender, assignee, purpose, message_body, task_id=task.id, plan_id=plan_id)
-    emit(db, "task.created", actor, task_id=task.id, payload={"title": title, "assignee": assignee})
+    emit(
+        db,
+        "task.created",
+        actor,
+        task_id=task.id,
+        payload={"title": title, "assignee": assignee},
+        data_class=data_class,  # the title may be derived from a private request
+    )
     db.add(AuditLog(actor=actor, action="task.create", task_id=task.id, detail={"to": status}))
     if commit:
         db.commit()

@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -249,6 +250,42 @@ def test_low_risk_plan_is_approved_and_runs_in_dependency_order(org):
     run_next(g, a.id)
     assert claimable_ids() == [b.id]
     assert rows(Approval) == []
+
+
+def test_steps_behind_a_cancelled_step_are_listed_as_blocked(org):
+    tid = request_task()
+    g, _ = scripted(plan=plan_json(cards=[card("a"), card("b", "a"), card("c", "b")]))
+    run_next(g, tid)
+    _csrf(org)
+
+    def listed():
+        steps = [t for t in org.get("/api/tasks").json() if t["title"].startswith("Step ")]
+        return {t["title"]: (t["status"], t["blocked_by"], t["waiting_on"]) for t in steps}
+
+    assert listed() == {
+        "Step a": ("ready", None, None),
+        "Step b": ("ready", None, "“Step a”"),
+        "Step c": ("ready", None, "“Step b”"),
+    }
+    with Session(engine()) as db:
+        first = children()[0].id
+        control.cancel_task(db, db.get(Task, first, with_for_update=True), "f@x.io")
+    after = listed()
+    assert after["Step b"][1] == after["Step c"][1] == "“Step a” was cancelled"
+
+
+def test_the_history_cap_never_hides_a_pending_approval(org, monkeypatch):
+    from app.api import approvals
+
+    monkeypatch.setattr(approvals, "DECIDED_LIMIT", 1)
+    for title in ("Deploy the new page", "Deploy the other page"):
+        tid = request_task(title)
+        g, _ = scripted(plan=plan_json(), board=board_json("strong_disagreement"))
+        run_next(g, tid)
+        (plan,) = rows(Plan, Plan.request_task_id == tid)
+        run_next(g, plan.review_task_id)
+    _csrf(org)
+    assert len(org.get("/api/approvals").json()) == 2
 
 
 def test_medium_risk_waits_for_the_board_then_agreement_releases_it(org):
@@ -551,6 +588,18 @@ def test_text_derived_from_the_request_is_classed_private(org):
     run_next(g)
     derived = [*children(), get(Task, the_plan().review_task_id)]
     assert {t.data_class for t in derived} == {"founder_private"}
+    created = rows(Event, Event.kind == "task.created", Event.task_id.in_([t.id for t in derived]))
+    assert len(created) == len(derived)
+    assert {e.data_class for e in created} == {"founder_private"}  # the titles are in the payload
+
+
+def test_downgrade_is_refused_while_it_would_drop_gates_and_decisions(org):
+    awaiting_founder()
+    engine().dispose()
+    with pytest.raises(subprocess.CalledProcessError):
+        alembic("downgrade", "0006")
+    assert the_plan().status == "awaiting_founder"
+    assert rows(Approval) and claimable_ids() == []
 
 
 def test_fake_mode_alone_never_invents_a_plan(executor_mode, monkeypatch):

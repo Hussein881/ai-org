@@ -1129,6 +1129,8 @@ export interface components {
         TaskDetail: {
             /** Assignee */
             assignee: string;
+            /** Blocked By */
+            blocked_by?: string | null;
             /** Check Record */
             check_record: {
                 [key: string]: unknown;
@@ -1157,6 +1159,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Waiting On */
+            waiting_on?: string | null;
         };
         /** TaskIn */
         TaskIn: {
@@ -1177,6 +1181,8 @@ export interface components {
         TaskOut: {
             /** Assignee */
             assignee: string;
+            /** Blocked By */
+            blocked_by?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -1199,6 +1205,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Waiting On */
+            waiting_on?: string | null;
         };
         /** TransitionIn */
         TransitionIn: {

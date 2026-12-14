@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.auth import current_session
-from app.core import control, effects, state, tasks
+from app.core import control, deps, effects, state, tasks
 from app.db.models import Event, Task
 from app.db.session import engine, get_db
 
@@ -37,6 +37,8 @@ class TaskOut(BaseModel):
     updated_at: datetime
     status_reason: str | None = None
     retry_at: datetime | None = None  # a ready task waits until then (quota reset or backoff)
+    blocked_by: str | None = None  # an earlier step of its plan ended without completing
+    waiting_on: str | None = None  # the earlier step it is waiting for
 
 
 class EventOut(BaseModel):
@@ -60,8 +62,18 @@ class TransitionIn(BaseModel):
     to: str
 
 
-def _task_out(t: Task) -> TaskOut:
-    return TaskOut.model_validate(t, from_attributes=True)
+def _tasks_out(db: Session, rows: list[Task]) -> list[TaskOut]:
+    held = deps.holds(db, rows)
+    out = []
+    for t in rows:
+        item = TaskOut.model_validate(t, from_attributes=True)
+        item.blocked_by, item.waiting_on = held.get(t.id, (None, None))
+        out.append(item)
+    return out
+
+
+def _task_out(db: Session, t: Task) -> TaskOut:
+    return _tasks_out(db, [t])[0]
 
 
 def _event_out(e: Event) -> EventOut:
@@ -82,13 +94,13 @@ def create_task(
         )
     except LookupError as e:
         raise HTTPException(422, str(e)) from None
-    return _task_out(task)
+    return _task_out(db, task)
 
 
 @router.get("/tasks", response_model=list[TaskOut])
 def list_tasks(db: Session = Depends(get_db)) -> list[TaskOut]:
     rows = db.scalars(select(Task).order_by(Task.created_at.desc()).limit(200))
-    return [_task_out(t) for t in rows]
+    return _tasks_out(db, list(rows))
 
 
 @router.get("/tasks/{task_id}", response_model=TaskDetail)
@@ -98,7 +110,7 @@ def get_task(task_id: str, db: Session = Depends(get_db)) -> TaskDetail:
         raise HTTPException(404, "Task not found")
     events = db.scalars(select(Event).where(Event.task_id == task_id).order_by(Event.seq))
     return TaskDetail(
-        **_task_out(task).model_dump(),
+        **_task_out(db, task).model_dump(),
         check_record=task.check_record,
         events=[_event_out(e) for e in events],
     )
@@ -129,7 +141,7 @@ def transition_task(
     except state.InvalidTransitionError as e:
         db.rollback()
         raise HTTPException(409, str(e)) from None
-    return _task_out(task)
+    return _task_out(db, task)
 
 
 @router.get("/events", response_model=list[EventOut])

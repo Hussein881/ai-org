@@ -34,6 +34,9 @@ class Planning(BaseModel):
     size_floor_tasks: int = 6
     high_keywords: list[str] = []
     medium_keywords: list[str] = []
+    # weakening a protection: a guard verb near a guard object, in either order, is high risk
+    guard_verbs: list[str] = []
+    guard_objects: list[str] = []
 
 
 class Governance(BaseModel):
@@ -122,6 +125,18 @@ def floor_risk(
         if _mentions(kw, blob):
             risk = max_risk(risk, "high")
             reasons.append(f"keyword: {kw}")
+    guard = next(
+        (
+            f"{verb} {obj}"
+            for verb in p.guard_verbs
+            for obj in p.guard_objects
+            if _mentions(f"{verb} {obj}", blob) or _mentions(f"{obj} {verb}", blob)
+        ),
+        None,
+    )
+    if guard:
+        risk = max_risk(risk, "high")
+        reasons.append(f"security control: {guard}")
     for kw in p.medium_keywords:
         if _mentions(kw, blob):
             risk = max_risk(risk, "medium")

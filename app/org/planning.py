@@ -317,8 +317,8 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
             status="draft",
             plan_id=plan.id,
             commit=False,
+            data_class="founder_private",  # text derived from the request
         )
-        children[item["key"]].data_class = "founder_private"  # text derived from the request
     for item in cards:
         for dep in set(item["depends_on"]):
             db.add(TaskDependency(task_id=children[item["key"]].id, depends_on_id=children[dep].id))
@@ -336,8 +336,8 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
             kind="board_review",
             commit=False,
             message_body=plan.summary,
+            data_class="founder_private",
         )
-        review.data_class = "founder_private"
         plan.review_task_id = review.id
         db.flush()
     elif governance.needs_founder(gov, floor.risk, out.change, None):

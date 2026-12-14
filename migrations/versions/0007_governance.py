@@ -95,6 +95,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Dropping these tables would delete founder decisions and dependency gates while the gated
+    # tasks stay, so older code could run them unapproved and out of order.
+    plans = op.get_bind().execute(sa.text("select count(*) from plans")).scalar()
+    if plans:
+        raise RuntimeError(
+            f"0007 downgrade refused: {plans} plan(s) exist. Restore a pre-0007 backup instead."
+        )
     op.drop_index("ix_messages_sender_purpose", table_name="messages")
     op.drop_table("messages")
     op.drop_index("uq_approvals_one_pending_per_plan", table_name="approvals")

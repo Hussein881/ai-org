@@ -112,6 +112,13 @@ def test_the_risk_floor_cannot_be_argued_down():
         "dropping the main customer database tonight",
         "destroy the staging volumes",
         "rotate the API keys",
+        "Disable MFA for all administrators",
+        "turn off two-factor authentication",
+        "MFA should be optional for staff",
+        "grant the intern admin access",
+        "open the firewall to everyone",
+        "stop writing the audit logs",
+        "skip the approval step for releases",
     ],
 )
 def test_destructive_requests_in_ordinary_words_are_high_risk(text):

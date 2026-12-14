@@ -12,7 +12,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { ago, exact } from '@/lib/time'
 import { Search } from 'lucide-react'
 import { api, type Task } from '@/lib/api'
-import { taskNote } from './note'
+import { displayStatus, taskNote } from './note'
 
 const COLUMNS: { title: string; statuses: string[] }[] = [
   { title: 'Ready', statuses: ['draft', 'ready'] },
@@ -34,13 +34,13 @@ export function filterTasks(tasks: Task[], f: TaskFilter): Task[] {
     (t) =>
       (!q || t.title.toLowerCase().includes(q)) &&
       (f.assignee === ALL || t.assignee === f.assignee) &&
-      (f.status === ALL || t.status === f.status),
+      (f.status === ALL || displayStatus(t) === f.status),
   )
 }
 
 /** Column items, most recently updated first; Done is capped unless showAll. */
 export function columnItems(tasks: Task[], statuses: string[], cap: number | null): { items: Task[]; hidden: number } {
-  const all = tasks.filter((t) => statuses.includes(t.status)).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  const all = tasks.filter((t) => statuses.includes(displayStatus(t))).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   return cap === null || all.length <= cap ? { items: all, hidden: 0 } : { items: all.slice(0, cap), hidden: all.length - cap }
 }
 
@@ -117,7 +117,7 @@ function TaskCard({ task }: { task: Task }) {
       <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="block rounded-lg border bg-card p-3 hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
         <span className="font-medium break-words">{task.title}</span>
         <span className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
-          <Badge variant="secondary">{statusLabel(task.status)}</Badge>
+          <Badge variant="secondary">{statusLabel(displayStatus(task))}</Badge>
           <span className="truncate">{task.assignee}</span>
           <time dateTime={task.updated_at} title={`Updated ${exact(task.updated_at)}`} className="ml-auto shrink-0 tabular-nums">
             {ago(task.updated_at)}
@@ -178,7 +178,7 @@ export function TasksPage() {
                 label="Status"
                 value={f.status}
                 onChange={(status) => setF({ ...f, status })}
-                items={options(tasks.data.map((t) => t.status), 'All statuses', statusLabel)}
+                items={options(tasks.data.map(displayStatus), 'All statuses', statusLabel)}
               />
               {filtering && (
                 <Button variant="ghost" size="sm" onClick={() => setF({ q: '', assignee: ALL, status: ALL })}>

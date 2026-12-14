@@ -60,6 +60,13 @@ planning:
     - payment
     - purchase
     - spend money
+  # weakening a protection ("disable MFA", "MFA should be optional") is high risk
+  guard_verbs: [disable, deactivate, turn off, switch off, remove, delete, drop, bypass, skip, revoke,
+                grant, weaken, relax, loosen, expose, open, reset, share, stop, optional]
+  guard_objects: [mfa, 2fa, two-factor, two factor, multi-factor, authentication, authorization,
+                  login, firewall, encryption, tls, https, certificate, permission, access, admin, sudo,
+                  root, ssh, secret, token, private key, audit, logging, backup, sandbox, approval,
+                  rate limit, security, monitoring]
   medium_keywords:
     - production
     - deploy
