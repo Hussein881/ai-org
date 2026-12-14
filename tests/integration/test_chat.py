@@ -159,7 +159,8 @@ def test_invented_number_is_rejected_for_the_records_digest(db, gw, provs):
     ref = next(r for r in chat.snapshot(db, utcnow()).refs.items() if r[1]["kind"] == "task")[0]
     provs["anthropic_api"].script = [reply_json("Overnight 47 tasks finished.", [ref])]
     _, reply = say(db, gw, "what happened overnight?")
-    assert reply.source == "fallback" and "47" not in reply.text
+    said = re.sub(r"\[\w+:[^\]]*\]", "", reply.text)  # record ids are random hex and may hold "47"
+    assert reply.source == "fallback" and "47" not in said
     assert "Index the docs" in reply.text and reply.refs  # the records themselves, with refs
 
 
