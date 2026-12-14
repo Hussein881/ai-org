@@ -2,7 +2,10 @@
 cases: disallowed messages, forged or unlinked evidence, rate limits, malformed model output,
 unknown outcomes, and attempts to run a plan that was not approved."""
 
+import asyncio
+import contextlib
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -24,13 +27,16 @@ from app.db.models import (
     Task,
 )
 from app.db.session import engine
+from app.gateway import cli
 from app.gateway.types import ProviderError, ProviderResponse
 from app.org import planning
 from app.org.seed import seed_roles
 from app.policy import chain
 from app.workers import echo
+from tests.integration.conftest import alembic
 from tests.integration.test_api import _csrf
 from tests.integration.test_echo_gateway import gw
+from tests.integration.test_worker import supervisor
 
 
 @pytest.fixture
@@ -594,3 +600,118 @@ def test_the_fake_provider_shows_the_whole_debate(org):
     run_next(g, tid)
     run_next(g, the_plan().review_task_id)
     assert the_plan().status == "awaiting_founder" and rows(Approval)[0].kind == "decision"
+
+
+# ---- the other executors, the queue filter, races and the upgrade ------------------
+
+
+def run_dev_executor_until(done, timeout_s=20.0):
+    """The in-process executor used in development (AIORG_WORKER_ENABLED)."""
+
+    async def go():
+        worker = asyncio.create_task(echo.loop())
+        try:
+            async with asyncio.timeout(timeout_s):
+                while not await asyncio.to_thread(done):
+                    await asyncio.sleep(0.1)
+        finally:
+            worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker
+
+    asyncio.run(go())
+
+
+@pytest.fixture
+def executor_mode(org, monkeypatch):
+    def set_mode(mode):
+        monkeypatch.setenv("AIORG_GATEWAY_MODE", mode)
+        monkeypatch.setenv("AIORG_CEO_LIVE_REPLY", "true")
+        monkeypatch.setenv("AIORG_ECHO_SECONDS", "0")
+
+    return set_mode
+
+
+def test_the_dev_executor_plans_with_the_fake_gateway(executor_mode):
+    executor_mode("fake")
+    tid = request_task()
+    run_dev_executor_until(lambda: bool(rows(Plan)) and get(Task, tid).status == "completed")
+    assert the_plan().status == "approved" and len(children()) == 2
+
+
+def test_the_dev_executor_calls_nothing_when_the_gateway_is_off(executor_mode):
+    executor_mode("off")
+    tid = request_task()
+    run_dev_executor_until(lambda: get(Task, tid).status == "failed_qa")
+    assert the_plan().error == "planning unavailable" and children() == []
+    assert rows(ModelUsage) == [] and rows(ExternalEffect) == []
+
+
+def test_once_and_smoke_refuse_before_claiming_when_the_gateway_is_off(
+    executor_mode, monkeypatch, capsys
+):
+    executor_mode("off")
+    tid = request_task()
+    monkeypatch.setattr("sys.argv", ["echo", "--once"])
+    with pytest.raises(SystemExit) as stop:
+        echo.main()
+    assert stop.value.code == 2
+    assert cli.smoke(["claude_cli"], False) == 2
+    assert capsys.readouterr().out.count("gateway is off") == 2
+    assert get(Task, tid).status == "ready"
+    assert rows(Run) == [] and rows(ModelUsage) == []
+
+
+def test_the_queue_skips_an_unapproved_child_even_if_its_status_says_ready(org):
+    awaiting_founder()
+    with Session(engine()) as db:  # around the READY gate, as a bug or a manual edit would
+        for child in db.scalars(select(Task).where(Task.plan_id.is_not(None))):
+            child.status = "ready"
+        db.commit()
+    sup, _ = supervisor()
+    with Session(engine()) as db:
+        assert sup.ready_to_dispatch(db) == []
+    assert claimable_ids() == []
+
+
+@pytest.mark.parametrize("attempt", range(3))
+def test_a_cancel_racing_the_approval_leaves_the_child_cancelled(org, attempt):
+    awaiting_founder()
+    first = children()[0].id
+    (approval,) = rows(Approval)
+    barrier = threading.Barrier(2)
+
+    def approve():
+        with Session(engine()) as db:
+            barrier.wait()
+            planning.decide(db, approval.id, "approve", "", "f@x.io")
+
+    def cancel():
+        with Session(engine()) as db:
+            barrier.wait()
+            control.cancel_task(db, db.get(Task, first, with_for_update=True), "f@x.io")
+
+    with ThreadPoolExecutor(2) as pool:
+        for done in [pool.submit(approve), pool.submit(cancel)]:
+            done.result(timeout=20)
+    assert the_plan().status == "approved"
+    assert [c.status for c in children()] == ["cancelled", "ready"]
+    assert claimable_ids() == []
+
+
+def test_upgrading_a_populated_database_keeps_its_tasks(org):
+    with Session(engine()) as db:
+        old = tasks.create_task(
+            db, title="from before", description="d", assignee="ceo", actor="f@x.io", kind="work"
+        ).id
+    engine().dispose()
+    alembic("downgrade", "0006")
+    alembic("upgrade", "head")
+    task = get(Task, old)
+    assert (task.title, task.status, task.kind, task.plan_id) == (
+        "from before",
+        "ready",
+        "work",
+        None,
+    )
+    assert rows(Event, Event.task_id == old)
