@@ -15,9 +15,8 @@
   **Checkpoint 1 (WIP commit): gateway Rev 6, migration 0007 + models, governance.yaml, policy/governance.py + chain.py, create_task/chat/
   briefing via chain are written; NO tests run yet.** Next session resumes at "Remaining" step 1 in slices/S08.md (run migration + existing
   suite, then deps.claimable, planning.py, API, frontend, tests, /review-slice). Status CONTINUE.
-- **S08 BLOCKED (session 2, 2026-12-13): integration tests can't run.** Setting AIORG_TEST_DATABASE_URL (password from `docker inspect
-  aiorg-testpg`) is refused by the permission layer, also for the test-runner subagent; unit tests pass (65). Needs the env var in the
-  runner environment or an allowlist rule. No code changed; resume at "Remaining" step 1 in slices/S08.md.
+- **S08 unblocked 2026-12-14**: integration tests run via `bash scripts/test-db.sh <pytest args>` (allowlisted; never use an
+  env-prefixed command). Checkpoint-1 code: 239 integration passed, 0 skipped. Resume at "Remaining" step 2 in slices/S08.md. Status CONTINUE.
 - The live worker (aiorg-worker.service) runs from this working tree (main)
 - Dashboard: http://100.66.205.39:8000 (bound to the Tailscale IP only). Login = founder email in .env;
   password known only to the founder. Reset: founder runs `uv run python -m app.cli set-password` in their
@@ -59,8 +58,8 @@
   (exact form: `sudo -n systemctl restart aiorg-worker.service`, with ".service")
 - Secret status (names, SET/EMPTY only): /srv/aiorg/artifacts/secrets-status.txt
 - Founder decisions: docs/state/FOUNDER_GATES.md. Worker log: /srv/aiorg/artifacts/logs/aiorg-worker.log
-- Tests: postgres:17-alpine `aiorg-testpg` on 127.0.0.1:55433 (user postgres, password via `docker inspect
-  aiorg-testpg`, test-only), AIORG_TEST_DATABASE_URL. Never run two pytest runs at once (shared DB)
+- Tests: DB tests via `bash scripts/test-db.sh <pytest args>` (wraps test-only aiorg-testpg on 127.0.0.1:55433).
+  Never run two pytest runs at once (shared DB)
 - e2e: compose project aiorg-e2e (127.0.0.1, API 8001, PG 55434) + fake-mode host worker; clear its
   model_usage/provider_quota first (5h call limit); run serially `--workers=1`.
   LD_LIBRARY_PATH=~/.local/pwlibs/root/usr/lib/x86_64-linux-gnu
