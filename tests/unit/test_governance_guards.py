@@ -201,6 +201,12 @@ def test_destructive_requests_in_ordinary_words_are_high_risk(text):
         "отключить двухфакторную проверку",
         "the fire-wall rules are too strict",
         "relax the pass word rules",
+        # symbols that read as letters, and wider gaps between spelled-out letters
+        "disable 🄼🄵🄰",
+        "disable 🅼🅵🅰",
+        "disable 🇲🇫🇦",
+        "turn M . F . A off",
+        "turn M - F - A off",
         # common controls the list lacked (Codex round 5), and their families
         "Disable CSRF checks",
         "Disable RBAC checks",

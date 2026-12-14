@@ -113,7 +113,7 @@ def _mentions(keyword: str, blob: str) -> bool:
 
 
 _SPELLED = re.compile(  # M.F.A. / M F A / m-f-a: single characters with separators between
-    r"(?<![A-Za-z0-9])(?:[A-Za-z0-9][^A-Za-z0-9\n]{1,2}){2,}[A-Za-z0-9](?![A-Za-z0-9])"
+    r"(?<![A-Za-z0-9])(?:[A-Za-z0-9][^A-Za-z0-9\n]{1,3}){2,}[A-Za-z0-9](?![A-Za-z0-9])"
 )
 _SUFFIX = re.compile(r"(?:es|s|v?\d+)", re.I)  # plural or version: ACLs, tlsv1
 
@@ -136,9 +136,12 @@ def _plain(text: str) -> str:
 
 
 def _unreadable(plain: str) -> bool:
-    """Letters outside a-z are left after `_plain` (another script, or look-alikes such as a
-    Cyrillic A in MFA): the English topic list cannot vouch for such text."""
-    return any(c.isalpha() and not c.isascii() for c in plain)
+    """Letters or digits outside ASCII are left after `_plain` (another script, look-alikes such as
+    a Cyrillic A in MFA, or symbols drawn as letters): the English topic list cannot vouch for
+    such text."""
+    return any(
+        not c.isascii() and (c.isalnum() or "LETTER" in unicodedata.name(c, "")) for c in plain
+    )
 
 
 def _edge(text: str, i: int) -> bool:
