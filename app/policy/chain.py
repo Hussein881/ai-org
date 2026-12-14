@@ -42,8 +42,18 @@ def _reject(
             "reason": detail[:200],
             "policy": gov.sha256,
         }
-        aud.add(AuditLog(actor=sender[:64], action="message.rejected", detail=info))
-        aud.add(Event(kind="message.rejected", actor=sender[:64], payload=dict(info)))
+        private = "founder_private"  # the reason quotes what the caller supplied
+        aud.add(
+            AuditLog(actor=sender[:64], action="message.rejected", detail=info, data_class=private)
+        )
+        aud.add(
+            Event(
+                kind="message.rejected",
+                actor=sender[:64],
+                payload=dict(info),
+                data_class=private,
+            )
+        )
         aud.commit()
     return ChainOfCommandError(code, detail, status)
 

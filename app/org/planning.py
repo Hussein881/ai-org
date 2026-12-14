@@ -252,7 +252,16 @@ def call(
 
 def _audit(db: Session, actor: str, action: str, task_id: str | None, **detail: object) -> None:
     detail["policy"] = governance.get().sha256
-    db.add(AuditLog(actor=actor, action=action, task_id=task_id, detail=detail))
+    # the detail can quote a refused reply or the founder's reason
+    db.add(
+        AuditLog(
+            actor=actor,
+            action=action,
+            task_id=task_id,
+            detail=detail,
+            data_class="founder_private",
+        )
+    )
 
 
 def plan_for_request(db: Session, task_id: str) -> Plan | None:
@@ -285,7 +294,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
     gov = governance.get()
     texts = [task.title, task.description, out.summary]
     for card in out.tasks:
-        texts += [card.title, card.description]
+        texts += [card.key, card.title, card.description]
     floor = governance.floor_risk(
         gov, ceo_risk=out.risk, change=out.change, texts=texts, task_count=len(out.tasks)
     )

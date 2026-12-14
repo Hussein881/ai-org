@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select, text
@@ -21,6 +22,7 @@ from app.db.models import (
     Alert,
     Approval,
     AuditLog,
+    Base,
     Event,
     ExternalEffect,
     Message,
@@ -636,6 +638,117 @@ def test_text_derived_from_the_request_is_classed_private(org):
     created = rows(Event, Event.kind == "task.created", Event.task_id.in_([t.id for t in derived]))
     assert len(created) == len(derived)
     assert {e.data_class for e in created} == {"founder_private"}  # the titles are in the payload
+
+
+MARK = "zq7mark"  # put into every text the founder, the CEO and the Board write in the tests below
+
+
+def public_rows_quoting(marker=MARK):
+    """Every row of every classed table that is `public` and still contains the marker."""
+    found = []
+    with Session(engine()) as db:
+        for mapper in Base.registry.mappers:
+            model = mapper.class_
+            if not hasattr(model, "data_class"):
+                continue
+            for row in db.scalars(select(model).where(model.data_class == "public")):
+                if marker in " ".join(str(getattr(row, c.key)) for c in mapper.column_attrs):
+                    found.append(f"{model.__tablename__} {getattr(row, 'kind', '')}".strip())
+    return sorted(found)
+
+
+def marked_cards():
+    return [
+        card("a", title=f"First {MARK} step") | {"description": f"how: {MARK}"},
+        card("b", "a", title=f"Second {MARK} step"),
+    ]
+
+
+def test_nothing_public_quotes_the_request_the_plan_or_the_review(org):
+    tid = request_task(f"Deploy the {MARK} page", description=f"Details: {MARK}")
+    g, _ = scripted(
+        plan=plan_json(marked_cards(), summary=f"Plan for {MARK}."),
+        board=board_json("agree", f"Sound, given {MARK}."),
+    )
+    run_next(g, tid)
+    run_next(g, the_plan().review_task_id)
+    assert the_plan().status == "approved"
+    child = run_next(None)  # a released child runs: its title comes from the plan
+    assert get(Task, child).status == "completed" and get(Task, child).plan_id
+    assert public_rows_quoting() == []
+    # and the records that do quote them exist, classed private
+    runs = rows(Run)
+    assert len(runs) == 3 and {r.data_class for r in runs} == {"founder_private"}
+    assert all(MARK in str(r.result) for r in runs if r.task_id != the_plan().review_task_id)
+    outputs = rows(Event, Event.kind == "run.output")
+    assert len(outputs) == 3 and {e.data_class for e in outputs} == {"founder_private"}
+    assert {t.data_class for t in rows(Task)} == {"founder_private"}
+
+
+def test_nothing_public_quotes_a_disputed_plan_or_the_founders_reason(org):
+    tid = request_task(f"Deploy the {MARK} page")
+    g, _ = scripted(
+        plan=plan_json(marked_cards(), summary=f"Plan for {MARK}."),
+        board=board_json("strong_disagreement", f"A mistake: {MARK}."),
+    )
+    run_next(g, tid)
+    run_next(g, the_plan().review_task_id)
+    (approval,) = rows(Approval)
+    with Session(engine()) as db:
+        planning.decide(db, approval.id, "reject", f"No: {MARK}", "f@x.io")
+    assert the_plan().status == "rejected"
+    assert public_rows_quoting() == []
+    decided = rows(AuditLog, AuditLog.action == "approval.decided")
+    assert [a.data_class for a in decided] == ["founder_private"] and MARK in str(decided[0].detail)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        plan_json([card("a", assignee=f"{MARK}-team")]),  # the refusal quotes the assignee
+        f"I will not answer in JSON. {MARK}",
+        plan_json(summary=f"Plan for {MARK}.", risk="none"),
+    ],
+)
+def test_nothing_public_quotes_a_refused_plan(org, reply):
+    tid = request_task(f"Improve the {MARK} docs")
+    g, _ = scripted(plan=reply)
+    run_next(g, tid)
+    assert the_plan().status == "invalid" and get(Task, tid).status == "failed_qa"
+    assert public_rows_quoting() == []
+    (failed,) = rows(Event, Event.kind == "run.failed")
+    assert failed.data_class == "founder_private"
+    (audit,) = rows(AuditLog, AuditLog.action == "plan.invalid")
+    assert audit.data_class == "founder_private"
+
+
+def test_nothing_public_quotes_a_review_that_failed(org):
+    tid = request_task(f"Deploy the {MARK} page")
+    g, _ = scripted(plan=plan_json(marked_cards(), summary=f"Plan for {MARK}."), board="no")
+    run_next(g, tid)
+    run_next(g, the_plan().review_task_id)
+    assert the_plan().status == "awaiting_founder" and the_plan().board_verdict == "unavailable"
+    assert public_rows_quoting() == []
+    assert {r.data_class for r in rows(Run)} == {"founder_private"}
+
+
+def test_a_rejected_message_is_recorded_private(org):
+    with Session(engine()) as db, pytest.raises(chain.ChainOfCommandError):
+        chain.send(db, "coding-workers", "founder", "report", f"hello {MARK}")
+    with Session(engine()) as db, pytest.raises(chain.ChainOfCommandError):
+        chain.send(db, "qa", "founder", "escalation", "x", evidence_refs=[f"task:{MARK}"])
+    assert public_rows_quoting() == []
+    assert {a.data_class for a in rows(AuditLog, AuditLog.action == "message.rejected")} == {
+        "founder_private"
+    }
+
+
+def test_the_worker_classes_every_run_record_in_one_place():
+    """Static guard: echo.py writes run events only through `_emit`, which sets the class."""
+    source = Path("app/workers/echo.py").read_text()
+    assert source.count("tasks.emit(") == 1 and "def _emit(" in source
+    assert source.count("Run(") == 1
+    assert "Run(task_id=task.id, attempt=attempt, data_class=_class(task))" in source
 
 
 def test_downgrade_is_refused_while_it_would_drop_gates_and_decisions(org):

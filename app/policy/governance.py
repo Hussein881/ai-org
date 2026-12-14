@@ -5,6 +5,7 @@ policy text it used (diff, author, reason live in git history until DB-versioned
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -34,7 +35,7 @@ class Planning(BaseModel):
     size_floor_tasks: int = 6
     high_keywords: list[str] = []
     medium_keywords: list[str] = []
-    # naming one of these as a whole word is high risk, whatever is to be done with it
+    # naming one of these is high risk, whatever is to be done with it (spellings: see `_names`)
     security_topics: list[str] = []
 
 
@@ -111,18 +112,76 @@ def _mentions(keyword: str, blob: str) -> bool:
     return re.search(r"\b" + r"(?:\W+\w+){0,4}?\W+".join(map(_word, words)), blob) is not None
 
 
-def _spellings(text: str) -> str:
-    """`text` as plain words, twice: as written, and with camel case split, so that MFA_ENABLED,
-    client_secret, sshd_config and PermitRootLogin all show their words (and OAuth, 2FA survive)."""
-    split = re.sub(r"([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", text)
-    return "\n".join(re.sub(r"[\W_]+", " ", t).lower() for t in (text, split))
+_SPELLED = re.compile(  # M.F.A. / M F A / m-f-a: single characters with separators between
+    r"(?<![A-Za-z0-9])(?:[A-Za-z0-9][^A-Za-z0-9\n]{1,2}){2,}[A-Za-z0-9](?![A-Za-z0-9])"
+)
+_SUFFIX = re.compile(r"(?:es|s|v?\d+)", re.I)  # plural or version: ACLs, tlsv1
 
 
-def _names(topic: str, words: str) -> bool:
-    """The topic as whole words ("access", not "accessibility"), with a plural or version suffix;
-    the words of a phrase may be joined or apart (private key, privatekey, private_key)."""
-    phrase = " ?".join(map(re.escape, re.split(r"[\W_]+", topic.lower())))
-    return re.search(rf"\b{phrase}(?:es|s|v?\d+)?\b", words) is not None
+def _plain(text: str) -> str:
+    """`text` as the topic list can read it: compatibility forms folded (fullwidth letters,
+    ligatures), accents and invisible characters dropped, and anything spelled out one character
+    at a time also given joined up."""
+    out = "".join(
+        c
+        for c in unicodedata.normalize("NFKD", text)
+        if unicodedata.category(c) not in ("Mn", "Me", "Cf")
+        and (c.isspace() or unicodedata.category(c) != "Cc")
+    )
+    # the gateway's own marker for a removed secret, [REDACTED:kind], is not a plan to change
+    # redaction: only that one word goes, the kind stays readable
+    out = re.sub(r"\[REDACTED:(?=\w+\])", "[", out)
+    joined = [re.sub(r"[^A-Za-z0-9]", "", m.group()) for m in _SPELLED.finditer(out)]
+    return "\n".join([out, *joined])
+
+
+def _unreadable(plain: str) -> bool:
+    """Letters outside a-z are left after `_plain` (another script, or look-alikes such as a
+    Cyrillic A in MFA): the English topic list cannot vouch for such text."""
+    return any(c.isalpha() and not c.isascii() for c in plain)
+
+
+def _edge(text: str, i: int) -> bool:
+    """Can a word start or end at `i`? At either end of a run of letters and digits, where
+    letters meet digits (OAuth|2, require|2FA), and at the capitals of an identifier:
+    permit|Root|Login, HTTP|Server, TLS|v1 (both sides of the last capital of a run)."""
+    if i <= 0 or i >= len(text):
+        return True
+    a, b = text[i - 1], text[i]
+    if not (a.isalnum() and b.isalnum()) or a.isdigit() != b.isdigit():
+        return True
+    if b.isupper():
+        return a.islower() or text[i + 1 : i + 2].islower()
+    return a.isupper() and b.islower() and text[max(i - 2, 0) : i - 1].isupper()
+
+
+@lru_cache(maxsize=1024)
+def _topic(topic: str) -> tuple[re.Pattern[str], bool, bool]:
+    """(pattern, needs a word start, needs a word end). The words of a phrase may be joined or
+    apart (private key, privatekey, private_key, PrivateKey)."""
+    words = [w for w in re.split(r"[\W_]+", topic.lower()) if w]
+    body = r"[\W_]*".join(map(re.escape, words))
+    anywhere, stem = topic.startswith("*"), topic.endswith("*")
+    # the lookahead finds every occurrence, overlapping ones included
+    return re.compile(f"(?=({body}))", re.I), not anywhere, not (anywhere or stem)
+
+
+def _names(topic: str, text: str) -> bool:
+    """Does `text` (from `_plain`) name the topic? Three spellings in the config:
+    `access` is a whole word, also inside an identifier and with a plural or version suffix
+    (accessToken, ACCESS_LOG, not "accessibility"); `ssl*` is the start of a word (sslverify, not
+    "seamlessly"); `*mfa*` matches anywhere (requiremfa, MFAENABLED)."""
+    pattern, at_start, at_end = _topic(topic)
+    for m in pattern.finditer(text):
+        start, end = m.span(1)
+        if at_start and not _edge(text, start):
+            continue
+        if not at_end or _edge(text, end):
+            return True
+        suffix = _SUFFIX.match(text, end)
+        if suffix is not None and _edge(text, suffix.end()):
+            return True
+    return False
 
 
 def floor_risk(
@@ -133,14 +192,17 @@ def floor_risk(
     risk, reasons = ceo_risk if ceo_risk in RISKS else "high", []
     if ceo_risk not in RISKS:
         reasons.append("unknown CEO risk")
-    blob = "\n".join(texts).lower()
-    words = _spellings("\n".join(texts))
+    plain = _plain("\n".join(texts))
+    blob = plain.lower()
+    if _unreadable(plain):
+        risk = max_risk(risk, "high")
+        reasons.append("letters outside a-z: not checked against the topic list")
     for kw in p.high_keywords:
         if _mentions(kw, blob):
             risk = max_risk(risk, "high")
             reasons.append(f"keyword: {kw}")
     for topic in p.security_topics:
-        if _names(topic, words):
+        if _names(topic, plain):
             risk = max_risk(risk, "high")
             reasons.append(f"security control: {topic}")
     for kw in p.medium_keywords:

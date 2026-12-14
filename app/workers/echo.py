@@ -5,6 +5,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -34,6 +35,28 @@ log = logging.getLogger("aiorg.echo")
 ACTOR = "echo-worker"
 CRASHED = {"abandoned_by": "restart"}  # marks a run that died with its executor
 TRANSIENT_BACKOFF = (timedelta(seconds=10), timedelta(seconds=60))
+
+
+def _class(task: Task) -> str:
+    """The data class of everything a run records about its task: the echoed title, a model's
+    reply, a refusal that quotes it. A task holds the founder's words or text derived from them,
+    so these records are never public, whatever an older task row says."""
+    return "secret" if task.data_class == "secret" else "founder_private"
+
+
+def _emit(
+    db: Session, kind: str, task: Task, run: Run | None, payload: dict[str, Any] | None = None
+) -> None:
+    """The only way this module writes an event (a static test guards that)."""
+    tasks.emit(
+        db,
+        kind,
+        ACTOR,
+        task_id=task.id,
+        run_id=run.id if run is not None else None,
+        payload=payload,
+        data_class=_class(task),
+    )
 
 
 def claim_one(
@@ -71,12 +94,10 @@ def claim_one(
     attempt = (
         db.scalar(select(func.count()).select_from(Run).where(Run.task_id == task.id)) or 0
     ) + 1
-    run = Run(task_id=task.id, attempt=attempt)
+    run = Run(task_id=task.id, attempt=attempt, data_class=_class(task))
     db.add(run)
     db.flush()
-    tasks.emit(
-        db, "run.started", ACTOR, task_id=task.id, run_id=run.id, payload={"attempt": attempt}
-    )
+    _emit(db, "run.started", task, run, {"attempt": attempt})
     tasks.set_role_status(db, task.assignee, "working", task.id)
     if admit is not None and not admit():
         db.rollback()
@@ -90,9 +111,7 @@ def _abandon(db: Session, task: Task, run: Run, reason: str) -> None:
     if not _lock_owned(db, task, run):
         return
     run.status, run.finished_at = "abandoned", utcnow()
-    tasks.emit(
-        db, "run.abandoned", ACTOR, task_id=task.id, run_id=run.id, payload={"reason": reason}
-    )
+    _emit(db, "run.abandoned", task, run, {"reason": reason})
     control.set_idle_if_free(db, task.assignee, task.id)
     db.commit()
 
@@ -204,14 +223,7 @@ def _requeue(
     run.status, run.finished_at = run_status, utcnow()
     task.retry_at = resets_at
     db.flush()  # transition() re-reads the task row; unflushed changes would be lost
-    tasks.emit(
-        db,
-        "gateway.queued",
-        ACTOR,
-        task_id=task.id,
-        run_id=run.id,
-        payload={"resets_at": resets_at.isoformat()},
-    )
+    _emit(db, "gateway.queued", task, run, {"resets_at": resets_at.isoformat()})
     tasks.transition(db, task, "ready", actor=ACTOR, commit=False, reason=reason)
     control.set_idle_if_free(db, task.assignee, task.id)
     db.commit()
@@ -223,7 +235,7 @@ def _fail(db: Session, task: Task, run: Run, reason: str) -> None:
         _abandon(db, task, run, "task changed while running")
         return
     run.status, run.finished_at = "failed", utcnow()
-    tasks.emit(db, "run.failed", ACTOR, task_id=task.id, run_id=run.id, payload={"reason": reason})
+    _emit(db, "run.failed", task, run, {"reason": reason})
     tasks.transition(db, task, "failed_execution", actor=ACTOR, commit=False, reason=reason)
     control.set_idle_if_free(db, task.assignee, task.id)
     db.commit()
@@ -250,7 +262,7 @@ def _planning_failed(db: Session, task: Task, run: Run, reason: str, raw: str = 
         return
     planning.apply_invalid(db, task, reason, raw)
     run.status, run.finished_at = "failed", utcnow()
-    tasks.emit(db, "run.failed", ACTOR, task_id=task.id, run_id=run.id, payload={"reason": reason})
+    _emit(db, "run.failed", task, run, {"reason": reason})
     tasks.transition(db, task, "verifying", actor=ACTOR, commit=False)
     check = {"kind": "deterministic", "check": "the plan is valid", "passed": False}
     tasks.transition(
@@ -289,12 +301,12 @@ def _apply_planning(db: Session, task: Task, run: Run, output: dict[str, str]) -
             _planning_failed(db, task, run, reason, output["text"])
         return
     result = {"reply": reply[:2000], "provider": output["provider"], "model": output["model"]}
-    tasks.emit(db, "run.output", ACTOR, task_id=task.id, run_id=run.id, payload=dict(result))
+    _emit(db, "run.output", task, run, dict(result))
     tasks.transition(db, task, "verifying", actor=ACTOR, commit=False)
     run.status, run.result, run.finished_at = "succeeded", dict(result), utcnow()
     check = {"kind": "deterministic", "check": check_name, "passed": True}
     tasks.transition(db, task, "completed", actor=ACTOR, check_record=check, commit=False)
-    tasks.emit(db, "run.finished", ACTOR, task_id=task.id, run_id=run.id)
+    _emit(db, "run.finished", task, run)
     control.set_idle_if_free(db, task.assignee, task.id)
     db.commit()
     crash.point("after_complete")
@@ -469,7 +481,7 @@ def finish(
         return
     output = {k: redact_text(v) for k, v in output.items()}
     try:
-        tasks.emit(db, "run.output", ACTOR, task_id=task.id, run_id=run.id, payload=dict(output))
+        _emit(db, "run.output", task, run, dict(output))
         tasks.transition(db, task, "verifying", actor=ACTOR, commit=False)
         passed = bool(next(iter(output.values())))
         check = {"kind": "deterministic", "check": "reply is non-empty", "passed": passed}
@@ -486,7 +498,7 @@ def finish(
         db.rollback()
         _abandon(db, task, run, "task changed while running")
         return
-    tasks.emit(db, "run.finished", ACTOR, task_id=task.id, run_id=run.id)
+    _emit(db, "run.finished", task, run)
     control.set_idle_if_free(db, task.assignee, task.id)
     db.commit()
     crash.point("after_complete")
@@ -517,7 +529,7 @@ def reconcile(db: Session) -> int:
         crashes = sum(r == CRASHED for r in db.scalars(select(Run.result).where(*counted)))
         saved = effects.latest(db, task.id, effects.MODEL_ACK)
         limit = cap * 2 if saved is not None and saved.status == "done" else cap
-        tasks.emit(db, "run.abandoned", ACTOR, task_id=task.id, payload={"reason": "restart"})
+        _emit(db, "run.abandoned", task, None, {"reason": "restart"})
         if task.status == "running" and crashes >= limit:
             tasks.transition(
                 db, task, "failed_execution", actor=ACTOR, commit=False, reason="crash_loop"

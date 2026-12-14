@@ -60,11 +60,12 @@ def create_task(
     plan_id: str | None = None,
     commit: bool = True,
     message_body: str | None = None,
-    data_class: str = "public",
+    data_class: str = "founder_private",
 ) -> Task:
     """Creates a task and routes the hand-off through the chain of command. A founder-created CEO
     task is a `plan_request` (the CEO answers with a plan; nothing else runs from it). With
-    `message_body` the hand-off is also stored as a message."""
+    `message_body` the hand-off is also stored as a message. A task holds the founder's words or
+    text derived from them, so the row and its `task.created` event are private by default."""
     from app.policy import chain  # deferred: policy.chain imports this module
 
     if db.scalar(select(Role.id).where(Role.slug == assignee)) is None:
