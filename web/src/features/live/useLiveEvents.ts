@@ -1,9 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { ESCALATION_MS, MESSAGE_MS, type Pulse } from '@/features/org/messages'
 import type { OrgEvent } from '@/lib/api'
 
 export type Conn = 'connecting' | 'live' | 'reconnecting'
-export type Pulse = { edge: string; until: number }
 
 /** One EventSource for the whole app. Events invalidate the matching queries and feed the ticker. */
 export function useLiveEvents() {
@@ -11,7 +11,14 @@ export function useLiveEvents() {
   const [ticker, setTicker] = useState<OrgEvent[]>([])
   const [conn, setConn] = useState<Conn>('connecting')
   const [pulses, setPulses] = useState<Pulse[]>([])
-  const timer = useRef<number | undefined>(undefined)
+
+  // drop each pulse when it expires (they last different times)
+  useEffect(() => {
+    if (!pulses.length) return
+    const next = Math.min(...pulses.map((p) => p.until))
+    const timer = window.setTimeout(() => setPulses((x) => x.filter((p) => p.until > Date.now())), Math.max(next - Date.now(), 0) + 50)
+    return () => window.clearTimeout(timer)
+  }, [pulses])
 
   useEffect(() => {
     const es = new EventSource('/api/stream')
@@ -42,13 +49,14 @@ export function useLiveEvents() {
         void qc.invalidateQueries({ queryKey: ['tasks'] })
         if (e.task_id) void qc.invalidateQueries({ queryKey: ['task', e.task_id] })
       }
+      if (e.kind === 'alert.created' || e.kind === 'approval.decided') void qc.invalidateQueries({ queryKey: ['approvals'] })
       if (e.kind === 'message') {
-        const p = e.payload as { from?: string; to?: string }
+        const p = e.payload as { from?: string; to?: string; escalation?: boolean }
         if (p.from && p.to) {
-          const pulse = { edge: `${p.from}->${p.to}`, until: Date.now() + 4000 }
+          const escalation = p.escalation === true
+          const until = Date.now() + (escalation ? ESCALATION_MS : MESSAGE_MS)
+          const pulse = { from: p.from, to: p.to, escalation, until }
           setPulses((x) => [...x.filter((y) => y.until > Date.now()), pulse])
-          window.clearTimeout(timer.current)
-          timer.current = window.setTimeout(() => setPulses((x) => x.filter((y) => y.until > Date.now())), 4100)
         }
       }
     })

@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { axe, isPhone, nav } from './helpers'
+import { axe, emptyLedger, isPhone, nav } from './helpers'
+
+test.beforeEach(emptyLedger)
 
 const SHOTS = '../artifacts/screens/S05b/after'
 

@@ -1,7 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { nav } from './helpers'
+import { emptyLedger, nav } from './helpers'
+
+test.beforeEach(emptyLedger)
 
 const SHOTS = '../artifacts/screens/S04'
 const serious = (v: { impact?: string | null }[]) => v.filter((x) => ['serious', 'critical'].includes(x.impact ?? ''))

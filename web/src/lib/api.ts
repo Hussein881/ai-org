@@ -21,6 +21,8 @@ export type AlertList = components['schemas']['AlertList']
 export type Evidence = components['schemas']['EvidenceOut']
 export type ChatMessage = components['schemas']['ChatMessageOut']
 export type ChatPosted = components['schemas']['ChatPosted']
+export type Approval = components['schemas']['ApprovalOut']
+export type ApprovalState = 'pending' | 'decided'
 
 export class ApiError extends Error {
   status: number
@@ -95,6 +97,12 @@ export const api = {
   alerts: () => request<AlertList>('/api/alerts'),
   markRead: (ids: string[]) =>
     request<void>('/api/alerts/read', { method: 'POST', body: JSON.stringify({ ids }) }),
+  approvals: (state: ApprovalState) => request<Approval[]>(`/api/approvals?state=${state}`),
+  decideApproval: (id: string, decision: 'approve' | 'reject', reason: string) =>
+    request<Approval>(`/api/approvals/${encodeURIComponent(id)}/decision`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, reason }),
+    }),
   testAlert: () => request<AlertItem>('/api/alerts/test', { method: 'POST' }),
   evidence: (kind: string, id: string) =>
     request<Evidence>(`/api/evidence/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),

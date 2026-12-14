@@ -12,6 +12,7 @@ import { BriefingsPage, BriefingDetailPage } from '@/features/briefings/Briefing
 import { AlertsPage } from '@/features/alerts/AlertsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { EvidencePage } from '@/features/evidence/EvidencePage'
+import { ApprovalsPage } from '@/features/approvals/ApprovalsPage'
 
 const root = createRootRouteWithContext<{ queryClient: QueryClient }>()()
 
@@ -45,13 +46,14 @@ const briefingDetail = createRoute({
   path: '/briefings/$briefingId',
   component: BriefingDetailPage,
 })
-const alertsPage = createRoute({ getParentRoute: () => shell, path: '/alerts', component: AlertsPage })
+const approvals = createRoute({ getParentRoute: () => shell, path: '/approvals', component: ApprovalsPage })
+const alertsPage =createRoute({ getParentRoute: () => shell, path: '/alerts', component: AlertsPage })
 const settings = createRoute({ getParentRoute: () => shell, path: '/settings', component: SettingsPage })
 const evidence = createRoute({ getParentRoute: () => shell, path: '/evidence/$kind/$recordId', component: EvidencePage })
 
 const routeTree = root.addChildren([
   login,
-  shell.addChildren([home, org, tasks, taskDetail, failedTasks, briefings, briefingDetail, alertsPage, settings, evidence]),
+  shell.addChildren([home, org, tasks, taskDetail, failedTasks, briefings, briefingDetail, alertsPage, settings, evidence, approvals]),
 ])
 export const router = createRouter({ routeTree, context: { queryClient: undefined! } })
 

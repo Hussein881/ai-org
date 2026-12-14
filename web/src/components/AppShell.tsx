@@ -3,6 +3,7 @@ import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import {
   Bell,
   CircleUser,
+  Gavel,
   House,
   ListChecks,
   Menu,
@@ -28,6 +29,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { WorkerControls } from '@/features/admin/WorkerControls'
 import { FuelGauges } from '@/features/usage/FuelGauges'
 import { AlertBell } from '@/features/alerts/AlertBell'
+import { approvalsQuery } from '@/features/approvals/query'
 import { ChatButton, ChatPanel, useChatOpen } from '@/features/chat/ChatPanel'
 import { LiveProvider, useLive } from '@/features/live/LiveContext'
 import { api, setCsrf } from '@/lib/api'
@@ -37,6 +39,7 @@ const NAV: NavItem[] = [
   { to: '/', label: 'Today', icon: House, exact: true },
   { to: '/org', label: 'Org chart', icon: Network },
   { to: '/tasks', label: 'Tasks', icon: ListChecks },
+  { to: '/approvals', label: 'Approvals', icon: Gavel },
   { to: '/briefings', label: 'Briefings', icon: Newspaper },
   { to: '/alerts', label: 'Alerts', icon: Bell },
   { to: '/failed', label: 'Failed', icon: TriangleAlert },
@@ -53,7 +56,10 @@ function ConnDot() {
   )
 }
 
+const usePendingApprovals = () => useQuery(approvalsQuery('pending')).data?.length ?? 0
+
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const pending = usePendingApprovals()
   return (
     <ul className="space-y-0.5">
       {NAV.map(({ to, label, icon: Icon, exact }) => (
@@ -66,6 +72,12 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Icon className="size-4 shrink-0" aria-hidden />
             {label}
+            {to === '/approvals' && pending > 0 && (
+              <span className="ml-auto min-w-5 rounded-full bg-status-founder px-1.5 text-center text-xs leading-5 font-semibold text-background tabular-nums">
+                {pending}
+                <span className="sr-only"> waiting</span>
+              </span>
+            )}
           </Link>
         </li>
       ))}
@@ -79,10 +91,19 @@ function Brand() {
 
 function PhoneMenu() {
   const [open, setOpen] = useState(false)
+  const pending = usePendingApprovals()
   return (
     <>
-      <Button variant="ghost" size="icon" className="max-md:size-10 md:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="relative max-md:size-10 md:hidden"
+        aria-label="Open menu"
+        aria-description={pending > 0 ? `${pending} waiting for your approval` : undefined}
+        onClick={() => setOpen(true)}
+      >
         <Menu className="size-4" aria-hidden />
+        {pending > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-status-founder" />}
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="left" className="w-64 bg-sidebar">

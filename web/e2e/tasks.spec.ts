@@ -1,7 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { nav } from './helpers'
+import { emptyLedger, nav } from './helpers'
+
+test.beforeEach(emptyLedger)
 
 const SHOTS = '../artifacts/screens/S02'
 const serious = (v: { impact?: string | null }[]) => v.filter((x) => ['serious', 'critical'].includes(x.impact ?? ''))
@@ -66,7 +68,9 @@ test('CEO card pulses while the task runs', async ({ page }, info) => {
     return true
   })
   expect(res).toBe(true)
-  await expect(page.getByRole('img', { name: 'Status: Working' })).toBeVisible({ timeout: 10_000 })
+  const working = page.getByRole('img', { name: 'Status: Working' })
+  await expect(page.getByRole('button', { name: /CEO/ }).getByRole('img', { name: 'Status: Working' })).toBeVisible({ timeout: 10_000 })
   await page.screenshot({ path: `${SHOTS}/org-working-desktop.png` })
-  await expect(page.getByRole('img', { name: 'Status: Working' })).toBeHidden({ timeout: 20_000 })
+  // the CEO's plan then puts other roles to work; every ring stops in the end
+  await expect(working).toHaveCount(0, { timeout: 20_000 })
 })

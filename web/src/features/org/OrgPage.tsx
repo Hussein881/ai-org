@@ -9,6 +9,7 @@ import { useLive } from '@/features/live/LiveContext'
 import { api, type RoleActivity, type Task } from '@/lib/api'
 import { eventText } from '@/lib/events'
 import { buildGraph, layout, NODE_H, NODE_W, type CardData } from './layout'
+import { messageEdges } from './messages'
 import { FounderNode, RoleCardBody, RoleNode, type CardInfo } from './RoleCard'
 import { RoleDrawer } from './RoleDrawer'
 
@@ -74,10 +75,8 @@ export function OrgPage() {
     return { w: Math.max(...xs) - Math.min(...xs) + NODE_W, h: Math.max(...ys) - Math.min(...ys) + NODE_H }
   }, [laidOut])
 
-  const edges = useMemo(
-    () => graph.edges.map((e) => ({ ...e, animated: pulses.some((p) => p.edge === e.id && p.until > Date.now()) })),
-    [graph.edges, pulses],
-  )
+  const edges = useMemo(() => messageEdges(graph.edges, pulses), [graph.edges, pulses])
+  const escalating = new Set(pulses.filter((p) => p.escalation).map((p) => p.from))
 
   if (roles.isPending) return <Skeleton className="m-4 h-64" />
   if (roles.isError)
@@ -125,7 +124,7 @@ export function OrgPage() {
             <button
               type="button"
               onClick={() => setSelected(r.slug)}
-              className="w-full rounded-lg border bg-card p-3 text-left focus-visible:outline-2 focus-visible:outline-ring"
+              className={`w-full rounded-lg border bg-card p-3 text-left focus-visible:outline-2 focus-visible:outline-ring ${escalating.has(r.slug) ? 'escalating' : ''}`}
             >
               <RoleCardBody role={r} info={info.get(r.slug)} />
               <span className="sr-only">Open role card</span>

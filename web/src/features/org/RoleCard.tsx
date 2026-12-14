@@ -58,6 +58,8 @@ export function RoleNode({ data }: NodeProps) {
       <Handle type="target" position={Position.Top} className="!opacity-0" />
       <RoleCardBody role={role} info={info} />
       <Handle type="source" position={Position.Bottom} className="!opacity-0" />
+      {/* second target, for messages between peers; reporting lines use the first one */}
+      <Handle id="msg-in" type="target" position={Position.Bottom} className="!opacity-0" />
     </button>
   )
 }
