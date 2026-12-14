@@ -111,9 +111,18 @@ def _mentions(keyword: str, blob: str) -> bool:
     return re.search(r"\b" + r"(?:\W+\w+){0,4}?\W+".join(map(_word, words)), blob) is not None
 
 
-def _names(topic: str, blob: str) -> bool:
-    """The topic as a whole word or phrase, plural included: "access", not "accessibility"."""
-    return re.search(rf"\b{re.escape(topic.lower())}(?:es|s)?\b", blob) is not None
+def _spellings(text: str) -> str:
+    """`text` as plain words, twice: as written, and with camel case split, so that MFA_ENABLED,
+    client_secret, sshd_config and PermitRootLogin all show their words (and OAuth, 2FA survive)."""
+    split = re.sub(r"([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", text)
+    return "\n".join(re.sub(r"[\W_]+", " ", t).lower() for t in (text, split))
+
+
+def _names(topic: str, words: str) -> bool:
+    """The topic as whole words ("access", not "accessibility"), with a plural or version suffix;
+    the words of a phrase may be joined or apart (private key, privatekey, private_key)."""
+    phrase = " ?".join(map(re.escape, re.split(r"[\W_]+", topic.lower())))
+    return re.search(rf"\b{phrase}(?:es|s|v?\d+)?\b", words) is not None
 
 
 def floor_risk(
@@ -125,12 +134,13 @@ def floor_risk(
     if ceo_risk not in RISKS:
         reasons.append("unknown CEO risk")
     blob = "\n".join(texts).lower()
+    words = _spellings("\n".join(texts))
     for kw in p.high_keywords:
         if _mentions(kw, blob):
             risk = max_risk(risk, "high")
             reasons.append(f"keyword: {kw}")
     for topic in p.security_topics:
-        if _names(topic, blob):
+        if _names(topic, words):
             risk = max_risk(risk, "high")
             reasons.append(f"security control: {topic}")
     for kw in p.medium_keywords:

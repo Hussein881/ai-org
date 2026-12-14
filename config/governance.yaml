@@ -61,13 +61,15 @@ planning:
     - purchase
     - spend money
   # Security controls: a plan that names one is high risk however it is worded ("disable MFA",
-  # "HTTPS is no longer required", "set logging to 0"). Whole words, plural included. Guessing
-  # which verbs weaken a control missed phrasings; over-matching only costs the founder a click.
+  # "HTTPS is no longer required", "set logging to 0"). Whole words, plural included, also inside
+  # identifiers (MFA_ENABLED, PermitRootLogin). Guessing which verbs weaken a control missed
+  # phrasings; over-matching only costs the founder a click.
   security_topics: [mfa, 2fa, 2-factor, two-factor, two factor, multi-factor, multi factor,
                     second factor, sso, single sign-on, oauth, login, log-in, sign-in, authentication,
                     authorization, authorisation, access, admin, administrator, root, sudo, ssh, sshd,
                     permission, firewall, encryption, encrypt, encrypted, unencrypted, tls, ssl, http,
-                    https, certificate, secret, token, private key, sandbox, sandboxing, audit,
+                    https, certificate, secret, token, private key, sandbox, sandboxing, sandboxed,
+                    unsandboxed, audit,
                     auditing, log, logging, backup, approval, rate limit, rate limiting, security,
                     monitoring]
   medium_keywords:

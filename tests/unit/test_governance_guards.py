@@ -134,6 +134,16 @@ def test_the_risk_floor_cannot_be_argued_down():
         "logging is no longer needed",
         "releases go out without approval",
         "we can live without backups",
+        "set MFA_ENABLED=false",
+        "print the client_secret",
+        "edit sshd_config",
+        "set PermitRootLogin yes",
+        "mfaEnabled: false",
+        "MFAEnabled: false",
+        "allow TLSv1.0",
+        "add OAuth and 2FA",
+        "run it unsandboxed",
+        "commit the privatekey",
     ],
 )
 def test_destructive_requests_in_ordinary_words_are_high_risk(text):
