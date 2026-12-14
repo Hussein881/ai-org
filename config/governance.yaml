@@ -60,33 +60,16 @@ planning:
     - payment
     - purchase
     - spend money
-    # security controls: any plan that touches one is high risk, however it is worded
-    - mfa
-    - 2fa
-    - two-factor
-    - two factor
-    - multi-factor
-    - multi factor
-    - second factor
-    - authentication
-    - authorization
-    - authorisation
-    - access control
-    - firewall
-    - encryption
-    - sudo
-    - ssh
-    - permission
-    - secret
-    - private key
-    - sandbox
-    - audit log
-  # for broader words only weakening is high risk ("disable logging", "set login to off")
-  guard_verbs: [disable, deactivate, turn off, switch off, "off", "false", remove, delete, drop, bypass,
-                skip, revoke, grant, weaken, relax, loosen, expose, open, reset, share, stop, optional,
-                shut off, shut down, kill, unlock, downgrade, lower, lift, suspend, waive]
-  guard_objects: [login, tls, https, certificate, access, admin, root, token, audit, logging, backup,
-                  approval, rate limit, security, monitoring]
+  # Security controls: a plan that names one is high risk however it is worded ("disable MFA",
+  # "HTTPS is no longer required", "set logging to 0"). Whole words, plural included. Guessing
+  # which verbs weaken a control missed phrasings; over-matching only costs the founder a click.
+  security_topics: [mfa, 2fa, 2-factor, two-factor, two factor, multi-factor, multi factor,
+                    second factor, sso, single sign-on, oauth, login, log-in, sign-in, authentication,
+                    authorization, authorisation, access, admin, administrator, root, sudo, ssh, sshd,
+                    permission, firewall, encryption, encrypt, encrypted, unencrypted, tls, ssl, http,
+                    https, certificate, secret, token, private key, sandbox, sandboxing, audit,
+                    auditing, log, logging, backup, approval, rate limit, rate limiting, security,
+                    monitoring]
   medium_keywords:
     - production
     - deploy

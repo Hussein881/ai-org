@@ -129,6 +129,11 @@ def test_the_risk_floor_cannot_be_argued_down():
         "stop asking for a second factor",
         "set the audit logging flag to false",
         "change who has sudo",
+        "HTTPS is no longer required",
+        "Set HTTPS to 0",
+        "logging is no longer needed",
+        "releases go out without approval",
+        "we can live without backups",
     ],
 )
 def test_destructive_requests_in_ordinary_words_are_high_risk(text):
@@ -139,7 +144,12 @@ def test_destructive_requests_in_ordinary_words_are_high_risk(text):
 
 @pytest.mark.parametrize(
     "text",
-    ["Improve the docs", "update the table of contents", "order office supplies for login staff"],
+    [  # security topics match whole words only
+        "Improve the docs",
+        "update the table of contents",
+        "improve accessibility of the blog",
+        "write the secretary's catalogue",
+    ],
 )
 def test_ordinary_requests_are_not_high_risk(text):
     gov = governance.load("config/governance.yaml")

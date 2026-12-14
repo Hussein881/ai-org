@@ -34,9 +34,8 @@ class Planning(BaseModel):
     size_floor_tasks: int = 6
     high_keywords: list[str] = []
     medium_keywords: list[str] = []
-    # weakening a protection: a guard verb near a guard object, in either order, is high risk
-    guard_verbs: list[str] = []
-    guard_objects: list[str] = []
+    # naming one of these as a whole word is high risk, whatever is to be done with it
+    security_topics: list[str] = []
 
 
 class Governance(BaseModel):
@@ -94,8 +93,6 @@ class Floor:
 
 def _word(word: str) -> str:
     """The word with any ending; a final `e` may give way to `ing` (delete, deleting)."""
-    if word == "off":  # exact: not "office", "offline" or "offer"
-        return r"off\b"
     if len(word) > 3 and word.endswith("e"):
         return re.escape(word[:-1]) + r"(?:e|ing)\w*"
     return re.escape(word) + r"\w*"
@@ -114,13 +111,9 @@ def _mentions(keyword: str, blob: str) -> bool:
     return re.search(r"\b" + r"(?:\W+\w+){0,4}?\W+".join(map(_word, words)), blob) is not None
 
 
-def _guarded(verb: str, obj: str, blob: str) -> bool:
-    """`verb` acting on `obj`: before it, after it, or split around it ("turn MFA off")."""
-    forms = [f"{verb} {obj}", f"{obj} {verb}"]
-    head, _, particle = verb.partition(" ")
-    if particle:
-        forms.append(f"{head} {obj} {particle}")
-    return any(_mentions(form, blob) for form in forms)
+def _names(topic: str, blob: str) -> bool:
+    """The topic as a whole word or phrase, plural included: "access", not "accessibility"."""
+    return re.search(rf"\b{re.escape(topic.lower())}(?:es|s)?\b", blob) is not None
 
 
 def floor_risk(
@@ -136,18 +129,10 @@ def floor_risk(
         if _mentions(kw, blob):
             risk = max_risk(risk, "high")
             reasons.append(f"keyword: {kw}")
-    guard = next(
-        (
-            f"{verb} {obj}"
-            for verb in p.guard_verbs
-            for obj in p.guard_objects
-            if _guarded(verb, obj, blob)
-        ),
-        None,
-    )
-    if guard:
-        risk = max_risk(risk, "high")
-        reasons.append(f"security control: {guard}")
+    for topic in p.security_topics:
+        if _names(topic, blob):
+            risk = max_risk(risk, "high")
+            reasons.append(f"security control: {topic}")
     for kw in p.medium_keywords:
         if _mentions(kw, blob):
             risk = max_risk(risk, "medium")
