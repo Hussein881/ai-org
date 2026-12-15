@@ -5,7 +5,7 @@ Generated in S14 on 2026-12-15 from `docs/state/slices/*.md`, the test logs in `
 **Overall acceptance: PARTIAL.** The code on `main` passes every automated check named in this report. The live stack does not run it yet, and several acceptance items are verified only with fake providers or emulated devices.
 
 - Deployment status: **PARTIAL.** Live (running now): slices up to S05 (daily briefing, dashboard, durable worker). Merged to `main` but **not deployed**: S07 to S13 (chat, CEO planning and Board review, engineering pipeline, policies and corrections, departments, backups and health page). The live database is at migration 0005; `main` is at 0010. The deploy steps are in `docs/RUNBOOK.md` §4 and need the founder, because the worker must be stopped first.
-- Slices done: 13 (S00 to S05, S05b, S07 to S10, S12, S13; S11 was merged into S10). S06 is deferred by decision and is not mandatory. S14 is this report. Of the 13, six passed an independent review (S05, S08, S09, S10, S12, S13). The other seven are done with a failed or partial review (S00, S01, S02, S03, S04, S05b, S07), each recorded below.
+- Slices done: 13 (S00 to S05, S05b, S07 to S10, S12, S13; S11 was merged into S10). S06 is deferred by decision and is not mandatory. S14 is this report. Of the 13, five passed an independent review in full (S08, S09, S10, S12, S13). S05 passed a Codex review but is marked partial (its find-bugs check was a same-vendor stand-in). The other seven are done with a failed or partial review (S00, S01, S02, S03, S04, S05b, S07), each recorded below.
 - Phases done (local git tags, nothing pushed): A, B, C, D. Phase E (hardening, this audit) ends with S14.
 - Full suites on the final S14 commit: see "Quality and reliability".
 - Largest open issues: (1) nothing from S07 to S13 is live; (2) an approved CEO plan does not start the coding pipeline (finding F1); (3) open items from the S04 review (H1, H2) are unfixed; (4) no real-iPhone or outside-in port-scan check was possible from the build host.
@@ -56,10 +56,10 @@ Full scenario, `test_request_to_briefing_is_traceable_end_to_end`: PASS.
 
 Negative tests, all PASS:
 - Approval denied: plan rejected with a reason, both steps cancelled, nothing claimable, no worker call, a second approve answers 409.
-- Quota exhausted: the CEO's call is queued, no plan is invented, the task is not completed, the blocked provider is called once.
+- Quota exhausted: the provider is marked blocked until its reset, the task goes back to `ready`, no plan is invented, and the blocked provider is called once.
 - Provider outage: the plan task ends in a visible failed state with a reason; the call is not resent. A Board outage hands the decision to the founder, who cannot approve an unreviewed plan.
 - Chain-of-command violation: four disallowed sender/recipient pairs are refused and the refusal is audited; no message row is stored.
-- No self-certification: an agent cannot complete a task that has no check record.
+- No self-certification: a code task in `verifying` cannot be completed without a check record, with a forged QA record naming no real review, or with a deterministic record (only a passing QA row of that task opens the gate).
 - Worker crash: covered by `tests/integration/test_worker_crash.py` (real `kill -9` at four points, no resend) and `test_worker_repair.py`; these run in the full suite below.
 
 ## Acceptance criteria (VALIDATION.md, 13 items)
@@ -76,7 +76,7 @@ Verdicts are for `main` with fake providers unless stated. "Live" means the runn
 10. Founder authority: **VERIFIED in tests.** Corrections create policy versions that later prompts cite; governance guards are unit-tested. Not live.
 11. Failure safety: **VERIFIED.** Timeout, outage, crash and QA rejection end in visible states (S14 negatives, `test_worker_crash.py`, `test_engineering.py`).
 12. Usability: **PARTIAL.** Playwright at 1440x900 and 390x844, light and dark, axe with zero serious or critical issues, no console errors. These are emulated viewports, not an iPhone. Login and session protections are tested; the cookie has no `Secure` flag by founder decision (http over Tailscale).
-13. Backups: **VERIFIED.** A backup of the live database restored into a throwaway container on 2026-12-15: 24 tables, 904 rows match, artifacts verified (`artifacts/test-logs/s13-rollback-demo.txt`).
+13. Backups: **VERIFIED.** A backup of the live database restored into a throwaway container on 2026-12-15: 24 tables and 904 rows match, 6 artifact files verified (restore test, `docs/state/slices/S13.md`); the 904 rows also match after the rehearsal's restore and rollback (`artifacts/test-logs/s13-rollback-demo.txt`).
 
 ## Findings from this audit
 - **F1 (design gap, medium).** The CEO's plan steps are created as plain `work` tasks, so approving a plan never starts the Director, coding worker and QA chain; only a founder request addressed to the Engineering Director does (`FOUNDER_KINDS`, S09 design). The S14 scenario therefore runs the two halves in one organization. Joining them means a plan step assigned to the Director would start the pipeline from model-written text. That is a trust-boundary decision for the founder, not a fix to slip into an audit slice.
@@ -127,7 +127,7 @@ Live provider calls recorded in S03 (ledger rows with outcome ok): claude_cli ha
 - Open questions for the founder: the F1 wiring decision; acceptance of F3 and the other accepted lows; D-050 confirmation; an off-machine backup destination; whether to run a real-iPhone check and an outside-in port scan.
 
 ## Final verdict
-**PARTIAL.** Every mandatory slice is built and merged, and the scenario, negatives and 13 acceptance items pass or are listed above with their limits. It is not COMPLETE because: the S07 to S13 features are not deployed; six of thirteen done slices passed an independent review while seven were closed with a failed or partial one; acceptance items 8, 9 and 12 are only partly provable; and two checks need the founder's hands (a phone check and an outside-in scan).
+**PARTIAL.** Every mandatory slice is built and merged, and the scenario, negatives and 13 acceptance items pass or are listed above with their limits. It is not COMPLETE because: the S07 to S13 features are not deployed; five of thirteen done slices passed an independent review in full while eight were closed with a failed or partial one (S05 included); acceptance items 8, 9 and 12 are only partly provable; and two checks need the founder's hands (a phone check and an outside-in scan).
 
 Next actions, in order:
 1. Founder deploys per `docs/RUNBOOK.md` §4 (stop worker, `docker compose up -d --build`, start worker; back up the database first). Set `AIORG_CEO_LIVE_REPLY=true` knowingly.

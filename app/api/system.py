@@ -2,6 +2,7 @@
 test (from events) and unread operations alerts. Read-only; the API never measures the host itself
 (it runs in a container), so a missing or stale snapshot is shown as such."""
 
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -155,8 +156,9 @@ def final_report() -> Report:
     """The final engineering report (S14): a file shipped with the build, shown as written."""
     path = Path(get_settings().report_path)
     try:
-        raw = path.read_bytes()[:REPORT_MAX_BYTES]
-        updated = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+        with path.open("rb") as f:
+            raw = f.read(REPORT_MAX_BYTES)
+            updated = datetime.fromtimestamp(os.fstat(f.fileno()).st_mtime, tz=UTC)
     except OSError:
         return Report(available=False, text="", updated_at=None)
     return Report(available=True, text=raw.decode("utf-8", errors="replace"), updated_at=updated)

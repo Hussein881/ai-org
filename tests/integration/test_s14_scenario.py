@@ -24,6 +24,7 @@ from app.db.models import (
     Message,
     ModelUsage,
     Plan,
+    ProviderQuota,
     QaReview,
     Run,
     Task,
@@ -195,7 +196,9 @@ def test_exhausted_quota_queues_the_plan_and_nothing_is_invented(org):
     tid = request_task("Plan the launch")
     run_next(g, tid)
     assert rows(Plan) == [] and children() == []  # no plan from nowhere
-    assert get(Task, tid).status != "completed"  # visibly not done (queued or failed, never done)
+    assert get(Task, tid).status == "ready"  # handed back to the queue, not completed, not failed
+    (quota,) = rows(ProviderQuota, ProviderQuota.provider == "codex_cli")
+    assert quota.blocked_until is not None and quota.blocked_until > datetime.now(UTC)
     assert calls(provs) == {"codex_cli": 1}  # the blocked provider is not hammered
     assert not [u for u in rows(ModelUsage) if u.outcome == "ok"]
 
@@ -246,15 +249,32 @@ def test_chain_of_command_violations_are_refused_and_audited(org, sender, recipi
     assert rows(Message, Message.sender == sender, Message.recipient == recipient) == []
 
 
-def test_an_agent_cannot_complete_a_task_without_a_check_record(org):
+def test_a_code_task_cannot_be_completed_without_a_passing_qa_row(org):
+    """No self-certification: from `verifying` (the only state that may complete) a task needs a
+    check record, and a code task needs one that names a passing QA review of that task."""
     from app.core import tasks
     from app.core.state import InvalidTransitionError
 
-    tid = founder_request()
-    with Session(engine()) as db, pytest.raises(InvalidTransitionError):
-        t = db.get(Task, tid)
-        tasks.transition(db, t, "completed", actor="engineering-director")  # no QA/check record
-    assert get(Task, tid).status != "completed"
+    g, _ = gw()
+    eid = founder_request()
+    run_next(g, eid)
+    (code,) = rows(Task, Task.parent_id == eid)
+    with Session(engine()) as db:
+        for step in ("running", "verifying"):
+            tasks.transition(db, db.get(Task, code.id), step, actor="test")
+
+    def complete(**kw):
+        with Session(engine()) as db:
+            tasks.transition(db, db.get(Task, code.id), "completed", actor="test", **kw)
+
+    with pytest.raises(InvalidTransitionError, match="check record"):
+        complete()
+    forged = {"kind": "qa", "qa_review_id": "no-such-review", "passed": True}
+    with pytest.raises(InvalidTransitionError):  # a record that names no real QA row
+        complete(check_record=forged)
+    with pytest.raises(InvalidTransitionError):  # a deterministic record is not enough for code
+        complete(check_record={"kind": "deterministic", "check": "x", "passed": True})
+    assert get(Task, code.id).status == "verifying"
 
 
 # ---- the report page's API -----------------------------------------------------------------------
@@ -275,5 +295,5 @@ def test_final_report_api_needs_login_and_shows_the_file_as_written(org, monkeyp
     got = org.get("/api/system/report").json()
     assert got["available"] is True and got["text"].startswith("# Report")
     assert got["updated_at"] is not None
-    report.write_bytes(b"x" * 400_000)  # bounded: a huge file is cut, not read whole
+    report.write_bytes(b"x" * 400_000)  # bounded: only the first 300 000 bytes are returned
     assert len(org.get("/api/system/report").json()["text"]) == 300_000
