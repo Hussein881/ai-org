@@ -747,7 +747,7 @@ def test_the_kept_copy_of_a_reply_means_what_the_reply_meant():
     twice = board_json("agree").replace('"verdict"', '"verdict": "strong_disagreement", "verdict"')
     with pytest.raises(planning.MalformedPlan):  # a refused reply stays refused on replay
         planning.parse_board(planning.stored_reply(twice))
-    assert planning.stored_reply("I agree.") == "I agree."
+    assert planning.stored_reply("I agree.") == ""  # r17: only schema-valid replies are kept
 
 
 def test_text_derived_from_the_request_is_classed_private(org):

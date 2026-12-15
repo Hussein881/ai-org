@@ -6,6 +6,7 @@
 4. any row is storable: NUL / lone surrogates never stop a commit (rejection audit included)
 """
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -198,3 +199,13 @@ def test_unknown_stored_class_counts_as_secret():
         t = secret_task(db)
         t.data_class = "weird"
         assert tasks.shown_title(t) == tasks.SECRET_TITLE
+
+
+# ---- 3b. r17: model-chosen field names never reach storage at all -------------------
+@pytest.mark.parametrize("field", ["dbpass", "recovery_phrase", "backup_codes", "bindpw", "x"])
+def test_only_schema_fields_of_a_reply_are_ever_kept(field):
+    bad = plan_json(**{field: "abandon ability able about above absent"})
+    assert planning.stored_reply(bad) == ""  # extra field: not a valid plan, nothing kept
+    good = planning.stored_reply(plan_json())
+    assert set(json.loads(good)) <= set(planning.PlanOut.model_fields)
+    assert planning.stored_reply("```\nnot json dbpass=Hunter2!x\n```") == ""

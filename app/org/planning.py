@@ -134,15 +134,16 @@ def _load(text: str) -> Any:
 
 
 def stored_reply(text: str) -> str:
-    """The copy of a reply that is kept. Text patterns cannot see a secret written with JSON
-    escapes, so the JSON is decoded, redacted value by value and written out again. A reply that is
-    not one unambiguous JSON document is kept only if it has no backslash to hide one behind."""
-    try:
-        return json.dumps(redact_json(_load(text)))
-    except (ValueError, RecursionError):
-        if "\\" in text:
-            return "[reply withheld: not JSON, and it contains escapes]"
-        return redact_text(text)
+    """The copy of a reply that is kept (replay copy, invalid-plan excerpt). Only a reply that
+    passes a planning schema is kept, re-written from the validated model: its field NAMES are the
+    schema's own, so no model-chosen key ("dbpass", "recovery_phrase", ...) can reach storage, and
+    its values passed the same secret screen the live reply did. Anything else is withheld."""
+    for schema in (PlanOut, BoardOut):
+        try:
+            return _parse(schema, text).model_dump_json()
+        except MalformedPlan:
+            continue
+    return ""
 
 
 def _parse[T: BaseModel](schema: type[T], text: str) -> T:
