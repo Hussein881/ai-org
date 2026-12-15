@@ -9,6 +9,22 @@ from sqlalchemy.orm import Session
 from app.core import deps, state
 from app.db.models import AuditLog, Event, Role, Task
 from app.gateway.redact import redact_json, redact_text
+from app.gateway.types import check_class
+
+SECRET_TITLE = "a secret task"  # noqa: S105 (a placeholder label, not a credential)
+
+
+def is_secret(task: Task) -> bool:
+    """Secret, or a stored class this code does not know (fail closed)."""
+    try:
+        return check_class(task.data_class) == "secret"
+    except ValueError:
+        return True
+
+
+def shown_title(task: Task) -> str:
+    """The title as model prompts, briefings and Notion may quote it: never a secret task's."""
+    return SECRET_TITLE if is_secret(task) else task.title
 
 
 def emit(
@@ -78,7 +94,7 @@ def create_task(
         chain.authorize(db, sender, assignee, purpose)  # raises ChainOfCommandError (audited)
     # every copy of the founder's words (title, description, the task.created event) is stored
     # redacted; callers that shorten a title redact it before cutting it
-    title, description = redact_text(title), redact_text(description)
+    title, description = redact_text(title)[:200], redact_text(description)  # VARCHAR(200)
     task = Task(
         title=title,
         description=description,

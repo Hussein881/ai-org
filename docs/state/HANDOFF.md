@@ -4,17 +4,13 @@
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md). Nothing pushed (no remote use yet)
 - Done: S00-S05 `[x]` (S06 in Project backlog), tag phase-b-done. S05 live: daily briefing 06:30 UTC to Notion Inbox
 - S05b `[x]` (review partial), S07 `[x]` via D-043 (Codex FAIL, 4 lows accepted). Merged; S07 not live (migration 0006)
-- **S08 `[!]` BLOCKED (2026-12-15)**: the D-046 round fixed the 3 r12 defects (5382e16, 456bfba; 672 pytest, e2e
-  29/1 skip) but Codex r13 found 4 serious (slices/S08.md "Open defects (r13)"): Board prompt ignores the plan's
-  class; secret task titles reach chat/briefing model context (S05/S07 paths); `redact_json` misses
-  `{"password": "<value>"}`; escaped NUL in a rejected message's recipient/purpose breaks the rejection audit.
-  Per D-046: no more patching. Branch unmerged, not live.
-- **Proposal (smaller S08 scope, recommended; founder/supervisor decides per D-045):** split into
-  S08a = chain of command + messages + approvals page + CEO/Board planning that keeps ONLY schema-validated fields
-  (no raw reply copies at all, so no reply-redaction path) and accepts only founder_private requests (refused at
-  creation otherwise); S08b (new, T2, before S09) = cross-cutting redaction/data-class hardening: key-aware
-  `redact_json`, NUL-safe audit/event writes, class filter on chat/briefing context, title length after redaction.
-  r13's 4 serious go to S08b's acceptance tests; S08a's review excludes S05/S07 paths it doesn't change
+- **S08 `[~]` (2026-12-15, D-047 process reset):** supervisor fixed all 4 r13 serious classes directly (plan-row
+  class; secret titles out of chat/briefing/echo via `tasks.shown_title`; field-name-aware `redact_json`; flush-time
+  NUL/surrogate cleaning for every row in `app/db/models.py`), tests in tests/integration/test_s08_classes.py.
+  Next: Claude `reviewer` verify round 14 (D-048: no Codex) (input artifacts/review/S08-input14.md). PASS/lows only -> merge per D-043. FAIL ->
+  verify round 15 (last), then D-043.
+- **New process (D-047, read CLAUDE.md):** full suites at most twice per slice; verify rounds review only the repair
+  diff; pre-existing defects go to post-implementation-checks / S13; max 3 review rounds. S11 merged into S10.
 - Full pytest ~12 min (run_in_background, timeout 7200000), e2e ~6 min. Standing rule D-045
 - **S08 deploy (founder, after merge), in this order. Never migrate while the old worker runs: it ignores the new
   dependency gates.** (1) `sudo -n systemctl stop aiorg-worker.service` (2) `docker compose up -d --build`

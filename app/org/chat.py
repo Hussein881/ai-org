@@ -395,8 +395,8 @@ def snapshot(db: Session, now: datetime) -> Snapshot:
         add(
             "task",
             t.id,
-            t.title,
-            f"task ({done}) “{t.title[:100]}” status={t.status} assignee={t.assignee} "
+            tasks.shown_title(t),
+            f"task ({done}) “{tasks.shown_title(t)[:100]}” status={t.status} assignee={t.assignee} "
             f"updated {_when(t.updated_at)}",
         )
     last = db.scalar(select(Briefing).order_by(Briefing.created_at.desc()).limit(1))

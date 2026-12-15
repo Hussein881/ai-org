@@ -83,12 +83,62 @@ def redact_text(text: str) -> str:
     return redact(text)[0]
 
 
+_SECRET_WORDS = frozenset(
+    {
+        "password",
+        "passwd",
+        "pwd",
+        "passphrase",
+        "secret",
+        "token",
+        "apikey",
+        "credential",
+        "credentials",
+        "privatekey",
+        "authorization",
+        "cookie",
+        "dsn",
+    }
+)
+_PAIRS = frozenset(
+    {
+        ("api", "key"),
+        ("private", "key"),
+        ("access", "key"),
+        ("secret", "key"),
+        ("auth", "key"),
+        ("client", "secret"),
+        ("session", "id"),
+    }
+)
+
+
+def is_secret_key(key: str) -> bool:
+    """True if a field NAME says its value is a credential ({"password": ...}, "apiKey",
+    "db-token", "Client_Secret"). Words, not substrings: "tokens" and "author" are not secret."""
+    words = [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", key)]
+    if any(w in _SECRET_WORDS for w in words):
+        return True
+    joined = "".join(words)
+    if joined in _SECRET_WORDS:
+        return True
+    return any(p in _PAIRS for p in zip(words, words[1:], strict=False))
+
+
 def redact_json(value: object) -> object:
-    """Recursively redact every string inside a JSON-like structure (for persisted payloads)."""
+    """Recursively redact a JSON-like structure (for persisted payloads). Strings are redacted by
+    content; a field whose NAME marks a credential loses its whole value, whatever its shape."""
     if isinstance(value, str):
         return redact_text(value)
     if isinstance(value, dict):
-        return {redact_text(str(k)): redact_json(v) for k, v in value.items()}
+        return {
+            redact_text(str(k)): (
+                "[REDACTED:field]"
+                if is_secret_key(str(k)) and not (v is None or isinstance(v, bool) or v == "")
+                else redact_json(v)
+            )
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [redact_json(v) for v in value]
     return value

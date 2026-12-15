@@ -134,8 +134,13 @@ def live_reply(db: Session, task: Task, run: Run, gateway: Gateway) -> dict[str,
         PromptPart("role_card", _card_text(db, task.assignee), "public"),
         PromptPart(
             "task",
-            f"Task title: {task.title}\nDetails: {task.description}\n"
-            "Acknowledge this task from the founder in one short sentence.",
+            # a secret task's words never go to a model; the ack says only that it arrived
+            (
+                f"Task title: {tasks.SECRET_TITLE}\n"
+                if tasks.is_secret(task)
+                else f"Task title: {task.title}\nDetails: {task.description}\n"
+            )
+            + "Acknowledge this task from the founder in one short sentence.",
             "founder_private",
             untrusted=True,
         ),

@@ -16,8 +16,11 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
+    inspect,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import Session as OrmSession
 
 
 def _now() -> datetime:
@@ -351,3 +354,31 @@ class Correction(_Row, Base):
     message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # the chat message
     target_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # what it corrects
     status: Mapped[str] = mapped_column(String(16), default="recorded")
+
+
+# ---- storable text ------------------------------------------------------------------
+# Postgres stores neither NUL nor lone surrogates (in text or JSON). Untrusted strings reach many
+# writers (audit, events, messages, plans), so they are made storable once, at flush, for every
+# row: no writer can forget it and no rejection audit fails to commit because of one character.
+
+
+def storable(value: object) -> object:
+    if isinstance(value, str):
+        return value.replace("\x00", "�").encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, dict):
+        return {storable(k): storable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [storable(v) for v in value]
+    return value
+
+
+@event.listens_for(OrmSession, "before_flush")
+def _make_storable(session: OrmSession, _ctx: object, _instances: object) -> None:
+    for obj in (*session.new, *session.dirty):
+        state = inspect(obj)
+        for attr in state.mapper.column_attrs:
+            value = state.dict.get(attr.key)  # loaded values only: never triggers a load
+            if isinstance(value, str | dict | list):
+                clean = storable(value)
+                if clean != value:
+                    setattr(obj, attr.key, clean)

@@ -280,7 +280,7 @@ def _board_parts(db: Session, review_task: Task) -> list[PromptPart]:
     return [
         PromptPart("role_card", _card_text(db, "board-advisor"), "public"),
         PromptPart("policy", instructions, "public"),
-        PromptPart("task", body, task_class(review_task, request), untrusted=True),
+        PromptPart("task", body, task_class(review_task, request, plan), untrusted=True),
     ]
 
 

@@ -7,7 +7,7 @@ Rules: one fresh Claude Code session per slice (the runner starts it). Read only
 | A. See it | S00 to S02 | The org chart is live in your browser; build goes hands-free |
 | B. Runs by itself | S03 to S04 | Org survives reboot; real models answer; fuel gauges show quota |
 | C. Organization basics | S05, S05b, S07 | Constitution, status briefing and alerts in Notion; a Today dashboard; you can chat with the org |
-| D. Governs itself | S08 to S12 | CEO/Board debate, chain of command, coding+QA, corrections → policy, weekly meeting, skills, and the flow you use to add departments and projects |
+| D. Governs itself | S08 to S12 (S11 merged into S10) | CEO/Board debate, chain of command, coding+QA, corrections → policy with a weekly review, and the flow you use to add departments and projects |
 | E. Hardened and audited | S13 to S14 | Backups, private access, final evidence report |
 
 ---
@@ -141,8 +141,8 @@ Skills: K9 K11 K12 K14 K16 · review K2 K20 · finish K18  (IDs in SETUP §3)
 ---
 ## Phase D: Governs itself
 
-### S08: CEO planning, chain of command, Board Advisor, approvals `[!]`
-Tier **T2** · Model `opus` · Plan `opus`, implement `opus` (supervisor 2026-12-15: T2 repairs on opus, per CLAUDE.md) · Review `codex` + adversarial tests · Depends S07
+### S08: CEO planning, chain of command, Board Advisor, approvals `[~]`
+Tier **T2** · Model `opus` · Plan `opus`, implement `opus` (supervisor 2026-12-15: T2 repairs on opus, per CLAUDE.md) · Review `reviewer` (Claude, D-048) + adversarial tests · Depends S07
 Read: ARCH §Chain of command §Governance §Channels and chat, PROJECT §Operating principles 1 to 6
 Skills: plan K4 · K9 K11 K13 K15 K16 · review K2 K3 K19 · finish K18 (incl. TDD)  (IDs in SETUP §3)
 - [ ] CEO (codex_cli) turns founder requests into schema-validated plans, task cards, dependencies; classifies risk and major/minor.
@@ -154,8 +154,9 @@ Skills: plan K4 · K9 K11 K13 K15 K16 · review K2 K3 K19 · finish K18 (incl. T
 **What you'll see:** CEO and Board debating on your org chart, and a decision card when they truly disagree.
 
 ### S09: Engineering pipeline (coding worker + independent QA) `[ ]`
-Tier **T2** · Model `opus` · Review `codex` + sandbox-escape tests · Depends S08
+Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + sandbox-escape tests · Depends S08
 Read: ARCH §Isolation §State machine §Recovery, `docs/VALIDATION.md`
+Scope note (D-047): one toy repo, one worker at a time; no UI beyond the task detail diff + verdict and the chart animation already built.
 Skills: plan K4 · K15 K16 · review K2 K3 K19 · finish K18 (incl. TDD)  (IDs in SETUP §3)
 - [ ] Engineering Director dispatches task cards to a coding worker: `claude -p --model sonnet` in a per-task worktree as `aiorg-coder`, explicit allowedTools, turn cap, timeout.
 - [ ] QA: codex_cli read-only review + deterministic test run; defects linked; ≤2 repair rounds; completion gate.
@@ -163,19 +164,20 @@ Skills: plan K4 · K15 K16 · review K2 K3 K19 · finish K18 (incl. TDD)  (IDs i
 **Acceptance:** seeded trivial feature implemented, tested, committed on a branch; deliberately defective change rejected, repaired, re-verified; worker cannot read `/srv/aiorg/secrets` or another worktree (test); retry exhaustion → `failed_qa`, never `completed`.
 **What you'll see:** assign "add a feature to <toy repo>" and watch Engineering → worker → QA on the chart, with the diff and verdict.
 
-### S10: Founder corrections become policy `[ ]`
-Tier T1 · Model `sonnet` · Review `codex` · Depends S08
+### S10: Founder corrections become policy, with a weekly review `[ ]`
+Tier T1 · Model `sonnet` · Review `reviewer` (Claude, D-048) · Depends S08
 Founder gate: G6a (P-4 Notion approvals; if YES, also read CHANGES.md §P-4)
 Read: ARCH §Governance §Memory
 Skills: K9 K11 K15 K16 · review K2 K20 · finish K18  (IDs in SETUP §3)
 - [ ] Versioned `policies` with diff view and one-click revert.
 - [ ] "Correct this" on decisions, classifications, messages, briefing items → Chief of Staff drafts a policy or Constitution diff → applied as new version approved by the correction → founder notified with the diff.
 - [ ] Later prompts cite the policy version; CEO major/minor misclassification corrected by founder updates the classification rule.
-**Acceptance:** a correction changes the next run's behavior in a test (e.g. "leave quota status out of the briefing unless a provider is above 80%" changes the next briefing); revert restores prior version; agents cannot change governance by themselves.
-**What you'll see:** "Correct this" buttons, and a Policies page showing your corrections as versions.
+- [ ] (from S11) Weekly review, scheduled (default Sunday 18:00): Chief of Staff writes one page from the ledger and events (QA failure rate, repairs, quota use, corrections, escalations) with up to 3 proposed improvements; each proposal goes to the approvals queue. No multi-role meeting, no pgvector (D-047).
+**Acceptance:** a correction changes the next run's behavior in a test (e.g. "leave quota status out of the briefing unless a provider is above 80%" changes the next briefing); revert restores prior version; agents cannot change governance by themselves; the weekly review runs from the scheduler with real numbers and its proposals need founder approval.
+**What you'll see:** "Correct this" buttons, a Policies page showing your corrections as versions, and a Sunday review page.
 
-### S11: Weekly lessons-learned meeting `[ ]`
-Tier T1 · Model `sonnet` · Review `codex` · Depends S10
+### S11: Weekly lessons-learned meeting `[-]` (merged into S10 as a lighter weekly review, D-047)
+Tier T1 · Model `sonnet` · Review `reviewer` (Claude, D-048) · Depends S10 · **Not built separately; kept for reference.**
 Founder gate: G6b (P-4 pgvector; if YES, also read CHANGES.md §P-4 and record the T-006 change in DECISIONS)
 Read: ARCH §Governance, MODEL_POLICY Part B
 Skills: K9 K11 K16 K21 · review K2 K20 · finish K18  (IDs in SETUP §3)
@@ -186,10 +188,10 @@ Skills: K9 K11 K16 K21 · review K2 K20 · finish K18  (IDs in SETUP §3)
 **What you'll see:** Sunday-evening minutes and a short list of proposed improvements to approve.
 
 ### S12: Skills sourcing and the department/project registration flow `[ ]`
-Tier T1 · Model `sonnet` · Review `codex` · Depends S11
+Tier T1 · Model `sonnet` · Review `reviewer` (Claude, D-048) · Depends S10
 Read: ARCH §Governance §Pipelines
 Skills: K9 K11 K16 K19 (supply-chain) K20 (scanner) K22 · review K2 · finish K18  (IDs in SETUP §3)
-- [ ] Skills registry page (pinned versions, provenance, reviews). Skills Librarian searches approved sources before anyone writes a new skill; install needs founder approval.
+- [ ] Skills registry page (read-only view of `skills/registry.yaml`: pinned versions, provenance, review status); loading a skill not marked approved is refused. Librarian search is backlog (D-047).
 - [ ] Department/project registration flow, in the dashboard: proposal (purpose, roles, sources, schedule, briefing section, budget) → founder approval → role cards → policy → org chart node appears. An approved project is registered but **inactive** until its own build slice (Project backlog) ships its pipeline. No real department is added in this slice (D-038); tests use a fixture department.
 - [ ] An approved proposal shows a ready-to-paste build slice for it (from its backlog entry, or drafted from the proposal). The app never edits the build repo; the founder adds the slice to TASKS.md, or asks a Claude session to.
 **Acceptance:** an unapproved department cannot run; an unapproved skill cannot be loaded; a fixture department appears on the org chart only after approval, and its registered briefing section appears empty until it has output.
@@ -201,7 +203,8 @@ Skills: K9 K11 K16 K19 (supply-chain) K20 (scanner) K22 · review K2 · finish K
 ## Phase E: Hardened and audited
 
 ### S13: Hardening, backups, private access `[ ]`
-Tier **T2** · Model `opus` · Review `codex` + restore test · Depends S12
+Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + restore test · Depends S12
+Also fixes the serious PRE-EXISTING defects that reviews logged in `plans/post-implementation-checks.md` (D-047).
 Founder gate: G7
 Read: ARCH §Security §Recovery, `docs/AUTONOMY.md`
 Skills: plan K4 · K17 K19 · review K2 K3 K19 · finish K18 (incl. TDD)  (IDs in SETUP §3)
@@ -242,7 +245,7 @@ The organization is built first (S00 to S14 without S06). Each project below is 
 From the original S05: source allowlist, fetch, dedup, triage (Haiku API, free tiers as fallback), Sonnet summary of the top items, all with source links; a "News" briefing section; deterministic QA (every item has a resolving URL, no duplicates, dates within window). Read when added: ARCH §Pipelines.
 
 ### P2: Career intelligence (Career Intelligence department) `[-]`
-Tier T1 · Model `sonnet` · Review `codex` · Depends S12 (registered through the department/project flow)
+Tier T1 · Model `sonnet` · Review `reviewer` (Claude, D-048) · Depends S12 (registered through the department/project flow)
 Founder gate: G4 (career targets) and G5 (P-3; if YES, also read CHANGES.md §P-3 and add the email-alert ingest)
 Read: ARCH §Pipelines §Memory §Gateway, SETUP §Career targets
 Skills: K9 K11 K14 K15 K16 · review K2 K20 · finish K18  (IDs in SETUP §3)
