@@ -32,30 +32,37 @@ class ChainOfCommandError(Exception):
 def _reject(
     db: Session, sender: str, recipient: str, purpose: str, code: str, detail: str, status: int
 ) -> ChainOfCommandError:
-    """Audit in a separate committed session: the caller's rollback cannot erase it."""
+    """Audit in a separate committed session: the caller's rollback cannot erase it. Every field
+    the caller supplied is redacted before it is cut or stored."""
     gov = governance.get()
+    actor = redact_text(sender)[:64]
+    detail = redact_text(detail)
     with Session(db.get_bind()) as aud:
         info = {
-            "to": recipient,
-            "purpose": purpose,
+            "to": redact_text(recipient)[:64],
+            "purpose": redact_text(purpose)[:64],
             "code": code,
             "reason": detail[:200],
             "policy": gov.sha256,
         }
         private = "founder_private"  # the reason quotes what the caller supplied
-        aud.add(
-            AuditLog(actor=sender[:64], action="message.rejected", detail=info, data_class=private)
-        )
+        aud.add(AuditLog(actor=actor, action="message.rejected", detail=info, data_class=private))
         aud.add(
             Event(
                 kind="message.rejected",
-                actor=sender[:64],
+                actor=actor,
                 payload=dict(info),
                 data_class=private,
             )
         )
         aud.commit()
     return ChainOfCommandError(code, detail, status)
+
+
+def _shown(value: str, limit: int = 40) -> str:
+    """A caller-supplied value quoted in a message: redacted BEFORE repr() escapes it or it is
+    cut, so neither can hide a secret from redaction."""
+    return repr(redact_text(value)[:limit])
 
 
 def _linked(db: Session, sender: str, kind: str, ident: str) -> bool:
@@ -111,7 +118,7 @@ def _check(
             recipient,
             purpose,
             "chain_of_command",
-            f"{sender} may not send {purpose!r} to {recipient}",
+            f"{_shown(sender)} may not send {_shown(purpose)} to {_shown(recipient)}",
             403,
         )
     if via_api and not rule.api:
@@ -198,7 +205,7 @@ def send(
                     recipient,
                     purpose,
                     "evidence_invalid",
-                    f"evidence {ref[:40]!r} is missing or not linked to {sender}",
+                    f"evidence {_shown(ref)} is missing or not linked to {_shown(sender)}",
                     403,
                 )
         # serialize concurrent escalations of one sender until the caller's transaction ends

@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import control, effects, tasks
@@ -590,19 +590,29 @@ def test_a_crash_mid_call_is_never_resent(org):
     assert the_plan().error == "outcome unknown" and calls(provs) == 0
 
 
-def test_a_saved_reply_is_applied_once_without_a_second_call(org):
+@pytest.mark.parametrize("secrets", ["no", "yes", None])
+def test_a_saved_reply_is_applied_once_without_a_second_call(org, secrets):
+    """A saved reply keeps its secret screen: one that had secrets, or has no screen result,
+    is refused on replay exactly like the live reply (its kept copy is redacted, so it could
+    otherwise pass)."""
     tid = request_task()
     with Session(engine()) as db:
         task, run = echo.claim_one(db)
         row = effects.begin(db, task.id, run.id, effects.MODEL_ACK)
         saved = {"text": plan_json(), "provider": "codex_cli", "model": "default"}
+        if secrets is not None:
+            saved["secrets"] = secrets
         effects.resolve(db, row.id, "done", saved)
         db.commit()
     with Session(engine()) as db:
         echo.reconcile(db)
     g, provs = scripted()
     run_next(g, tid)
-    assert the_plan().status == "in_review" and calls(provs) == 0 and len(children()) == 2
+    assert calls(provs) == 0
+    if secrets == "no":
+        assert the_plan().status == "in_review" and len(children()) == 2
+    else:
+        assert the_plan().status == "invalid" and children() == []
 
 
 def test_a_failure_while_applying_rolls_everything_back_and_replays(org, monkeypatch):
@@ -674,7 +684,9 @@ def test_a_secret_echoed_by_the_model_is_not_stored_anywhere(org):
     run_next(g, tid)
     (effect,) = rows(ExternalEffect)
     assert secret not in str(effect.result) and secret not in str(the_plan().body)
-    assert the_plan().status == "in_review"
+    # r11: a reply the gateway had to redact is refused, never parsed in its redacted form
+    assert stored_rows_quoting(secret) == []
+    assert the_plan().status == "invalid" and children() == []
 
 
 def stored_rows_quoting(marker):
@@ -703,7 +715,7 @@ def test_a_secret_written_with_json_escapes_is_not_stored_anywhere(org, where):
     g, _ = scripted(plan=reply)
     run_next(g, tid)
     assert stored_rows_quoting(tail) == []
-    assert the_plan().status == ("in_review" if where == "title" else "invalid")
+    assert the_plan().status == "invalid"  # r11: secret-looking once decoded -> refused
 
 
 @pytest.mark.parametrize("how", ["escaped tab", "escaped backslash", "not JSON"])
@@ -719,7 +731,7 @@ def test_other_escaped_secrets_are_not_stored_either(org, monkeypatch, how):
     g, _ = scripted(plan=reply)
     run_next(g, tid)
     assert stored_rows_quoting(tail) == []
-    assert the_plan().status == ("invalid" if how == "not JSON" else "in_review")
+    assert the_plan().status == "invalid"  # r11: secret-looking replies are refused
 
 
 def test_the_kept_copy_of_a_reply_means_what_the_reply_meant():
@@ -1132,3 +1144,132 @@ def test_upgrading_a_populated_database_keeps_its_tasks(org):
         None,
     )
     assert rows(Event, Event.task_id == old)
+
+
+# ---- Codex r11 defect classes: every copy of a secret, however it is encoded or derived ----
+
+ENV_TAIL = "q9w8e7r6t5y4u3i2"
+_PK = "RSA " + "PRIVATE KEY-----"  # delimiters only (no key); split so gitleaks skips them
+KEY_BEGIN, KEY_END = "-----BEGIN " + _PK, "-----END " + _PK
+
+
+@pytest.fixture
+def env_secret(monkeypatch):
+    """A secret the process knows, with a backslash and a quote: JSON and repr() escape both."""
+    value = 'pw\\"' + ENV_TAIL
+    monkeypatch.setenv("VENDOR_PASSWORD", value)
+    return value
+
+
+def test_r11_the_board_prompt_is_redacted_before_it_is_encoded(org, env_secret):
+    """Class: serialize, then redact. A request row stored before titles were redacted still
+    reaches every model only redacted, although JSON doubles its backslash and escapes its quote."""
+    tid = request_task("Rotate the vendor login")
+    with Session(engine()) as db:
+        db.execute(
+            update(Task)
+            .where(Task.id == tid)
+            .values(title=f"Use {env_secret}", description=f"the password is {env_secret}")
+        )
+        db.commit()
+    g, provs = scripted(plan=plan_json(), board=board_json())
+    run_next(g, tid)
+    run_next(g, the_plan().review_task_id)
+    prompts = [c.prompt for p in provs.values() for c in p.calls]
+    assert len(prompts) == 2 and all(ENV_TAIL not in p for p in prompts)
+    assert the_plan().board_verdict == "agree"
+
+
+def test_r11_the_gateway_redacts_each_part_before_assembly(org, env_secret, monkeypatch):
+    """The same class at the gateway: a part is redacted on its own, whatever assembly does
+    (here assembly JSON-encodes the parts, which escapes the secret's backslash and quote)."""
+    from app.gateway import router
+
+    monkeypatch.setattr(router, "assemble", lambda parts, cap: json.dumps([p.text for p in parts]))
+    tid = request_task()
+    with Session(engine()) as db:
+        db.execute(update(Task).where(Task.id == tid).values(title=f"Use {env_secret}"))
+        db.commit()
+    g, provs = scripted(plan=plan_json())
+    run_next(g, tid)
+    (call,) = provs["codex_cli"].calls
+    assert "Use " in call.prompt and ENV_TAIL not in call.prompt
+
+
+def test_r11_a_plan_changed_by_redaction_is_refused(org):
+    """Class: mutation before validation. Redacting the key span would delete the first "risk"
+    and "change" and leave a valid low/minor plan; the reply is refused instead."""
+    smuggled = (
+        '{"summary": "' + KEY_BEGIN + '", "risk": "high", "change": "' + KEY_END + '", '
+        '"risk": "low", "change": "minor", "tasks": ' + json.dumps([card("a")]) + "}"
+    )
+    tid = request_task()
+    g, provs = scripted(plan=smuggled)
+    run_next(g, tid)
+    assert the_plan().status == "invalid" and children() == [] and calls(provs) == 1
+    assert get(Task, tid).status == "failed_qa"
+
+
+def test_r11_a_board_verdict_hidden_by_redaction_is_not_accepted(org):
+    smuggled = (
+        '{"rationale": "' + KEY_BEGIN + '", "verdict": "strong_disagreement", '
+        '"alternative": "' + KEY_END + '", "verdict": "agree", "alternative": ""}'
+    )
+    tid = request_task()
+    g, _ = scripted(plan=plan_json(), board=smuggled)
+    run_next(g, tid)
+    run_next(g, the_plan().review_task_id)
+    assert the_plan().board_verdict == "unavailable" and the_plan().status == "awaiting_founder"
+    (approval,) = rows(Approval)
+    with Session(engine()) as db, pytest.raises(planning.NotReviewed):
+        planning.decide(db, approval.id, "approve", "", "f@x.io")
+
+
+def test_r11_the_screen_sees_raw_and_decoded_secrets():
+    hidden = plan_json(summary="HIDE").replace("HIDE", "sk\\u002d" + "a1b2c3d4e5f6a7b8c9")
+    assert planning.screen(plan_json(), 0) == "no"
+    assert planning.screen(plan_json(), 1) == "yes"  # the gateway removed something
+    assert planning.screen(hidden, 0) == "yes"  # only visible once decoded
+    assert planning.screen("not json", 0) == "no"  # the parser refuses it anyway
+    for output in ({"text": plan_json()}, {"text": plan_json(), "secrets": "yes"}):
+        with pytest.raises(planning.MalformedPlan):
+            planning.reply_text(output)
+    assert planning.reply_text({"text": "t", "secrets": "no"}) == "t"
+
+
+@pytest.mark.parametrize("field", ["sender", "recipient", "purpose", "evidence"])
+def test_r11_a_rejected_message_stores_no_secret_it_was_given(org, env_secret, field):
+    """Class: unredacted rejection metadata. Every caller-supplied field of a refusal is
+    redacted before it is cut, quoted with repr() or stored."""
+    bad = f"x{env_secret}"
+    sender, recipient, purpose, refs = "coding-workers", "founder", "report", []
+    if field == "sender":
+        sender = bad
+    elif field == "recipient":
+        recipient = bad
+    elif field == "purpose":
+        purpose = bad
+    else:
+        sender, purpose, refs = "qa", "escalation", [f"task:{bad}"]
+    with Session(engine()) as db, pytest.raises(chain.ChainOfCommandError) as e:
+        chain.send(db, sender, recipient, purpose, "hi", evidence_refs=refs)
+    assert ENV_TAIL not in e.value.detail
+    assert rows(AuditLog, AuditLog.action == "message.rejected")
+    assert stored_rows_quoting(ENV_TAIL) == []
+
+
+def test_r11_no_copy_of_the_founders_words_keeps_a_secret(org, env_secret):
+    """Class: unredacted derived titles. The request, the Board task, its events, the approval,
+    the alert, the decision and every reason are stored redacted."""
+    tid = request_task(f"Rotate {env_secret} now", description=f"old key sk-ant-{ENV_TAIL}")
+    g, _ = scripted(plan=plan_json(), board=board_json("strong_disagreement", "A mistake."))
+    run_next(g, tid)
+    run_next(g, the_plan().review_task_id)
+    assert rows(Approval) and rows(Alert)
+    (approval,) = rows(Approval)
+    with Session(engine()) as db:
+        planning.decide(db, approval.id, "reject", f"no, {env_secret} is old", "f@x.io")
+    with Session(engine()) as db:
+        control.request_stop(db, "f@x.io", f"pause: {env_secret}")
+    assert the_plan().status == "rejected"
+    assert stored_rows_quoting(ENV_TAIL) == []

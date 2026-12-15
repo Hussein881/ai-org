@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql import ColumnElement
 
 from app.db.models import Plan, Task, TaskDependency
+from app.gateway.redact import redact_text
 
 
 def claimable() -> ColumnElement[bool]:
@@ -66,9 +67,10 @@ def holds(db: Session, rows: list[Task]) -> dict[str, tuple[str | None, str | No
     out: dict[str, tuple[str | None, str | None]] = {}
     for t in held:
         if (dead := ended(t.id)) is not None:
-            out[t.id] = (f"“{dead.title}” {_ENDED[dead.status]}", None)
+            # titles of rows stored before titles were redacted are redacted here too
+            out[t.id] = (f"“{redact_text(dead.title)}” {_ENDED[dead.status]}", None)
         elif unmet := [p for p in upstream.get(t.id, []) if p.status != "completed"]:
-            out[t.id] = (None, f"“{unmet[0].title}”")
+            out[t.id] = (None, f"“{redact_text(unmet[0].title)}”")
     return out
 
 

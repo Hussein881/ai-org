@@ -57,6 +57,9 @@ class Result:
     usage_id: str
     input_tokens: int | None
     output_tokens: int | None
+    # how many secret-looking spans were removed from the reply. A caller that parses the reply
+    # must refuse it when this is not 0: redaction may have changed its structure (S08)
+    redactions: int = 0
 
 
 class GatewayError(Exception):

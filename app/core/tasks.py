@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core import deps, state
 from app.db.models import AuditLog, Event, Role, Task
+from app.gateway.redact import redact_json, redact_text
 
 
 def emit(
@@ -26,7 +27,7 @@ def emit(
             actor=actor,
             task_id=task_id,
             run_id=run_id,
-            payload=payload or {},
+            payload=redact_json(payload or {}),  # payloads can quote titles and reasons
             data_class=data_class,
         )
     )
@@ -75,6 +76,9 @@ def create_task(
     purpose = purpose or ("assign" if sender == "founder" else "work")
     if message_body is None:
         chain.authorize(db, sender, assignee, purpose)  # raises ChainOfCommandError (audited)
+    # every copy of the founder's words (title, description, the task.created event) is stored
+    # redacted; callers that shorten a title redact it before cutting it
+    title, description = redact_text(title), redact_text(description)
     task = Task(
         title=title,
         description=description,
@@ -130,7 +134,7 @@ def transition(
         if refusal is not None:
             raise state.InvalidTransitionError(refusal)
     task.status = new.value
-    task.status_reason = reason[:200] if reason else None
+    task.status_reason = redact_text(reason)[:200] if reason else None
     task.updated_at = datetime.now(UTC)
     emit(db, "task.status", actor, task_id=task.id, payload={"from": old, "to": new.value})
     db.add(

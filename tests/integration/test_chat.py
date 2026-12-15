@@ -359,6 +359,27 @@ def test_retry_after_a_crash_does_not_duplicate_the_task(db, gw):
     assert len(list(db.scalars(select(Task)))) == 1
 
 
+def test_r11_a_reply_the_gateway_had_to_redact_is_not_parsed(db, gw, provs):
+    """Class: redaction before parsing. Redaction may have changed the reply's structure, so the
+    answer falls back to the records instead of being verified in its redacted form."""
+    secret = "sk-ant-" + "r11chatsecret99"
+    provs["claude_cli"].script = [reply_json(f"Use {secret}.", ["stats:tasks"])]
+    _, reply = say(db, gw, "are you there?")
+    assert reply.source == "fallback" and secret not in reply.text
+    assert "REDACTED" not in reply.text
+
+
+def test_r11_the_founders_message_and_tasks_made_from_it_are_stored_redacted(db, gw, monkeypatch):
+    tail = "q9w8e7r6t5y4u3i2"
+    monkeypatch.setenv("VENDOR_PASSWORD", 'pw\\"' + tail)
+    ask, _ = say(db, gw, f'ask QA to log in with pw\\"{tail} and check the build')
+    task = db.scalar(select(Task))
+    assert task is not None and task.assignee == "qa"
+    assert tail not in ask.text + task.title + task.description
+    chat.act(db, ask, chat.route(ask.text)[1])  # a retry still finds the same task
+    assert len(list(db.scalars(select(Task)))) == 1
+
+
 def test_chat_api_roundtrip_and_persistence(client):
     assert client.post("/api/chat", json={"text": "hi"}).status_code in (401, 403)
     login = client.post(

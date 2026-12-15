@@ -285,11 +285,12 @@ def _apply_planning(db: Session, task: Task, run: Run, output: dict[str, str]) -
         return
     model = f"{output['provider']}:{output['model']}"
     try:
+        text = planning.reply_text(output)  # refused if the gateway had to redact it
         if task.kind == "plan_request":
-            plan = planning.apply_plan(db, task, planning.parse_plan(output["text"]), model)
+            plan = planning.apply_plan(db, task, planning.parse_plan(text), model)
             reply, check_name = plan.summary, "the plan is valid"
         else:
-            verdict = planning.parse_board(output["text"])
+            verdict = planning.parse_board(text)
             planning.apply_review(db, task, verdict, model)
             reply, check_name = verdict.verdict, "the review is valid"
     except planning.MalformedPlan as e:

@@ -103,12 +103,13 @@ def post(
         if target is None or target.sender == "founder":
             raise BadTarget
         refs = [{"kind": "chat", "id": target.id, "label": "correcting"}]
+    text = redact_text(text.strip())  # stored redacted: tasks and corrections copy it
     recipient = route(text)[0]
     ask = ChatMessage(
         sender="founder",
         recipient=recipient,
         actor=actor,
-        text=text.strip(),
+        text=text,
         status="done",
         refs=refs,
         data_class="founder_private",
@@ -624,7 +625,8 @@ def answer(
     except GatewayError as e:
         log.info("chat answer fell back: %s", type(e).__name__)
         return _fallback(snap, "The model is not available right now.")
-    checked = verify(res.text, snap)
+    # a reply the gateway had to redact is not parsed: redaction may have changed its structure
+    checked = "secret-looking text in the reply" if res.redactions else verify(res.text, snap)
     if isinstance(checked, str):
         log.warning("chat answer rejected: %s", checked)
         return _fallback(snap, "I could not verify a model-written answer against the records.")

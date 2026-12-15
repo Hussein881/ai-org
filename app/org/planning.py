@@ -140,14 +140,37 @@ def _parse[T: BaseModel](schema: type[T], text: str) -> T:
         raise MalformedPlan("reply is not a JSON object") from None
     if not storable:
         raise MalformedPlan("reply has characters that cannot be stored")
-    # redact what was decoded, not only the raw reply: every field, task keys and dependencies
-    # included (a redacted key no longer matches its pattern, so that plan is refused)
+    # a reply that holds anything secret-looking once decoded (keys included) is refused, never
+    # validated in a redacted form: redaction must not decide what the reply means
+    if redact_json(data) != data:
+        raise MalformedPlan("reply contains secret-looking text")
     try:
-        return schema.model_validate(redact_json(data))
+        return schema.model_validate(data)
     except ValidationError as e:
         first = e.errors(include_url=False, include_input=False)[0]
         where = ".".join(str(x) for x in first["loc"])
         raise MalformedPlan(redact_text(f"{where}: {first['msg']}")[:200]) from None
+
+
+def screen(text: str, redactions: int) -> str:
+    """Returns "yes" if the reply held anything secret-looking, raw (the gateway removed
+    `redactions` spans) or once decoded. Kept with the saved reply, so a replay of its redacted
+    copy is refused exactly like the live reply."""
+    if redactions:
+        return "yes"
+    try:
+        data = _load(text)
+    except (ValueError, RecursionError):
+        return "no"  # not one unambiguous JSON document: the parser refuses it anyway
+    return "yes" if redact_json(data) != data else "no"
+
+
+def reply_text(output: dict[str, str]) -> str:
+    """The reply to parse. Raises MalformedPlan if the gateway had to redact it (redaction may
+    have changed its structure) or the screen result is missing."""
+    if output.get("secrets") != "no":
+        raise MalformedPlan("reply contains secret-looking text")
+    return output["text"]
 
 
 def parse_plan(text: str) -> PlanOut:
@@ -220,16 +243,20 @@ def _board_parts(db: Session, review_task: Task) -> list[PromptPart]:
         '"alternative": str}. Use strong_disagreement only when carrying out the plan would be '
         "a serious mistake; it asks the founder to decide."
     )
+    # redacted value by value BEFORE encoding: JSON escapes would hide a secret from the
+    # gateway's text-level redaction of the prompt
     body = json.dumps(
-        {
-            "request": {
-                "title": request.title if request else "",
-                "details": request.description if request else "",
-            },
-            "plan": plan.body,
-            "risk": plan.risk,
-            "change": plan.change,
-        }
+        redact_json(
+            {
+                "request": {
+                    "title": request.title if request else "",
+                    "details": request.description if request else "",
+                },
+                "plan": plan.body,
+                "risk": plan.risk,
+                "change": plan.change,
+            }
+        )
     )
     return [
         PromptPart("role_card", _card_text(db, "board-advisor"), "public"),
@@ -270,7 +297,13 @@ def call(
     )
     if (res.provider, res.model) != (provider, expected):
         raise WrongProvider(f"{res.provider}:{res.model}")
-    return {"text": _clean(res.text), "provider": res.provider, "model": res.model}
+    text = _clean(res.text)
+    return {
+        "text": text,
+        "provider": res.provider,
+        "model": res.model,
+        "secrets": screen(text, res.redactions),
+    }
 
 
 # ---- applying results (all inside the caller's transaction) ---------------------
@@ -284,7 +317,7 @@ def _audit(db: Session, actor: str, action: str, task_id: str | None, **detail: 
             actor=actor,
             action=action,
             task_id=task_id,
-            detail=detail,
+            detail=redact_json(detail),
             data_class="founder_private",
         )
     )
@@ -374,7 +407,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
     # skips either step: `decide` is the only place a plan's steps are released.
     review = tasks.create_task(
         db,
-        title=f"Board review: {task.title}"[:200],
+        title=redact_text(f"Board review: {task.title}")[:200],  # redact, then cut
         description="Review the CEO's plan.",
         assignee="board-advisor",
         actor="ceo",
@@ -419,7 +452,7 @@ def _ask_founder(db: Session, plan: Plan) -> Approval:
     strong = plan.board_verdict == "strong_disagreement"
     plan.status = "awaiting_founder"
     request = db.get(Task, plan.request_task_id)
-    title = (request.title if request else "Plan")[:180]
+    title = redact_text(request.title if request else "Plan")[:180]  # redact, then cut
     reviewed = plan.board_verdict in VERDICTS
     heading, prefix = "Plan needs your approval", "Approve plan"
     if strong:
@@ -430,7 +463,7 @@ def _ask_founder(db: Session, plan: Plan) -> Approval:
         kind="decision" if strong else "plan",
         plan_id=plan.id,
         title=f"{prefix}: {title}",
-        summary=plan.summary,
+        summary=redact_text(plan.summary) if plan.summary else plan.summary,
         risk=plan.risk or "high",
         requested_by="board-advisor" if strong else "ceo",
         data_class="founder_private",

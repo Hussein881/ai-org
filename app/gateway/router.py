@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.gateway import ledger
 from app.gateway.assemble import assemble
 from app.gateway.providers.base import Provider
-from app.gateway.redact import redact_json, redact_text
+from app.gateway.redact import redact, redact_json, redact_text
 from app.gateway.types import (
     AllRoutesFailed,
     Clock,
@@ -143,10 +143,11 @@ class Gateway:
             raise DataClassRefused("secret data is never sent to any model")
         prompt_parts = self._with_constitution(prompt_parts)
         # secret parts are stripped BEFORE assembly; they never reach any prompt
+        # each part is also redacted on its own, before assembly can change how its text looks
         parts = [
             PromptPart(p.kind, "[REDACTED:secret]", "secret", False)
             if p.data_class == "secret"
-            else p
+            else PromptPart(p.kind, redact_text(p.text), p.data_class, p.untrusted)
             for p in prompt_parts
         ]
         effective: DataClass = declared
@@ -334,11 +335,13 @@ class Gateway:
             output_tokens=resp.output_tokens,
             cost_usd=cost,
         )
+        text, redactions = redact(resp.text)
         return Result(
-            redact_text(resp.text),
+            text,
             provider,
             info.id,
             usage_id,
             resp.input_tokens,
             resp.output_tokens,
+            redactions,
         )
