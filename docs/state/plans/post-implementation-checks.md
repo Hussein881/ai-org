@@ -48,3 +48,11 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - Invalid CEO/Board replies keep no debugging excerpt (only the error).
 - Earlier S08 lows: pulse e2e can pass in a gap; invalid plan request has no alert/Failed entry; Retry on a failed Board review answers 409; broad LookupError/ValueError catch in approvals API; some failures only logged; audit actor `founder`, not email; parked board_review not treated as dead; CEO planning capped 12/day; word list can under-label risk; old rows keep their data class; `assignment` redaction pattern eats a closing quote.
 - Pre-existing: echo.py `_class` marks secret only on exact "secret" (not fail-closed for unknown classes) -> S13.
+
+## S09 accepted lows (D-043, 2026-12-15; Claude reviewer r1 + r2)
+- The founder's engineering task reads `completed` once its card is dispatched, even when its code task ends `failed_qa` (pipeline.py `_dispatch`).
+- A code task stays in `awaiting_info` if its Director answer task fails or is cancelled (pipeline.py `_complete_answer` only runs on success); the founder must cancel it.
+- Per-task clones under the workspaces directory are never removed (workspace.py `ensure_clone`): disk grows with each coding task.
+- The coder CLI's HOME and `~/.claude` tmp-overlay are not size-capped (host temp space/RAM); /tmp is 256 MB (D-050).
+- tests/unit/test_sandbox.py `test_output_is_capped_as_it_is_read`: the peak-RSS delta can pass vacuously after a memory-heavy earlier test (the exact-bytes check still guards the class).
+- D-050 residuals (decision, not defects): the coder reads the CLI sign-in and reaches LAN/Tailscale/host addresses; egress filter is an S13 task (needs root).

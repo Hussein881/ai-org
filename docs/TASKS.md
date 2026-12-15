@@ -153,14 +153,14 @@ Skills: plan K4 · K9 K11 K13 K15 K16 · review K2 K3 K19 · finish K18 (incl. T
 **Acceptance:** a disallowed message (e.g. worker → founder) is rejected and audited; strong disagreement produces a founder decision; high-risk plan cannot proceed unapproved; malformed CEO output rejected.
 **What you'll see:** CEO and Board debating on your org chart, and a decision card when they truly disagree.
 
-### S09: Engineering pipeline (coding worker + independent QA) `[~]`
+### S09: Engineering pipeline (coding worker + independent QA) `[x]`
 Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + sandbox-escape tests · Depends S08
 Read: ARCH §Isolation §State machine §Recovery, `docs/VALIDATION.md`
 Scope note (D-047): one toy repo, one worker at a time; no UI beyond the task detail diff + verdict and the chart animation already built.
 Skills: plan K4 · K15 K16 · review K2 K3 K19 · finish K18 (incl. TDD)  (IDs in SETUP §3)
-- [ ] Engineering Director dispatches task cards to a coding worker: `claude -p --model sonnet` in a per-task worktree as `aiorg-coder`, explicit allowedTools, turn cap, timeout.
-- [ ] QA: codex_cli read-only review + deterministic test run; defects linked; ≤2 repair rounds; completion gate.
-- [ ] `awaiting_info`: worker can ask its director a question instead of guessing.
+- [x] Engineering Director dispatches task cards to a coding worker: `claude -p --model sonnet` in a per-task worktree as `aiorg-coder`, explicit allowedTools, turn cap, timeout. (D-050: bubblewrap sandbox + per-task clone instead of the `aiorg-coder` user)
+- [x] QA: codex_cli read-only review + deterministic test run; defects linked; ≤2 repair rounds; completion gate.
+- [x] `awaiting_info`: worker can ask its director a question instead of guessing.
 **Acceptance:** seeded trivial feature implemented, tested, committed on a branch; deliberately defective change rejected, repaired, re-verified; worker cannot read `/srv/aiorg/secrets` or another worktree (test); retry exhaustion → `failed_qa`, never `completed`.
 **What you'll see:** assign "add a feature to <toy repo>" and watch Engineering → worker → QA on the chart, with the diff and verdict.
 
