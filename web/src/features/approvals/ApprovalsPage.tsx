@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { CorrectButton } from '@/features/corrections/CorrectButton'
 import { api, type Approval, type ApprovalState } from '@/lib/api'
 import { ago, exact } from '@/lib/time'
 import { approvalsQuery } from './query'
@@ -64,8 +65,15 @@ function Decide({ approval }: { approval: Approval }) {
     decide.reset()
   }
   const rejecting = choice === 'reject'
-  const tasks = count(approval.plan.tasks.length)
-  const reviewed = REVIEWED.includes(approval.plan.board_verdict ?? '')
+  const { plan } = approval
+  const noun = plan ? 'plan' : 'proposal' // a weekly-review proposal has no plan
+  const tasks = plan ? count(plan.tasks.length) : ''
+  const reviewed = plan ? REVIEWED.includes(plan.board_verdict ?? '') : true
+  const approveText = plan
+    ? `Its ${tasks} will be released to run.`
+    : approval.policy
+      ? `This writes a new version of the ${approval.policy} policy. You can revert it on the Policies page.`
+      : 'Nothing changes by itself: this only records that you accepted the advice.'
   return (
     <div className="flex flex-wrap gap-2">
       {reviewed && (
@@ -79,11 +87,15 @@ function Decide({ approval }: { approval: Approval }) {
       <AlertDialog open={choice !== null} onOpenChange={(next) => !next && close()}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{rejecting ? 'Reject this plan?' : "Approve the CEO's plan?"}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {rejecting ? `Reject this ${noun}?` : plan ? "Approve the CEO's plan?" : 'Approve this proposal?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {rejecting
-                ? `Its ${tasks} will be cancelled and the plan cannot be approved later.`
-                : `Its ${tasks} will be released to run.`}
+                ? plan
+                  ? `Its ${tasks} will be cancelled and the plan cannot be approved later.`
+                  : 'Nothing changes and it cannot be approved later.'
+                : approveText}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-2">
@@ -102,7 +114,7 @@ function Decide({ approval }: { approval: Approval }) {
               disabled={decide.isPending || (rejecting && !reason.trim())}
               onClick={() => choice && decide.mutate(choice)}
             >
-              {decide.isPending ? 'Saving…' : rejecting ? 'Reject plan' : 'Approve plan'}
+              {decide.isPending ? 'Saving…' : rejecting ? `Reject ${noun}` : `Approve ${noun}`}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -127,8 +139,47 @@ function Outcome({ approval }: { approval: Approval }) {
   )
 }
 
+/** A weekly-review proposal: advice, optionally with the policy change it would make. */
+function ProposalCard({ approval }: { approval: Approval }) {
+  const headingId = `approval-${approval.id}`
+  return (
+    <li>
+      <article aria-labelledby={headingId} className="space-y-4 rounded-xl border bg-card p-4">
+        <header className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge className="bg-status-founder/15 text-foreground">Weekly review proposal</Badge>
+            {approval.policy && <Badge variant="outline">changes the {approval.policy} policy</Badge>}
+            <time dateTime={approval.created_at} title={exact(approval.created_at)} className="ml-auto text-xs text-muted-foreground">
+              {ago(approval.created_at)}
+            </time>
+          </div>
+          <h2 id={headingId} className="text-section break-words">
+            {approval.title}
+          </h2>
+        </header>
+        <p className="text-sm break-words whitespace-pre-line">{approval.summary}</p>
+        {approval.policy_body && (
+          <section>
+            <h3 className="mb-1 text-sm font-medium">New {approval.policy} policy if you approve</h3>
+            <pre className="overflow-x-auto rounded-md border bg-muted/40 p-2 text-xs">{approval.policy_body}</pre>
+          </section>
+        )}
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+          {approval.status === 'pending' ? <Decide approval={approval} /> : <Outcome approval={approval} />}
+          {approval.review_id && (
+            <Link to="/reviews/$reviewId" params={{ reviewId: approval.review_id }} className="text-sm underline underline-offset-4">
+              The weekly review
+            </Link>
+          )}
+        </footer>
+      </article>
+    </li>
+  )
+}
+
 function ApprovalCard({ approval }: { approval: Approval }) {
   const { plan } = approval
+  if (!plan) return <ProposalCard approval={approval} />
   const titles = new Map(plan.tasks.map((t) => [t.key, t.title]))
   const headingId = `approval-${approval.id}`
   return (
@@ -191,9 +242,13 @@ function ApprovalCard({ approval }: { approval: Approval }) {
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
           {approval.status === 'pending' ? <Decide approval={approval} /> : <Outcome approval={approval} />}
-          <Link to="/tasks/$taskId" params={{ taskId: plan.request_task_id }} className="text-sm underline underline-offset-4">
-            Original request
-          </Link>
+          <div className="flex flex-wrap items-center gap-x-3">
+            <CorrectButton kind="decision" targetId={approval.id} subject={`the decision "${approval.title}"`} />
+            <CorrectButton kind="classification" targetId={plan.id} subject={`the ${plan.change ?? 'minor'} change / ${approval.risk} risk call on "${approval.title}"`} label="Wrong risk or change call?" />
+            <Link to="/tasks/$taskId" params={{ taskId: plan.request_task_id }} className="text-sm underline underline-offset-4">
+              Original request
+            </Link>
+          </div>
         </footer>
       </article>
     </li>

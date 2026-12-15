@@ -217,3 +217,8 @@ def floor_risk(
         risk = max_risk(risk, "medium")
         reasons.append("major change")
     return Floor(risk, reasons[:12])
+
+
+def mentions(keyword: str, text: str) -> bool:
+    """`keyword` (a word or phrase, as in the planning lists) named anywhere in `text`."""
+    return _mentions(keyword, _plain(text).lower())

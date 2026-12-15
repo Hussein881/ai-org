@@ -121,7 +121,7 @@ class Supervisor:
 
     async def briefing_tick(self) -> None:
         """The scheduled morning briefing. Not during an emergency stop."""
-        from app.org import briefing
+        from app.org import briefing, weekly
 
         if not self.settings.briefing_enabled:
             return
@@ -133,6 +133,9 @@ class Supervisor:
                 b = briefing.tick(db, utcnow(), self.gateway)
                 if b is not None:
                     log.info("briefing %s written (%s)", b.id, b.status)
+                r = weekly.tick(db, utcnow(), self.gateway)  # S10: Sunday review, once a week
+                if r is not None:
+                    log.info("weekly review %s written", r.id)
 
         await asyncio.to_thread(run)
 
@@ -141,13 +144,17 @@ class Supervisor:
         delays task dispatch. Not during an emergency stop: those messages wait."""
         if (self._chat is not None and not self._chat.done()) or not self._ram_ok():
             return  # a model CLI is a heavy process: chat waits for memory like tasks do
-        from app.org import chat
+        from app.org import chat, corrections
 
         def run() -> None:
             with Session(self.engine) as db:
                 # memory is checked before every reply, not once per batch
                 while not (self.registry.halted() or control.get(db).stopped) and self._ram_ok():
                     if not chat.process_next(db, self.gateway):
+                        break
+                # then the founder's corrections waiting for a policy draft (S10)
+                while not (self.registry.halted() or control.get(db).stopped) and self._ram_ok():
+                    if not corrections.process_next(db, self.gateway):
                         break
 
         async def go() -> None:

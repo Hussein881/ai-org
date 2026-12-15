@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import {
   Bell,
+  CalendarCheck,
   CircleUser,
   Gavel,
   House,
@@ -9,6 +10,7 @@ import {
   Menu,
   Network,
   Newspaper,
+  ScrollText,
   Settings,
   TriangleAlert,
   type LucideIcon,
@@ -41,6 +43,8 @@ const NAV: NavItem[] = [
   { to: '/tasks', label: 'Tasks', icon: ListChecks },
   { to: '/approvals', label: 'Approvals', icon: Gavel },
   { to: '/briefings', label: 'Briefings', icon: Newspaper },
+  { to: '/policies', label: 'Policies', icon: ScrollText },
+  { to: '/reviews', label: 'Weekly review', icon: CalendarCheck },
   { to: '/alerts', label: 'Alerts', icon: Bell },
   { to: '/failed', label: 'Failed', icon: TriangleAlert },
   { to: '/settings', label: 'Settings', icon: Settings },

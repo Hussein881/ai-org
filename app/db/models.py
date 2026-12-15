@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Identity,
+    Index,
     Integer,
     Numeric,
     String,
@@ -18,6 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     inspect,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.orm import Session as OrmSession
@@ -140,8 +142,11 @@ class Approval(_Row, Base):
     """Founder approval queue. One pending row per plan (partial unique index)."""
 
     __tablename__ = "approvals"
-    kind: Mapped[str] = mapped_column(String(16))  # plan|decision
-    plan_id: Mapped[str] = mapped_column(ForeignKey("plans.id"))
+    kind: Mapped[str] = mapped_column(String(16))  # plan|decision|proposal
+    plan_id: Mapped[str | None] = mapped_column(ForeignKey("plans.id"), nullable=True)
+    # S10: a weekly-review proposal has no plan; it carries an optional policy change instead
+    review_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    proposal: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     title: Mapped[str] = mapped_column(String(200))
     summary: Mapped[str] = mapped_column(Text, default="")
     risk: Mapped[str] = mapped_column(String(16))
@@ -367,14 +372,61 @@ class ChatMessage(_Row, Base):
 
 
 class Correction(_Row, Base):
-    """A founder correction. S07 only records it; S10 turns corrections into policy versions."""
+    """A founder correction. The Chief of Staff drafts a policy change from it (S10)."""
 
     __tablename__ = "corrections"
     text: Mapped[str] = mapped_column(Text)
     actor: Mapped[str] = mapped_column(String(255))
     message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # the chat message
     target_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # what it corrects
-    status: Mapped[str] = mapped_column(String(16), default="recorded")
+    target_kind: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    # recorded (S07, legacy) | pending | drafting | applied | no_change | failed
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    policy_key: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PolicyVersion(_Row, Base):
+    """Versioned founder policy (ARCH §Governance). Append-only: a revert is a new version that
+    copies an older body. The current version of a key is its highest number."""
+
+    __tablename__ = "policy_versions"
+    __table_args__ = (UniqueConstraint("key", "version", name="uq_policy_versions_key_version"),)
+    key: Mapped[str] = mapped_column(String(24))
+    version: Mapped[int] = mapped_column(Integer)
+    body: Mapped[str] = mapped_column(Text)  # YAML, validated against the key's schema
+    reason: Mapped[str] = mapped_column(Text)
+    diff: Mapped[str] = mapped_column(Text, default="")  # unified diff against the previous body
+    author: Mapped[str] = mapped_column(String(255))
+    approved_by: Mapped[str] = mapped_column(String(255))
+    correction_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    proposal_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reverted_to: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class WeeklyReview(_Row, Base):
+    """The Chief of Staff's weekly one-pager (S10; replaces the S11 meeting, D-047)."""
+
+    __tablename__ = "weekly_reviews"
+    __table_args__ = (
+        # one scheduled review per local day (manual runs may repeat)
+        Index(
+            "uq_weekly_reviews_scheduled_day",
+            "week_start",
+            unique=True,
+            postgresql_where=text("trigger = 'scheduler'"),
+        ),
+    )
+    week_start: Mapped[date] = mapped_column(Date)  # the local date it ran on
+    trigger: Mapped[str] = mapped_column(String(16))
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    window_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="written")
+    summary: Mapped[str] = mapped_column(Text, default="")  # the page, Markdown
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 # ---- storable text ------------------------------------------------------------------

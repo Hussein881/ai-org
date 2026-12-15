@@ -85,7 +85,7 @@ describe('ApprovalsPage', () => {
   })
 
   it('offers only rejection for a plan the Board never reviewed', async () => {
-    const plan = { ...approval.plan, board_verdict: 'unavailable', board_rationale: null, board_alternative: null }
+    const plan = { ...(approval.plan as NonNullable<Approval['plan']>), board_verdict: 'unavailable', board_rationale: null, board_alternative: null }
     vi.spyOn(api, 'approvals').mockResolvedValue([{ ...approval, kind: 'plan', plan }])
     wrap()
     const card = await screen.findByRole('article', { name: 'Decide: Ship it' })

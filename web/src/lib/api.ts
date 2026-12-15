@@ -23,6 +23,11 @@ export type ChatMessage = components['schemas']['ChatMessageOut']
 export type ChatPosted = components['schemas']['ChatPosted']
 export type Approval = components['schemas']['ApprovalOut']
 export type ApprovalState = 'pending' | 'decided'
+export type Policy = components['schemas']['PolicyOut']
+export type PolicyVersion = components['schemas']['PolicyVersionOut']
+export type Correction = components['schemas']['CorrectionOut']
+export type CorrectionIn = components['schemas']['CorrectionIn']
+export type WeeklyReview = components['schemas']['ReviewOut']
 
 export class ApiError extends Error {
   status: number
@@ -103,6 +108,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ decision, reason }),
     }),
+  policies: () => request<Policy[]>('/api/policies'),
+  revertPolicy: (key: string, version: number) =>
+    request<Policy>(`/api/policies/${encodeURIComponent(key)}/revert`, { method: 'POST', body: JSON.stringify({ version }) }),
+  corrections: () => request<Correction[]>('/api/corrections'),
+  createCorrection: (c: CorrectionIn) => request<Correction>('/api/corrections', { method: 'POST', body: JSON.stringify(c) }),
+  retryCorrection: (id: string) => request<Correction>(`/api/corrections/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+  reviews: () => request<WeeklyReview[]>('/api/reviews'),
+  runReview: () => request<WeeklyReview>('/api/reviews/run', { method: 'POST' }),
   testAlert: () => request<AlertItem>('/api/alerts/test', { method: 'POST' }),
   evidence: (kind: string, id: string) =>
     request<Evidence>(`/api/evidence/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),

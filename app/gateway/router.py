@@ -111,19 +111,26 @@ class Gateway:
             return False
         return data_class in pp_classes
 
-    def _with_constitution(self, parts: Sequence[PromptPart]) -> list[PromptPart]:
+    def _with_constitution(
+        self, parts: Sequence[PromptPart], role: str = "", purpose: str = "default"
+    ) -> list[PromptPart]:
         """Every prompt starts with the current Constitution (founder_private), unless the caller
-        already passed one. No version stored yet (fresh DB) means nothing to inject."""
-        if any(p.kind == "constitution" for p in parts):
-            return list(parts)
-        from app.org import constitution  # deferred: app.org imports gateway modules
+        already passed one, followed by the founder policies that apply to this role and purpose
+        (S10; each cites its version). Nothing stored yet (fresh DB) means nothing to inject."""
+        from app.org import constitution, policies  # deferred: app.org imports gateway modules
 
+        out = list(parts)
         with self.sf() as db:
             row = constitution.current(db)
             text = row.text if row is not None else None
-        if text is None:
-            return list(parts)
-        return [PromptPart("constitution", text, constitution.DATA_CLASS), *parts]
+            policy_text = policies.prompt_text(db, role, purpose)
+        if policy_text is not None and not any(
+            p.kind == "policy" and p.text == policy_text for p in out
+        ):
+            out.insert(0, PromptPart("policy", policy_text, policies.DATA_CLASS))
+        if text is not None and not any(p.kind == "constitution" for p in out):
+            out.insert(0, PromptPart("constitution", text, constitution.DATA_CLASS))
+        return out
 
     # ---- main entry ----------------------------------------------------------
     def complete(
@@ -147,7 +154,7 @@ class Gateway:
             raise WorkspaceRefused(f"role {role!r} may not use tools or a work directory")
         if declared == "secret":
             raise DataClassRefused("secret data is never sent to any model")
-        prompt_parts = self._with_constitution(prompt_parts)
+        prompt_parts = self._with_constitution(prompt_parts, role, purpose)
         # secret parts are stripped BEFORE assembly; they never reach any prompt
         # each part is also redacted on its own, before assembly can change how its text looks
         parts = [

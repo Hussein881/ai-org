@@ -21,6 +21,7 @@ from app.db.models import Alert, Approval, AuditLog, Plan, Role, RoleVersion, Ta
 from app.gateway.redact import redact_json, redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import DataClass, PromptPart, check_class, max_class, utcnow
+from app.org import policies
 from app.org.alerts import raise_alert
 from app.policy import chain, governance
 
@@ -381,9 +382,13 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
     texts = [task.title, task.description, out.summary]
     for card in out.tasks:
         texts += [card.key, card.title, card.description]
+    # the founder's classification policy (S10) can overrule the CEO's major/minor call
+    change, change_why = policies.classify_change(db, out.change, texts)
     floor = governance.floor_risk(
-        gov, ceo_risk=out.risk, change=out.change, texts=texts, task_count=len(out.tasks)
+        gov, ceo_risk=out.risk, change=change, texts=texts, task_count=len(out.tasks)
     )
+    if change_why:
+        floor.reasons.append(change_why)
     summary = redact_text(out.summary)
     cards: list[dict[str, Any]] = [
         {
@@ -403,7 +408,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
         body=body,
         ceo_risk=out.risk,
         risk=floor.risk,
-        change=out.change,
+        change=change,
         risk_reasons=floor.reasons,
         ceo_model=model,
         policy_hash=gov.sha256,
@@ -429,7 +434,17 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
         for dep in set(item["depends_on"]):
             db.add(TaskDependency(task_id=children[item["key"]].id, depends_on_id=children[dep].id))
     db.flush()
-    _audit(db, "ceo", "plan.created", task.id, plan=plan.id, risk=plan.risk, change=plan.change)
+    _audit(
+        db,
+        "ceo",
+        "plan.created",
+        task.id,
+        plan=plan.id,
+        risk=plan.risk,
+        change=plan.change,
+        ceo_change=out.change,
+        policies=policies.cited(db),
+    )
     # D-044: every plan goes to the Board and then to the founder. No setting, rating or verdict
     # skips either step: `decide` is the only place a plan's steps are released.
     review = tasks.create_task(
