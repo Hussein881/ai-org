@@ -91,14 +91,55 @@ def test_rotate_logs_copies_truncates_and_caps(tmp_path: Path) -> None:
     log = tmp_path / "w.log"
     for i in range(4):
         log.write_bytes(f"run{i}".encode() * 10)
-        assert health.rotate_logs(tmp_path, 10, keep=2) == ["w.log"]
+        assert health.rotate_logs(tmp_path, 10, keep=2) == (["w.log"], [])
         assert log.stat().st_size == 0
     names = sorted(p.name for p in tmp_path.iterdir())
     assert names == ["w.log", "w.log.1.gz", "w.log.2.gz"]
     assert gzip.decompress((tmp_path / "w.log.1.gz").read_bytes()) == b"run3" * 10
     assert gzip.decompress((tmp_path / "w.log.2.gz").read_bytes()) == b"run2" * 10
     log.write_bytes(b"small")
-    assert health.rotate_logs(tmp_path, 10, keep=2) == []
+    assert health.rotate_logs(tmp_path, 10, keep=2) == ([], [])
+
+
+def test_a_log_that_cannot_be_rotated_leaves_no_copy_and_spares_the_others(tmp_path: Path) -> None:
+    stuck, ok = tmp_path / "a.log", tmp_path / "b.log"
+    stuck.write_bytes(b"x" * 50)
+    (tmp_path / "a.log.1.gz").write_bytes(gzip.compress(b"older"))
+    ok.write_bytes(b"y" * 50)
+    stuck.chmod(0o444)
+    for _ in range(3):
+        assert health.rotate_logs(tmp_path, 10, keep=5) == (["b.log"], ["a.log"])
+        ok.write_bytes(b"y" * 50)
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert names == ["a.log", "a.log.1.gz", "b.log", "b.log.1.gz", "b.log.2.gz", "b.log.3.gz"]
+    assert gzip.decompress((tmp_path / "a.log.1.gz").read_bytes()) == b"older"  # untouched
+
+
+def test_disk_full_during_copy_leaves_no_partial_copy(tmp_path: Path, monkeypatch) -> None:
+    log = tmp_path / "w.log"
+    log.write_bytes(b"x" * 50)
+
+    def full(*_a, **_k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(health.shutil, "copyfileobj", full)
+    assert health.rotate_logs(tmp_path, 10, keep=2) == ([], ["w.log"])
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["w.log"]
+    assert log.stat().st_size == 50  # nothing lost
+
+
+def test_artifacts_archive_skips_logs_and_counts_hard_links(tmp_path: Path) -> None:
+    src = tmp_path / "artifacts"
+    (src / "logs").mkdir(parents=True)
+    (src / "logs" / "w.log").write_text("log")
+    (src / "r.json").write_text("{}")
+    (src / "same.json").hardlink_to(src / "r.json")
+    d = tmp_path / NOW.strftime(backup.STAMP)
+    d.mkdir()
+    members, skipped = backup._tar_artifacts(src, d / backup.ARTIFACTS, exclude=(src / "logs",))
+    assert (members, skipped) == (2, [])
+    s = backup.BackupSet(d, d.name, {"artifacts": {"members": members}})
+    assert backup._verify_artifacts(s) == 2  # a hard link entry is a file too
 
 
 def test_listeners_skip_loopback_and_classify(tmp_path: Path) -> None:

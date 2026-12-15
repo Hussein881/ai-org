@@ -139,15 +139,17 @@ def _lit(value: str) -> str:
 
 
 # ---- backup -------------------------------------------------------------------------------
-def _tar_artifacts(src: Path, out: Path) -> tuple[int, list[str]]:
-    """Every readable regular file and symlink under `src`; unreadable ones are listed."""
+def _tar_artifacts(src: Path, out: Path, exclude: tuple[Path, ...] = ()) -> tuple[int, list[str]]:
+    """Every readable regular file and symlink under `src`, except the `exclude` directories (the
+    logs: rotated, not part of the record); unreadable ones are listed."""
     members, skipped = 0, []
+    skip = {p.resolve() for p in exclude}
     with _open_private(out) as raw, tarfile.open(fileobj=raw, mode="w:gz") as tar:
         if src.is_dir():
             for root, dirs, files in os.walk(
                 src, onerror=lambda e: skipped.append(str(e.filename))
             ):
-                dirs.sort()
+                dirs[:] = sorted(d for d in dirs if (Path(root) / d).resolve() not in skip)
                 for name in sorted(files):
                     path = Path(root) / name
                     if not (path.is_symlink() or path.is_file()):
@@ -201,7 +203,9 @@ def run_backup(engine: Engine, settings: Settings, now: datetime | None = None) 
                         stdout=f,
                         timeout=DUMP_TIMEOUT_S,
                     )
-        members, skipped = _tar_artifacts(Path(settings.artifacts_dir), tmp / ARTIFACTS)
+        members, skipped = _tar_artifacts(
+            Path(settings.artifacts_dir), tmp / ARTIFACTS, exclude=(Path(settings.log_dir),)
+        )
         files = {}
         for name in (DUMP, ARTIFACTS):
             path = tmp / name
@@ -281,7 +285,7 @@ def verify_files(s: BackupSet) -> None:
 def _verify_artifacts(s: BackupSet) -> int:
     try:
         with tarfile.open(s.path / ARTIFACTS, "r:gz") as tar:
-            n = sum(1 for m in tar if m.isfile() or m.issym())
+            n = sum(1 for m in tar if m.isfile() or m.issym() or m.islnk())  # islnk: hard links
     except (tarfile.TarError, OSError, EOFError) as e:
         raise BackupError(f"artifacts archive unreadable ({type(e).__name__})") from None
     if n != int(s.manifest["artifacts"]["members"]):

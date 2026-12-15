@@ -70,28 +70,46 @@ def listeners(
     ]
 
 
-def rotate_logs(log_dir: Path, max_bytes: int, keep: int) -> list[str]:
+def rotate_logs(log_dir: Path, max_bytes: int, keep: int) -> tuple[list[str], list[str]]:
     """Copy-then-truncate rotation of `*.log` over `max_bytes`: `x.log` -> `x.log.1.gz` (older ones
     shift up, the oldest beyond `keep` is removed). The services append with O_APPEND, so writers
-    continue at the new end of the truncated file. Returns the rotated names."""
+    continue at the new end of the truncated file. Each file is on its own: one that can't be
+    rotated (not writable, disk full) leaves no extra copy behind and doesn't stop the others.
+    Returns (rotated names, failed names)."""
     rotated: list[str] = []
+    failed: list[str] = []
     if not log_dir.is_dir():
-        return rotated
+        return rotated, failed
     for log in sorted(log_dir.glob("*.log")):
-        if log.is_symlink() or not log.is_file() or log.stat().st_size <= max_bytes:
-            continue
-        for n in range(keep, 0, -1):
-            older = log.with_name(f"{log.name}.{n}.gz")
-            if older.exists():
-                if n == keep:
-                    older.unlink()
-                else:
-                    older.rename(log.with_name(f"{log.name}.{n + 1}.gz"))
-        with log.open("rb") as src, gzip.open(log.with_name(f"{log.name}.1.gz"), "wb") as dst:
+        try:
+            if log.is_symlink() or not log.is_file() or log.stat().st_size <= max_bytes:
+                continue
+            _rotate_one(log, keep)
+            rotated.append(log.name)
+        except OSError:
+            failed.append(log.name)
+    return rotated, failed
+
+
+def _rotate_one(log: Path, keep: int) -> None:
+    if not os.access(log, os.W_OK):  # e.g. root-owned: it could be copied but never truncated
+        raise PermissionError(log.name)
+    tmp = log.with_name(f"{log.name}.1.gz.tmp")
+    try:
+        with log.open("rb") as src, gzip.open(tmp, "wb") as dst:
             shutil.copyfileobj(src, dst)
         os.truncate(log, 0)
-        rotated.append(log.name)
-    return rotated
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+    for n in range(keep, 0, -1):  # only once the copy is safe and the log truncated
+        older = log.with_name(f"{log.name}.{n}.gz")
+        if older.exists():
+            if n == keep:
+                older.unlink()
+            else:
+                older.rename(log.with_name(f"{log.name}.{n + 1}.gz"))
+    tmp.rename(log.with_name(f"{log.name}.1.gz"))
 
 
 def snapshot(*, backup_dir: Path, log_dir: Path, now: datetime) -> dict[str, Any]:

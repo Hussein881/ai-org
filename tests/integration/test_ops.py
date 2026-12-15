@@ -177,6 +177,61 @@ def test_tick_stores_a_snapshot_and_rotates_logs(db, tmp_path):
     assert (logs / "aiorg-worker.log").stat().st_size == 0
 
 
+def _faked_nightly(monkeypatch, f: Fakes) -> None:
+    real = tick.nightly
+    monkeypatch.setattr(
+        tick, "nightly", lambda db, eng, s, now: real(db, eng, s, now, take=f.take, verify=f.verify)
+    )
+
+
+def test_a_failing_step_never_stops_the_others(db, tmp_path, monkeypatch):
+    """S13 review r1: a log that can't be rotated (root-owned, disk full) must not stop the health
+    snapshot, the alerts or the nightly backup, and must not pile up copies."""
+    s = _settings(tmp_path)
+    s.log_rotate_bytes = 10
+    logs = Path(s.log_dir)
+    logs.mkdir()
+    stuck = logs / "aiorg-worker.log"
+    stuck.write_bytes(b"x" * 100)
+    stuck.chmod(0o444)
+    f = Fakes()
+    _faked_nightly(monkeypatch, f)
+    t = datetime(2026, 12, 15, 4, 0, tzinfo=UTC)
+    state = tick.OpsState()
+    tick.tick(engine(), s, state, t)
+    tick.tick(engine(), s, state, t + timedelta(minutes=1))
+    snap = health.load(db)
+    assert snap is not None and snap["taken_at"] == (t + timedelta(minutes=1)).isoformat()
+    assert f.backups == 1 and _count(db, "backup.completed") == 1
+    assert sorted(p.name for p in logs.iterdir()) == ["aiorg-worker.log"]  # no stray copies
+    a = list(db.scalars(select(Alert).where(Alert.kind == "ops.log_rotation_failed")))
+    assert len(a) == 1 and "aiorg-worker.log" in a[0].body and a[0].link == "/health"
+
+
+def test_a_failing_health_snapshot_still_takes_the_backup(db, tmp_path, monkeypatch):
+    def broken(**_kw):
+        raise RuntimeError("secret=abc in /proc parsing")
+
+    monkeypatch.setattr(tick.health, "snapshot", broken)
+    f = Fakes()
+    _faked_nightly(monkeypatch, f)
+    tick.tick(engine(), _settings(tmp_path), tick.OpsState(), datetime(2026, 12, 15, 4, tzinfo=UTC))
+    assert f.backups == 1 and _count(db, "backup.completed") == 1
+    a = db.scalar(select(Alert).where(Alert.kind == "ops.health_failed"))
+    assert a is not None and "RuntimeError" in a.body and "abc" not in a.body
+    others = select(func.count()).select_from(Alert).where(Alert.kind != "ops.health_failed")
+    assert db.scalar(others) == 0
+
+
+def test_no_backup_ever_alerts_36_hours_after_the_worker_started(db, tmp_path):
+    s = _settings(tmp_path)
+    tick.check(db, _snap(), tick.OpsState(started_at=SUNDAY - timedelta(hours=1)), s, SUNDAY)
+    assert db.scalar(select(func.count()).select_from(Alert)) == 0
+    tick.check(db, _snap(), tick.OpsState(started_at=SUNDAY - timedelta(hours=37)), s, SUNDAY)
+    a = db.scalar(select(Alert).where(Alert.kind == "ops.backup_stale"))
+    assert a is not None and "No backup set exists" in a.body
+
+
 def _login(client) -> None:
     client.post(
         "/api/auth/login",

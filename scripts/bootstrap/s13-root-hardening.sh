@@ -89,7 +89,8 @@ if [[ $INBOUND -eq 1 ]]; then
     ct state established,related accept
     ct state invalid drop
     iif \"lo\" accept
-    iifname { \"tailscale0\", \"docker0\", \"br-*\" } accept
+    iifname { \"tailscale0\", \"docker0\" } accept
+    iifname \"br-*\" accept
     meta l4proto { icmp, ipv6-icmp } accept
     udp dport { 67, 68, 546, 41641 } accept
     tcp dport 22 accept
@@ -100,7 +101,9 @@ $lan_in
   chain published {
     type filter hook forward priority filter; policy accept;
     ct state established,related accept
-    iifname { \"tailscale0\", \"docker0\", \"br-*\", \"veth*\" } accept
+    iifname { \"tailscale0\", \"docker0\" } accept
+    iifname \"br-*\" accept
+    iifname \"veth*\" accept
 $lan_fwd
     ct status dnat counter drop comment \"Docker-published ports from outside Tailscale\"
   }"

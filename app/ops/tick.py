@@ -6,7 +6,7 @@ Events are the history: `backup.completed|failed`, `restore_test.completed|faile
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -33,7 +33,11 @@ DISK_LOW_FRACTION = 0.10
 @dataclass
 class OpsState:
     ram_low_streak: int = 0
-    rotated: list[str] = field(default_factory=list)
+    started_at: datetime | None = None  # first tick: the staleness clock while no set exists
+
+
+class StepError(Exception):
+    """A tick step failed; the message is safe to show (names, no data)."""
 
 
 def _event(db: Session, kind: str, payload: dict[str, Any], at: datetime) -> Event:
@@ -216,41 +220,85 @@ def check(
             body=f"{avail} MB available; agents wait below {settings.min_free_ram_mb} MB.",
         )
     newest = snap["backups"]["newest"]
+    since = state.started_at
     if newest:
-        taken = datetime.strptime(newest, backup.STAMP).replace(tzinfo=UTC)
-        if now - taken > STALE_AFTER:
-            _alert_once(
-                db,
-                kind="ops.backup_stale",
-                now=now,
-                event_kind="health.backup_stale",
-                payload={"newest": newest},
-                title="No backup for over 36 hours",
-                body=f"Newest backup set: {newest}.",
-            )
+        since = datetime.strptime(newest, backup.STAMP).replace(tzinfo=UTC)
+    if since is not None and now - since > STALE_AFTER:
+        _alert_once(
+            db,
+            kind="ops.backup_stale",
+            now=now,
+            event_kind="health.backup_stale",
+            payload={"newest": newest},
+            title="No backup for over 36 hours",
+            body=f"Newest backup set: {newest}." if newest else "No backup set exists at all.",
+        )
+
+
+STEP_TITLES = {
+    "log_rotation": "Log rotation failed",
+    "health": "Health snapshot failed",
+    "nightly": "Backup step failed",
+}
+
+
+def _step_failed(db: Session, step: str, reason: str, now: datetime) -> None:
+    """One alert per failing step per day. Best effort: if the DB itself is down, only the log."""
+    try:
+        _alert_once(
+            db,
+            kind=f"ops.{step}_failed",
+            now=now,
+            event_kind="ops.step_failed",
+            payload={"step": step, "reason": reason},
+            title=STEP_TITLES[step],
+            body=f"{reason}. The other operations steps keep running; see the worker log.",
+        )
+        db.commit()
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        log.warning("could not record the failed %s step: %s", step, type(e).__name__)
+
+
+def _guarded(db: Session, step: str, now: datetime, fn: Callable[[], Any]) -> Any:
+    """Runs one tick step on its own: a failure is logged and alerted, never stops the others."""
+    try:
+        return fn()
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        reason = str(e)[:300] if isinstance(e, StepError | backup.BackupError) else type(e).__name__
+        log.warning("operations step %s failed: %s", step, reason)
+        _step_failed(db, step, reason, now)
+        return None
 
 
 def tick(engine: Engine, settings: Settings, state: OpsState, now: datetime | None = None) -> None:
     now = (now or datetime.now(UTC)).astimezone(UTC)
-    with Session(engine) as db:
-        rotated = health.rotate_logs(
-            Path(settings.log_dir), settings.log_rotate_bytes, settings.log_keep
-        )
+    if state.started_at is None:
+        state.started_at = now
+    log_dir, backup_dir = Path(settings.log_dir), Path(settings.backup_dir)
+
+    def rotate() -> None:
+        rotated, failed = health.rotate_logs(log_dir, settings.log_rotate_bytes, settings.log_keep)
         if rotated:
             log.info("rotated %s", ", ".join(rotated))
-        snap = health.snapshot(
-            backup_dir=Path(settings.backup_dir), log_dir=Path(settings.log_dir), now=now
-        )
+        if failed:  # names only: safe to show
+            raise StepError(f"could not rotate {', '.join(failed)} (not writable, or disk full)")
+
+    def observe() -> None:
+        snap = health.snapshot(backup_dir=backup_dir, log_dir=log_dir, now=now)
         health.store(db, snap)
         check(db, snap, state, settings, now)
         db.commit()
-        ran = nightly(db, engine, settings, now)
+
+    def refresh() -> None:  # the page shows the new set right away
+        health.store(db, health.snapshot(backup_dir=backup_dir, log_dir=log_dir, now=now))
+        db.commit()
+
+    with Session(engine) as db:
+        _guarded(db, "log_rotation", now, rotate)
+        _guarded(db, "health", now, observe)
+        ran = _guarded(db, "nightly", now, lambda: nightly(db, engine, settings, now))
         if ran:
             log.info("operations: %s", ran)
-            health.store(
-                db,
-                health.snapshot(
-                    backup_dir=Path(settings.backup_dir), log_dir=Path(settings.log_dir), now=now
-                ),
-            )
-            db.commit()
+            _guarded(db, "health", now, refresh)

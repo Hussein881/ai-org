@@ -30,9 +30,12 @@ Logs over 20 MB are rotated by the worker (`.1.gz` .. `.5.gz`). Database rows ar
   2. `uv run python -m app.ops.backup restore-test STAMP` (proves the set is good first)
   3. `docker compose exec -T postgres psql -U aiorg -d postgres -c "drop database aiorg with (force)" -c "create database aiorg owner aiorg"`
   4. `docker compose exec -T postgres pg_restore -U aiorg -d aiorg --no-owner --exit-on-error < /srv/aiorg/backups/STAMP/db.dump`
-  5. Artifacts if needed: `tar -xzf /srv/aiorg/backups/STAMP/artifacts.tar.gz -C /srv/aiorg/artifacts`
+  5. Artifacts if needed (entries are named `artifacts/...`; logs are not in the archive):
+     `tar -xzf /srv/aiorg/backups/STAMP/artifacts.tar.gz -C /srv/aiorg`
   6. Check out the code that matches the set's revision (`manifest.json` "revision"; see §5), `docker compose up -d --build`,
-     then `sudo -n systemctl start aiorg-worker.service`. Check System health and `curl -s http://100.66.205.39:8000/api/health`.
+     then `sudo -n systemctl start aiorg-worker.service`. Check System health and
+     `docker inspect -f '{{.State.Health.Status}}' ai-org-api-1` (must say `healthy`; a curl to the Tailscale IP as
+     `aiorg` is refused once the §6 egress guard is on).
 
 ## 4. Deploy (new code on main)
 Never migrate while the old worker runs (it ignores newer gates). In this order:
@@ -51,7 +54,7 @@ Migrations 0007 and 0009 refuse to downgrade once data exists, so rollback = res
 2. `git checkout <previous tag or commit>` (e.g. `phase-d-done`; the worker runs from this tree)
 3. Restore the pre-deploy set exactly as in §3 steps 3-4
 4. `docker tag ai-org-api:pre-deploy ai-org-api` and `docker compose up -d --no-build`
-5. `sudo -n systemctl start aiorg-worker.service`; check health. Work done after the backup is lost: re-enter it.
+5. `sudo -n systemctl start aiorg-worker.service`; check health as in §3 step 6. Work done after the backup is lost: re-enter it.
 Demonstrated 2026-12-15 by `app.ops.rehearse` on the live backup: revision 0005 -> deploy 0010 healthy, data kept ->
 rollback to 0005 healthy, 904/904 rows (docs/state/slices/S13.md).
 
