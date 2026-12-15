@@ -4,10 +4,7 @@
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md). Nothing pushed (no remote use yet)
 - Done: S00-S05 `[x]` (S06 in Project backlog), tag phase-b-done. S05 live: daily briefing 06:30 UTC to Notion Inbox
 - S05b `[x]` (review partial), S07 `[x]` via D-043 (Codex FAIL, 4 lows accepted). Merged; S07 not live (migration 0006)
-- **S08 resumed 2026-12-15 (D-044)**: founder chose every CEO plan needs Board review + founder approval
-  (`board_review_min_risk`/`founder_min_risk`: low, config done on the branch). Next: steps in slices/S08.md "Founder
-  decision 2026-12-15": update tests, plan note, full suite, Codex r7, merge. Full pytest ~13 min: run_in_background,
-  timeout 7200000. Standing rule D-045: the supervisor takes the recommended option on founder decisions
+- **S08 resumed 2026-12-15 (D-044)**: Codex r10 PASS_WITH_NOTES; one more pass under the new /review-slice, then merge
 - The live worker (aiorg-worker.service) runs from this working tree, left on **main** (reviewed code). A session
   that checks out the S08 branch must not restart it, and switches back to main before it ends unless S08 merged
 - Dashboard: http://100.66.205.39:8000 (Tailscale IP only). Login = founder email in .env; password known only to the
