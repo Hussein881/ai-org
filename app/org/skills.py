@@ -55,8 +55,8 @@ def entries(path: str | Path) -> list[SkillEntry]:
                     kind="plugin",
                     repo="claude-plugins-official",
                     commit="",
-                    installed="2026-11-24",
-                    review=APPROVED,  # installed with the founder's G1 answer (YES-ALL)
+                    installed="",
+                    review=str(reviews.get(str(name), "unreviewed")),
                     note="plugin (scope: project); pinned by the plugin marketplace",
                 )
             )
@@ -64,6 +64,8 @@ def entries(path: str | Path) -> list[SkillEntry]:
     if not isinstance(listed, list):
         raise SkillRefused("the registry `skills` is not a list")
     for s in listed:
+        if not isinstance(s, dict):
+            raise SkillRefused("a registry skill entry is not a mapping")
         name = str(s.get("name", ""))
         out.append(
             SkillEntry(

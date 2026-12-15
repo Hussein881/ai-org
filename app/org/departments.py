@@ -250,8 +250,13 @@ def propose(db: Session, p: DepartmentIn, actor: str) -> tuple[Department, Appro
         raise RegistrationError(
             f"{p.slug!r} is already a briefing section; pick another short name"
         )
-    if db.scalar(select(Department.id).where(Department.slug == p.slug)) is not None:
-        raise RegistrationError(f"the name {p.slug!r} is already used by a department")
+    old = db.scalar(select(Department.status).where(Department.slug == p.slug))
+    if old is not None:
+        raise RegistrationError(
+            f"the name {p.slug!r} is already used by a {old} department; pick another short name"
+        )
+    if db.scalar(select(Role.id).where(Role.department == p.slug).limit(1)) is not None:
+        raise RegistrationError(f"{p.slug!r} is already a department name; pick another")
     if db.scalar(select(Department.id).where(Department.briefing_key == key)) is not None:
         raise RegistrationError("another department already has this briefing section")
     taken = set(db.scalars(select(Role.slug).where(Role.slug.in_([c["id"] for c in cards]))))
@@ -281,6 +286,7 @@ def propose(db: Session, p: DepartmentIn, actor: str) -> tuple[Department, Appro
         risk="medium",
         requested_by=actor,
         proposal={"department_id": dept.id},
+        data_class="founder_private",  # it quotes what the founder typed
     )
     db.add(approval)
     db.flush()
@@ -339,7 +345,13 @@ def decide(db: Session, approval_id: str, decision: str, reason: str, actor: str
             db.add(role)
             db.flush()
             db.add(
-                RoleVersion(role_id=role.id, version=1, card=card, actor=f"department:{dept.slug}")
+                RoleVersion(
+                    role_id=role.id,
+                    version=1,
+                    card=card,
+                    actor=f"department:{dept.slug}",
+                    data_class="founder_private",  # founder-typed summaries and duties
+                )
             )
         dept.status = "approved"
         dept.active = False

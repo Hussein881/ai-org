@@ -36,6 +36,7 @@ describe('proposal helpers', () => {
 
   it('derives a short name and trims the proposal', () => {
     expect(slugFrom('  Consulting Intelligence! ')).toBe('consulting-intelligence')
+    expect(slugFrom('a'.repeat(30) + ' b')).toBe('a'.repeat(30)) // cut at 31 must not end in a hyphen
     const p = toProposal({
       ...emptyForm(), slug: ' x-lab ', name: ' X Lab ', purpose: ' does things ', sources: 'https://a.org/x\n\n  https://b.org/y  ',
       roles: [{ name: ' Lead ', summary: ' runs it ' }], budget: '15', backlog_ref: ' ',

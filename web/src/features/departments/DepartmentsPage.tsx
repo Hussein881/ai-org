@@ -64,6 +64,7 @@ export const slugFrom = (name: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 31)
+    .replace(/-+$/, '')
 
 export function toProposal(f: Form): DepartmentIn {
   return {

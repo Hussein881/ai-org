@@ -38,6 +38,16 @@ skills:
 # as `approved` (a skill with no entry is "unreviewed"). All of these were approved by the founder
 # in gate G1 (2026-11-24) after the S00 scan; anything added later needs its own entry.
 reviews:
+  # plugins (installed with gate G1, YES-ALL)
+  frontend-design: approved
+  code-review: approved
+  pr-review-toolkit: approved
+  feature-dev: approved
+  claude-md-management: approved
+  context7: approved
+  security-guidance: approved
+  pyright-lsp: approved
+  # skills
   react-best-practices: approved
   web-design-guidelines: approved
   shadcn: approved

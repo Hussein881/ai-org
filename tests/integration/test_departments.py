@@ -361,3 +361,59 @@ def test_0010_round_trips_when_empty_and_keeps_roles(org):
     with Session(engine()) as db:
         assert db.scalar(select(Role.id).where(Role.slug == "ceo")) is not None
         assert db.scalars(select(Department)).all() == []
+
+
+# ---------------- review round 1 repairs ----------------
+@pytest.fixture
+def db(org):
+    with Session(engine()) as s:
+        yield s
+
+
+def test_chat_ask_of_an_inactive_department_role_creates_nothing_and_says_why(org, db):
+    from sqlalchemy.orm import sessionmaker
+
+    from app.db.models import Task
+    from app.gateway.router import Gateway
+    from app.gateway.types import utcnow
+    from tests.integration.test_briefing import fakes
+    from tests.integration.test_chat import say
+    from tests.integration.test_gateway_router import make_policy
+
+    h = _csrf(org)
+    decide(org, h, propose(org, h).json()["approval_id"])
+    gw = Gateway(sessionmaker(engine()), make_policy(), fakes(), utcnow, lambda: False)
+    _, reply = say(db, gw, "ask Lab Lead to triage the feed")
+    assert "can't take work yet" in reply.text and "Nothing was created" in reply.text
+    assert db.scalar(select(Task)) is None
+
+
+def test_department_text_is_founder_private_everywhere_it_is_stored(org, db):
+    h = _csrf(org)
+    decide(org, h, propose(org, h).json()["approval_id"])
+    assert {a.data_class for a in db.scalars(select(Approval))} == {"founder_private"}
+    assert {d.data_class for d in db.scalars(select(Department))} == {"founder_private"}
+    cards = select(RoleVersion).where(RoleVersion.actor.like("department:%"))
+    assert {v.data_class for v in db.scalars(cards)} == {"founder_private"}
+
+
+def test_a_rejected_name_says_so_and_a_built_in_department_name_is_refused(org):
+    h = _csrf(org)
+    d = propose(org, h).json()
+    decide(org, h, d["approval_id"], "reject", "no")
+    again = propose(org, h)
+    assert again.status_code == 422 and "rejected department" in again.json()["detail"]
+    builtin = propose(org, h, slug="engineering")
+    assert builtin.status_code == 422 and "already a department name" in builtin.json()["detail"]
+
+
+def test_plugins_need_a_review_entry_and_a_malformed_registry_is_a_503(org, tmp_path, monkeypatch):
+    reg_file = tmp_path / "r.yaml"
+    reg_file.write_text("plugins:\n  K1: new-plugin\nskills: []\nreviews: {}\n")
+    monkeypatch.setenv("AIORG_SKILLS_REGISTRY_PATH", str(reg_file))
+    _csrf(org)
+    rows = org.get("/api/skills").json()
+    assert rows[0]["name"] == "new-plugin" and rows[0]["review"] == "unreviewed"
+    assert rows[0]["loadable"] is False
+    reg_file.write_text("skills:\n  - just-a-string\n")
+    assert org.get("/api/skills").status_code == 503
