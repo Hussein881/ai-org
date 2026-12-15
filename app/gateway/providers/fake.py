@@ -33,6 +33,8 @@ def _canned_planning_reply(prompt: str) -> str | None:
 
 
 class FakeProvider:
+    supports_workspace = True  # scripts get the request, workspace included
+
     def __init__(self, name: str = "fake") -> None:
         self.name = name
         self.calls: list[ProviderRequest] = []
@@ -42,6 +44,7 @@ class FakeProvider:
         self.is_available = True
         self.on_call: Callable[[], None] | None = None
         self.canned_planning = False  # set from AIORG_FAKE_PLANNING, never on by itself
+        self.canned_coding = False  # set from AIORG_FAKE_CODING, never on by itself
 
     def available(self) -> bool:
         return self.is_available
@@ -59,5 +62,10 @@ class FakeProvider:
             return step
         if self.canned_planning and (canned := _canned_planning_reply(req.prompt)):
             return ProviderResponse(text=canned)
+        if self.canned_coding:
+            from app.engineering import fake_coder  # deferred: engineering imports the gateway
+
+            if (canned := fake_coder.reply(req)) is not None:
+                return ProviderResponse(text=canned)
         digest = hashlib.sha256(req.prompt.encode()).hexdigest()[:8]
         return ProviderResponse(text=f"fake:{digest}")  # tokens unknown -> None

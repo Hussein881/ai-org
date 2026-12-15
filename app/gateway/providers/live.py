@@ -40,33 +40,63 @@ def _precheck() -> None:
         raise ProviderError("env_not_clean", not_sent=True)
 
 
+# Built-in tools a coding worker gets; what each may do is narrowed by its allowlist (S09)
+CODER_TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
+
+
 class ClaudeCli:
     name = "claude_cli"
+    supports_workspace = True  # only the gateway's coder role can ask for it
 
     def available(self) -> bool:
         return shutil.which("claude") is not None
 
     def argv(self, req: ProviderRequest) -> list[str]:
-        argv = [
-            "claude",
-            "-p",
-            "--model",
-            req.model,
-            "--output-format",
-            "json",
-            "--tools",
-            "",
-            "--no-session-persistence",
-            "--disable-slash-commands",
-            "--strict-mcp-config",
-        ]
+        ws = req.workspace
+        argv = ["claude", "-p", "--model", req.model, "--output-format", "json"]
+        if ws is None:
+            argv += ["--tools", ""]
+        else:
+            # deny-by-default: anything outside the allowlist is refused without a prompt; no
+            # user/project settings (hooks, plugins, wider permissions) are loaded
+            argv += [
+                "--tools",
+                CODER_TOOLS,
+                "--allowedTools",
+                *ws.allowed_tools,
+                "--permission-mode",
+                "dontAsk",
+                "--permission-prompts",
+                "none",
+                "--max-turns",
+                str(ws.max_turns),
+                "--setting-sources",
+                "",
+            ]
+        argv += ["--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config"]
         if req.schema is not None:
             argv += ["--json-schema", json.dumps(req.schema)]
         return argv
 
     def call(self, req: ProviderRequest) -> ProviderResponse:
         _precheck()
-        code, out, err = run_cli(self.argv(req), req.prompt, req.timeout_s)
+        if req.workspace is None:
+            code, out, err = run_cli(self.argv(req), req.prompt, req.timeout_s)
+        else:
+            from app.engineering import sandbox  # deferred: engineering imports gateway modules
+
+            # sandboxed: own clone only, throwaway CLI config, network without host loopback
+            bcode, bout, berr = sandbox.run(
+                req.workspace.path,
+                self.argv(req),
+                timeout_s=req.timeout_s,
+                network=True,
+                claude_runtime=True,
+                stdin=req.prompt.encode(),
+            )
+            code = bcode
+            out = bout.decode("utf-8", errors="replace")
+            err = berr.decode("utf-8", errors="replace")
         failed_diag = code != 0 and _LIMIT_TEXT.search(out[:2000] + err[:2000])
         try:
             data = json.loads(out)

@@ -16,6 +16,7 @@ from app.gateway.assemble import assemble
 from app.gateway.providers.base import Provider
 from app.gateway.redact import redact, redact_json, redact_text
 from app.gateway.types import (
+    CODER_ROLE,
     AllRoutesFailed,
     Clock,
     DataClass,
@@ -29,6 +30,8 @@ from app.gateway.types import (
     Queued,
     RateLimited,
     Result,
+    Workspace,
+    WorkspaceRefused,
     check_class,
     max_class,
     utcnow,
@@ -137,8 +140,11 @@ class Gateway:
         max_output_tokens: int = 1024,
         timeout_s: float = 120.0,
         cancelled: Callable[[], bool] = lambda: False,
+        workspace: Workspace | None = None,
     ) -> Result:
         declared = check_class(data_class)
+        if workspace is not None and role != CODER_ROLE:
+            raise WorkspaceRefused(f"role {role!r} may not use tools or a work directory")
         if declared == "secret":
             raise DataClassRefused("secret data is never sent to any model")
         prompt_parts = self._with_constitution(prompt_parts)
@@ -177,6 +183,9 @@ class Gateway:
             if prov is None or not prov.available():
                 log.info("route %s:%s for %s skipped: not available", provider, model, role)
                 continue
+            if workspace is not None and not getattr(prov, "supports_workspace", False):
+                log.info("route %s:%s for %s skipped: no tool support", provider, model, role)
+                continue
             if not self._allowed(provider, pp.allowed_data_classes, effective):
                 refused += 1
                 continue
@@ -196,6 +205,7 @@ class Gateway:
                 max_output_tokens,
                 timeout_s,
                 cancelled,
+                workspace,
             )
             if isinstance(outcome, Result):
                 return outcome
@@ -235,6 +245,7 @@ class Gateway:
         max_out: int,
         timeout_s: float,
         cancelled: Callable[[], bool],
+        workspace: Workspace | None = None,
     ) -> Result | tuple[str, datetime | None, bool]:
         """A Result, or (kind, reset, maybe_sent). kind: blocked, retryable, failed, malformed,
         halted."""
@@ -281,6 +292,7 @@ class Gateway:
                     schema=schema,
                     timeout_s=timeout_s,
                     max_output_tokens=max_out,
+                    workspace=workspace,
                 )
             )
         except RateLimited as e:

@@ -1,32 +1,22 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## S09 IN PROGRESS (branch slice/S09-engineering-pipeline, WIP commit 25c42fd; plan in slices/S09.md)
-Built (untested beyond a manual probe): app/engineering/{sandbox,workspace,pipeline,fake_coder}.py, gateway
-`workspace=` (coder role only, ClaudeCli tools mode), migration 0008 (qa_reviews, tasks.parent_id), QA gate in
-tasks.transition (kind code), founder->engineering-director = kind `engineering`, echo.finish dispatch, governance
-rows, fixtures/toy_repo, settings (workspaces_dir, fake_coding, coder_*). Remaining, in order:
-1. MUST FIX (security hook, valid): sandbox binds ~/.claude rw -> coder could plant hooks/settings that build
-   sessions run unsandboxed. Use `--ro-bind ~/.claude` + throwaway writes (`bwrap --tmp-overlay` if supported, else
-   per-run temp config dir), a temp COPY of ~/.claude.json; keep hidden dirs. Coder sees CLI creds: document.
-   Try slirp4netns `--disable-host-loopback` for the coder's network (else residual risk, D-050). Cap tree size
-   (`git ls-tree -r -l` sum ≤50 MB) after fetch, before diff/archive.
-2. Add D-050 to DECISIONS (bwrap instead of aiorg-coder: no sudo; optional founder root step in slice record).
-3. Tests (tests/integration/test_engineering.py + tests/unit/test_sandbox.py): sandbox isolation (sibling ws,
-   outside file, /srv/aiorg, build repo, /run/user, ro /usr, no net in tests), ClaudeCli workspace argv allowlist,
-   WorkspaceRefused for non-coder role, fake coder: defective -> rejected -> repaired -> completed on branch;
-   3 fails -> failed_qa never completed; question -> awaiting_info -> answer task -> ready -> done; completion
-   without passing QA refused (transition + API); 0008 up/down. Fake provider scripts get `req.workspace`.
-4. API task detail `engineering` block (branch, rounds: verdict/defects/tests/diff/reviewer, Q&A, parent/child),
-   regen OpenAPI + `npm --prefix web run gen:api`, TaskDetailPage diff + verdict section, e2e spec
-   (e2e-stack.sh: AIORG_FAKE_CODING=true, AIORG_WORKSPACES_DIR=var/e2e/workspaces), screenshots.
-5. /review-slice, full suites once, merge, record. Founder: claude CLI sign-in expires 2026-12-18..21.
+## S09 DONE 2026-12-15 (merged to main; record slices/S09.md). Next slice: S10
+- Coding pipeline: founder -> engineering-director task (kind engineering) -> code task for coding-workers in a bubblewrap
+  sandbox (D-050) on a per-task clone of the toy repo -> QA (tests in sandbox, then codex_cli review) -> <=2 repairs ->
+  completed on branch task/<id8> or failed_qa. Claude reviewer r1 FAIL (serious output buffering, fixed) -> r2 PASS_WITH_NOTES.
+  Full pytest 939 passed; Playwright 31 passed + 1 skip. Lows in plans/post-implementation-checks.md.
+- NOT live: needs migration 0008 = the same deploy as S08 below (stop worker, `docker compose up -d --build`, start worker).
+  /srv/aiorg/workspaces exists and is writable. Chat "ask Engineering to ..." now starts real coding work (claude sonnet,
+  quota) once deployed. Sandbox needs bwrap + slirp4netns + prlimit on the host (present).
+- Founder: please knowingly confirm D-050 (coder sandbox can read the Claude sign-in and reach LAN/Tailscale; egress
+  filter needs root, S13 task). Claude CLI sign-in expires 2026-12-18..21: run `claude auth login` before then.
 
 ## Now
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md). Nothing pushed (no remote use yet)
 - Done: S00-S05 `[x]` (S06 in Project backlog), tag phase-b-done. S05 live: daily briefing 06:30 UTC to Notion Inbox
 - S05b `[x]` (review partial), S07 `[x]` via D-043 (Codex FAIL, 4 lows accepted). Merged; S07 not live (migration 0006)
 - **S08 `[x]` merged 2026-12-15** (Claude reviewer r18 PASS_WITH_NOTES; full pytest 915 passed, e2e 29 + 1 skip).
-  NOT live until the deploy below. Lows in plans/post-implementation-checks.md. Next: parallel pytest task, then S09.
+  NOT live until the deploy below. Lows in plans/post-implementation-checks.md.
 - **New process (D-047, read CLAUDE.md):** full suites at most twice per slice; verify rounds review only the repair
   diff; pre-existing defects go to post-implementation-checks / S13; max 3 review rounds. S11 merged into S10.
 - Full pytest: `bash scripts/test-db.sh -q -n 4` ~7 min (template DB per test + 4 workers), e2e ~6 min. Standing rule D-045
@@ -65,7 +55,6 @@ rows, fixtures/toy_repo, settings (workspaces_dir, fake_coding, coder_*). Remain
   stricter than `uv run ruff`. API types: `uv run python -m scripts.gen-openapi artifacts/openapi.json`, then
   `npm --prefix web run gen:api`
 - e2e: `scripts/e2e-stack.sh up` / `test` / `down` (compose project aiorg-e2e, API 8001, PG 55434, fake worker)
-- Codex review: `codex exec --sandbox read-only "<prompt>" < /dev/null` (stdin must be closed)
 
 ## Do not
 - Don't run `sudo` (beyond D-036 lines) or read /srv/aiorg/secrets. Don't answer a founder gate yourself.

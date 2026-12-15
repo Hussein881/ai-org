@@ -33,6 +33,18 @@ class PromptPart:
     untrusted: bool = False
 
 
+CODER_ROLE = "coding-workers"  # the only role whose calls may get tools and a work directory
+
+
+@dataclass(frozen=True)
+class Workspace:
+    """A coding worker's sandboxed work directory and its tool allowlist (S09)."""
+
+    path: str
+    allowed_tools: tuple[str, ...]
+    max_turns: int
+
+
 @dataclass(frozen=True)
 class ProviderRequest:
     model: str
@@ -40,6 +52,7 @@ class ProviderRequest:
     schema: dict[str, Any] | None = None
     timeout_s: float = 120.0
     max_output_tokens: int = 1024
+    workspace: Workspace | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +109,10 @@ class ProviderDisabled(GatewayError):
 
 class DataClassRefused(GatewayError):
     pass
+
+
+class WorkspaceRefused(GatewayError):
+    """Tools and a work directory were asked for by a role that may not have them."""
 
 
 class PromptTooLarge(GatewayError):

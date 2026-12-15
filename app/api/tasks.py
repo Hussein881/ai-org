@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import current_session
 from app.core import control, deps, effects, state, tasks
-from app.db.models import Event, Task
+from app.db.models import Event, QaReview, Task
 from app.db.session import engine, get_db
+from app.engineering import pipeline, workspace
 
 STREAM_MAX_SECONDS = 600
 
@@ -50,9 +51,45 @@ class EventOut(BaseModel):
     created_at: datetime
 
 
+class QaRoundOut(BaseModel):
+    round: int
+    verdict: str
+    commit_sha: str | None
+    tests_passed: bool
+    tests_output: str
+    defects: list[dict[str, Any]]
+    reviewer: str
+    diff: str
+    created_at: datetime
+
+
+class LinkedTaskOut(BaseModel):
+    id: str
+    title: str
+    kind: str
+    status: str
+    assignee: str
+
+
+class QuestionOut(BaseModel):
+    question: str
+    answer: str | None
+
+
+class EngineeringOut(BaseModel):
+    """S09: the coding pipeline's evidence for an engineering, code or answer task."""
+
+    branch: str | None  # a code task's branch in the toy repository
+    parent: LinkedTaskOut | None
+    children: list[LinkedTaskOut]
+    questions: list[QuestionOut]
+    rounds: list[QaRoundOut]  # QA reviews, oldest first
+
+
 class TaskDetail(TaskOut):
     check_record: dict[str, Any] | None
     events: list[EventOut]
+    engineering: EngineeringOut | None = None
 
 
 FOUNDER_TARGETS = {"cancelled", "ready"}  # running/verifying/completed belong to workers
@@ -78,6 +115,29 @@ def _task_out(db: Session, t: Task) -> TaskOut:
 
 def _event_out(e: Event) -> EventOut:
     return EventOut.model_validate(e, from_attributes=True)
+
+
+def _linked(t: Task) -> LinkedTaskOut:
+    return LinkedTaskOut.model_validate(t, from_attributes=True)
+
+
+def _engineering(db: Session, task: Task) -> EngineeringOut | None:
+    if task.kind not in pipeline.KINDS:
+        return None
+    parent = db.get(Task, task.parent_id) if task.parent_id else None
+    children = db.scalars(select(Task).where(Task.parent_id == task.id).order_by(Task.created_at))
+    rounds = db.scalars(
+        select(QaReview).where(QaReview.task_id == task.id).order_by(QaReview.round)
+    )
+    code = task.kind == "code"
+    asked = pipeline.answers(db, task) if code else []
+    return EngineeringOut(
+        branch=workspace.branch_for(task.id) if code else None,
+        parent=_linked(parent) if parent is not None else None,
+        children=[_linked(c) for c in children],
+        questions=[QuestionOut(question=q, answer=a) for q, a in asked],
+        rounds=[QaRoundOut.model_validate(r, from_attributes=True) for r in rounds],
+    )
 
 
 @router.post("/tasks", response_model=TaskOut, status_code=201)
@@ -113,6 +173,7 @@ def get_task(task_id: str, db: Session = Depends(get_db)) -> TaskDetail:
         **_task_out(db, task).model_dump(),
         check_record=task.check_record,
         events=[_event_out(e) for e in events],
+        engineering=_engineering(db, task),
     )
 
 

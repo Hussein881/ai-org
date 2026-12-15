@@ -416,6 +416,11 @@ def finish(
     if task.kind in planning.PLANNING_KINDS:
         finish_planning(db, task, run, planning_gateway)
         return
+    from app.engineering import pipeline  # deferred: the pipeline builds on this module
+
+    if task.kind in pipeline.KINDS:
+        pipeline.finish(db, task, run, planning_gateway)
+        return
     output: dict[str, str] = {"echo": task.title}
     live = gateway is not None and task.assignee == "ceo"
     # looked up even with live replies off: a recovered task must not skip an unresolved call

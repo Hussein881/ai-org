@@ -38,6 +38,15 @@ class Settings(BaseSettings):
     # fake mode only: canned plan and review replies (dev, e2e, CI). Off, a fake planner produces
     # an invalid plan, so a real request can never be auto-approved from a canned one.
     fake_planning: bool = False
+    # S09 engineering pipeline: one toy repo, one coding worker at a time (D-047)
+    workspaces_dir: str = "/srv/aiorg/workspaces"
+    toy_repo_seed: str = "fixtures/toy_repo"
+    coder_timeout_s: float = 900.0
+    coder_max_turns: int = 30
+    qa_test_timeout_s: float = 120.0
+    # fake mode only: a canned coder (a defective first change, then a repair) and canned QA and
+    # director replies, so the pipeline can be seen and tested end to end without a model
+    fake_coding: bool = False
 
 
 def get_settings() -> Settings:
