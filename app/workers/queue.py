@@ -14,6 +14,8 @@ class Runtime(Protocol):
 
     async def deliver(self) -> None: ...
 
+    async def ops_tick(self) -> None: ...
+
 
 _runtime: Runtime | None = None
 blueprint = Blueprint()
@@ -51,6 +53,12 @@ async def briefing_tick(timestamp: int) -> None:
 @blueprint.task(name="deliver_outbox", queue="notify", queueing_lock="deliver_outbox")
 async def deliver_outbox(timestamp: int) -> None:
     await runtime().deliver()
+
+
+@blueprint.periodic(cron="* * * * *")
+@blueprint.task(name="ops_tick", queue="ops", queueing_lock="ops_tick")
+async def ops_tick(timestamp: int) -> None:
+    await runtime().ops_tick()
 
 
 def conninfo(database_url: str) -> str:

@@ -1,0 +1,253 @@
+"""The worker's per-minute operations tick (S13): health snapshot and alerts, log rotation, the
+nightly backup (retried up to 3 times a day, an hour apart) and a weekly restore test.
+
+Backups run during an emergency stop too: they protect data and send nothing outside the host.
+Events are the history: `backup.completed|failed`, `restore_test.completed|failed`."""
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.db.models import Alert, Event
+from app.ops import backup, health
+from app.org import alerts
+
+log = logging.getLogger("aiorg.ops")
+ACTOR = "operations"
+LINK = "/health"
+MAX_ATTEMPTS = 3
+RETRY_AFTER = timedelta(hours=1)
+RESTORE_EVERY = timedelta(days=7)
+STALE_AFTER = timedelta(hours=36)
+RAM_LOW_TICKS = 10
+DISK_LOW_FRACTION = 0.10
+
+
+@dataclass
+class OpsState:
+    ram_low_streak: int = 0
+    rotated: list[str] = field(default_factory=list)
+
+
+def _event(db: Session, kind: str, payload: dict[str, Any]) -> Event:
+    ev = Event(kind=kind, actor=ACTOR, payload=payload)
+    db.add(ev)
+    db.flush()
+    return ev
+
+
+def _events_since(db: Session, kinds: tuple[str, ...], since: datetime) -> list[Event]:
+    return list(
+        db.scalars(
+            select(Event)
+            .where(Event.kind.in_(kinds), Event.created_at >= since)
+            .order_by(Event.created_at)
+        )
+    )
+
+
+def due_window(now: datetime, at: str) -> datetime | None:
+    """Today's backup time (UTC) if it has passed, else None."""
+    hh, mm = (int(x) for x in at.split(":"))
+    start = datetime.combine(now.date(), time(hh, mm), tzinfo=UTC)
+    return start if now >= start else None
+
+
+def backup_due(db: Session, now: datetime, settings: Settings) -> bool:
+    start = due_window(now, settings.backup_time)
+    if start is None:
+        return False
+    today = _events_since(db, ("backup.completed", "backup.failed"), start)
+    if any(e.kind == "backup.completed" for e in today):
+        return False
+    failed = [e for e in today if e.kind == "backup.failed"]
+    return len(failed) < MAX_ATTEMPTS and (not failed or now - failed[-1].created_at >= RETRY_AFTER)
+
+
+def restore_due(db: Session, now: datetime) -> bool:
+    return not _events_since(db, ("restore_test.completed",), now - RESTORE_EVERY)
+
+
+def _alert(
+    db: Session,
+    ev: Event,
+    *,
+    kind: str,
+    title: str,
+    body: str,
+    day: str,
+    severity: alerts.Severity = "warning",
+) -> None:
+    alerts.raise_alert(
+        db,
+        kind=kind,
+        severity=severity,
+        title=title,
+        body=body,
+        link=LINK,
+        evidence_kind="event",
+        evidence_id=ev.id,
+        action_needed=True,
+        dedupe_key=f"{kind}:{day}",
+    )
+
+
+def nightly(
+    db: Session,
+    engine: Engine,
+    settings: Settings,
+    now: datetime,
+    *,
+    take: Callable[..., backup.BackupSet] = backup.run_backup,
+    verify: Callable[..., dict[str, Any]] = backup.restore_test,
+) -> str | None:
+    """Runs the backup if due, then retention, then the weekly restore test. Returns what ran."""
+    if not backup_due(db, now, settings):
+        return None
+    day = now.date().isoformat()
+    try:
+        s = take(engine, settings, now)
+    except Exception as e:  # noqa: BLE001 (any failure is recorded and alerted, never raised)
+        reason = str(e) if isinstance(e, backup.BackupError) else type(e).__name__
+        ev = _event(db, "backup.failed", {"reason": reason[:300]})
+        _alert(
+            db,
+            ev,
+            kind="ops.backup_failed",
+            title="Nightly backup failed",
+            body=f"{reason[:300]}. The worker retries up to {MAX_ATTEMPTS} times today; "
+            "see the System health page.",
+            day=day,
+        )
+        db.commit()
+        return "backup failed"
+    _event(
+        db,
+        "backup.completed",
+        {
+            "stamp": s.stamp,
+            "bytes": s.total_bytes,
+            "rows": sum(s.manifest["tables"].values()),
+            "revision": s.manifest.get("revision"),
+        },
+    )
+    db.commit()
+    try:
+        pruned = backup.prune(Path(settings.backup_dir), settings.backup_keep_days, now)
+    except OSError as e:
+        log.warning("backup retention failed: %s", type(e).__name__)
+        pruned = []
+    if pruned:
+        log.info("backup retention removed %s", ", ".join(pruned))
+    if not restore_due(db, now):
+        return "backup"
+    try:
+        result = verify(s, settings)
+    except Exception as e:  # noqa: BLE001
+        reason = str(e) if isinstance(e, backup.BackupError) else type(e).__name__
+        ev = _event(db, "restore_test.failed", {"stamp": s.stamp, "reason": reason[:300]})
+        _alert(
+            db,
+            ev,
+            kind="ops.restore_failed",
+            title="Backup restore test failed",
+            body=f"Set {s.stamp}: {reason[:300]}",
+            day=day,
+        )
+        db.commit()
+        return "backup, restore test failed"
+    _event(db, "restore_test.completed", result)
+    db.commit()
+    return "backup, restore test"
+
+
+def _alert_once(
+    db: Session,
+    *,
+    kind: str,
+    day: str,
+    event_kind: str,
+    payload: dict[str, Any],
+    title: str,
+    body: str,
+) -> None:
+    """Condition alerts: the event and the alert are written only once per kind per day."""
+    if db.scalar(select(Alert.id).where(Alert.dedupe_key == f"{kind}:{day}")):
+        return
+    _alert(db, _event(db, event_kind, payload), kind=kind, title=title, body=body, day=day)
+
+
+def check(
+    db: Session, snap: dict[str, Any], state: OpsState, settings: Settings, now: datetime
+) -> None:
+    """Alerts from a snapshot, at most one per kind per day."""
+    day = now.date().isoformat()
+    disk = snap["disk"]
+    if disk["total_mb"] and disk["free_mb"] / disk["total_mb"] < DISK_LOW_FRACTION:
+        _alert_once(
+            db,
+            kind="ops.disk_low",
+            day=day,
+            event_kind="health.disk_low",
+            payload=disk,
+            title="Disk almost full",
+            body=f"{disk['free_mb']} MB free of {disk['total_mb']} MB.",
+        )
+    avail = snap["memory"].get("MemAvailable", 0)
+    state.ram_low_streak = state.ram_low_streak + 1 if avail < settings.min_free_ram_mb else 0
+    if state.ram_low_streak >= RAM_LOW_TICKS:
+        _alert_once(
+            db,
+            kind="ops.ram_low",
+            day=day,
+            event_kind="health.ram_low",
+            payload={"available_mb": avail},
+            title="Memory low for 10 minutes",
+            body=f"{avail} MB available; agents wait below {settings.min_free_ram_mb} MB.",
+        )
+    newest = snap["backups"]["newest"]
+    if newest:
+        taken = datetime.strptime(newest, backup.STAMP).replace(tzinfo=UTC)
+        if now - taken > STALE_AFTER:
+            _alert_once(
+                db,
+                kind="ops.backup_stale",
+                day=day,
+                event_kind="health.backup_stale",
+                payload={"newest": newest},
+                title="No backup for over 36 hours",
+                body=f"Newest backup set: {newest}.",
+            )
+
+
+def tick(engine: Engine, settings: Settings, state: OpsState, now: datetime | None = None) -> None:
+    now = (now or datetime.now(UTC)).astimezone(UTC)
+    with Session(engine) as db:
+        rotated = health.rotate_logs(
+            Path(settings.log_dir), settings.log_rotate_bytes, settings.log_keep
+        )
+        if rotated:
+            log.info("rotated %s", ", ".join(rotated))
+        snap = health.snapshot(
+            backup_dir=Path(settings.backup_dir), log_dir=Path(settings.log_dir), now=now
+        )
+        health.store(db, snap)
+        check(db, snap, state, settings, now)
+        db.commit()
+        ran = nightly(db, engine, settings, now)
+        if ran:
+            log.info("operations: %s", ran)
+            health.store(
+                db,
+                health.snapshot(
+                    backup_dir=Path(settings.backup_dir), log_dir=Path(settings.log_dir), now=now
+                ),
+            )
+            db.commit()

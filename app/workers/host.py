@@ -133,6 +133,7 @@ async def serve(lock: ExecutorLock) -> int:
             queue_worker("system", 1),
             queue_worker("briefing", 1),
             queue_worker("notify", 1),
+            queue_worker("ops", 1),
         ]
         main_task = asyncio.create_task(supervisor.run(stop))
         log.info("worker ready (epoch %d, gateway %s)", epoch, settings.gateway_mode)

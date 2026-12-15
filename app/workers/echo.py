@@ -40,8 +40,9 @@ TRANSIENT_BACKOFF = (timedelta(seconds=10), timedelta(seconds=60))
 def _class(task: Task) -> str:
     """The data class of everything a run records about its task: the echoed title, a model's
     reply, a refusal that quotes it. A task holds the founder's words or text derived from them,
-    so these records are never public, whatever an older task row says."""
-    return "secret" if task.data_class == "secret" else "founder_private"
+    so these records are never public, whatever an older task row says. Fail-closed (S13): any
+    class other than the two known lower ones (unknown, misspelt) is treated as secret."""
+    return "founder_private" if task.data_class in ("public", "founder_private") else "secret"
 
 
 def _emit(

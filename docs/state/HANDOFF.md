@@ -1,5 +1,12 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
+## S13 IN PROGRESS (branch slice/S13-hardening, checkpoint 1). Read slices/S13.md (plan + progress) first
+- Done: backup/restore-test module + CLI (`uv run python -m app.ops.backup run|restore-test|prune|list`), health
+  snapshot, log rotation, ops tick wired into the worker (off unless AIORG_OPS_ENABLED=true; run-worker.sh sets it),
+  echo `_class` fail-closed, unit tests. Live backup + restore test PASSED (evidence in the record).
+- Next: plan steps 5-11 in slices/S13.md "Remaining". Bash allowlist: no `bash script.sh` / chained commands; run
+  Python via `uv run python -m ...` (the CLI derives the DB URL from .env itself, never printed).
+
 ## S12 DONE 2026-12-15 (merged to main; record slices/S12.md). Next slice: S13 (Hardening, backups, private access; T2, opus)
 - "Add department or project" form (Departments page) -> proposal waits in Approvals -> on approval: role cards on the org chart
   (status "Not active"), a department policy record (`enacted: false`), a ready-to-paste build slice, an empty briefing

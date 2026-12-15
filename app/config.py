@@ -49,6 +49,17 @@ class Settings(BaseSettings):
     # fake mode only: a canned coder (a defective first change, then a repair) and canned QA and
     # director replies, so the pipeline can be seen and tested end to end without a model
     fake_coding: bool = False
+    # S13 operations: nightly backup + weekly restore test, health snapshot, log rotation
+    ops_enabled: bool = False  # only the live worker (run-worker.sh): it runs docker on the host
+    backup_dir: str = "/srv/aiorg/backups"  # G7: same disk as the data (no off-machine copy yet)
+    backup_keep_days: int = 14
+    backup_time: str = "03:30"  # UTC, once a day
+    artifacts_dir: str = "/srv/aiorg/artifacts"
+    log_dir: str = "/srv/aiorg/artifacts/logs"
+    log_rotate_bytes: int = 20 * 1024 * 1024
+    log_keep: int = 5
+    pg_container: str = "ai-org-postgres-1"  # the compose service's container (pg_dump runs inside)
+    pg_image: str = "postgres:17-alpine"  # restore tests start a throwaway container from it
 
 
 def get_settings() -> Settings:
