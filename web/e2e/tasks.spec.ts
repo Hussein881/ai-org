@@ -1,7 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { nav } from './helpers'
+import { emptyLedger, nav } from './helpers'
+
+test.beforeEach(emptyLedger)
 
 const SHOTS = '../artifacts/screens/S02'
 const serious = (v: { impact?: string | null }[]) => v.filter((x) => ['serious', 'critical'].includes(x.impact ?? ''))
@@ -22,22 +24,23 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
 
     const title = `Echo ${scheme} ${info.project.name} ${Date.now()}`
+    const own = new RegExp(`^${title}`) // not the plan's "Board review: <title>" task
     await nav(page, info, 'Tasks')
     await expect(page.getByRole('heading', { name: /Done/ })).toBeVisible().catch(() => {})
     await page.getByLabel('Task', { exact: true }).fill(title)
     await page.getByRole('button', { name: 'Assign to CEO' }).click()
-    await expect(page.getByRole('link', { name: new RegExp(title) })).toBeVisible()
+    await expect(page.getByRole('link', { name: own })).toBeVisible()
     await page.screenshot({ path: `${SHOTS}/tasks-${info.project.name}-${scheme}.png` })
 
     // live: the card moves to Done without a refresh
     const done = page.getByRole('region', { name: 'Done' })
-    await expect(done.getByRole('link', { name: new RegExp(title) })).toBeVisible({ timeout: 20_000 })
+    await expect(done.getByRole('link', { name: own })).toBeVisible({ timeout: 20_000 })
     await page.screenshot({ path: `${SHOTS}/tasks-done-${info.project.name}-${scheme}.png` })
     expect(serious((await new AxeBuilder({ page }).analyze()).violations)).toEqual([])
 
     // survives a refresh, and the detail page shows the timeline
     await page.reload()
-    await page.getByRole('link', { name: new RegExp(title) }).click()
+    await page.getByRole('link', { name: own }).click()
     await expect(page.getByRole('heading', { name: title })).toBeVisible()
     await expect(page.getByText('task.created')).toBeVisible()
     await expect(page.getByText('run.finished')).toBeVisible()
@@ -66,7 +69,9 @@ test('CEO card pulses while the task runs', async ({ page }, info) => {
     return true
   })
   expect(res).toBe(true)
-  await expect(page.getByRole('img', { name: 'Status: Working' })).toBeVisible({ timeout: 10_000 })
+  const working = page.getByRole('img', { name: 'Status: Working' })
+  await expect(page.getByRole('button', { name: /CEO/ }).getByRole('img', { name: 'Status: Working' })).toBeVisible({ timeout: 10_000 })
   await page.screenshot({ path: `${SHOTS}/org-working-desktop.png` })
-  await expect(page.getByRole('img', { name: 'Status: Working' })).toBeHidden({ timeout: 20_000 })
+  // the CEO's plan then puts other roles to work; every ring stops in the end
+  await expect(working).toHaveCount(0, { timeout: 20_000 })
 })

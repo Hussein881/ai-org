@@ -30,6 +30,7 @@ from app.db.models import (
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, PromptPart
 from app.org import alerts, notify
+from app.policy import chain
 
 log = logging.getLogger("aiorg.briefing")
 ROLE = "chief-of-staff"
@@ -96,10 +97,20 @@ def _in(col: Any, w: Window) -> Any:
     return (col >= w.start) & (col < w.end)
 
 
+def _title(db: Session, task_id: str | None) -> str:
+    task = db.get(Task, task_id) if task_id else None
+    return tasks.shown_title(task) if task else "a task"
+
+
 @register("decisions", "Decisions needed", 10)
 def _decisions(db: Session, w: Window) -> list[Item]:
     out = [
-        Item(f"Task waiting for you ({t.status.replace('_', ' ')}): {t.title}", "task", t.id, w.end)
+        Item(
+            f"Task waiting for you ({t.status.replace('_', ' ')}): {tasks.shown_title(t)}",
+            "task",
+            t.id,
+            w.end,
+        )
         for t in db.scalars(
             select(Task).where(Task.status.in_(DECISION_STATES)).order_by(Task.updated_at)
         )
@@ -133,7 +144,7 @@ def _exceptions(db: Session, w: Window) -> list[Item]:
             # free-text reason stays on the evidence page, never in briefing/Notion text
             out.append(Item(f"Emergency stop by {e.actor}", "event", e.id, e.created_at))
         elif to in STUCK_STATES:
-            title = db.scalar(select(Task.title).where(Task.id == e.task_id)) or "a task"
+            title = _title(db, e.task_id)
             out.append(
                 Item(f"{title} moved to {str(to).replace('_', ' ')}", "event", e.id, e.created_at)
             )
@@ -160,7 +171,7 @@ def _progress(db: Session, w: Window) -> list[Item]:
         .where(_in(Event.created_at, w), Event.kind.in_(("task.created", "task.status")))
         .order_by(Event.seq)
     ):
-        title = db.scalar(select(Task.title).where(Task.id == e.task_id)) or "a task"
+        title = _title(db, e.task_id)
         if e.kind == "task.created":
             out.append(Item(f"New task: {title}", "event", e.id, e.created_at))
         elif (e.payload or {}).get("to") == "completed":
@@ -172,8 +183,8 @@ def _progress(db: Session, w: Window) -> list[Item]:
 def _blocked(db: Session, w: Window) -> list[Item]:
     return [
         Item(
-            f"{t.title} is {t.status.replace('_', ' ')}"
-            + (f" ({t.status_reason})" if t.status_reason else ""),
+            f"{tasks.shown_title(t)} is {t.status.replace('_', ' ')}"
+            + (f" ({t.status_reason})" if t.status_reason and not tasks.is_secret(t) else ""),
             "task",
             t.id,
             w.end,
@@ -401,7 +412,7 @@ def build(
             action_needed=n_decisions > 0,
         )
         tasks.emit(db, "briefing.written", ROLE, payload={"id": b.id, "trigger": trigger})
-        tasks.emit(db, "message", ROLE, payload={"from": ROLE, "to": "founder"})
+        chain.authorize(db, ROLE, "founder", "briefing")
         db.commit()
         return b
     finally:

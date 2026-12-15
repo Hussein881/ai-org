@@ -57,10 +57,17 @@ class Result:
     usage_id: str
     input_tokens: int | None
     output_tokens: int | None
+    # how many secret-looking spans were removed from the reply. A caller that parses the reply
+    # must refuse it when this is not 0: redaction may have changed its structure (S08)
+    redactions: int = 0
 
 
 class GatewayError(Exception):
     pass
+
+
+class GatewayDisabled(GatewayError):
+    """Gateway mode is `off` (or unknown): no provider may be called."""
 
 
 class RateLimited(GatewayError):
@@ -99,11 +106,17 @@ class AllRoutesFailed(GatewayError):
     """`retryable`: every attempt failed in a way that is safe and worth retrying."""
 
     def __init__(
-        self, message: str = "all routes failed", retryable: bool = False, maybe_sent: bool = False
+        self,
+        message: str = "all routes failed",
+        retryable: bool = False,
+        maybe_sent: bool = False,
+        malformed: bool = False,
     ) -> None:
         super().__init__(message)
         self.retryable = retryable
         self.maybe_sent = maybe_sent  # an attempt may have reached a provider (e.g. a timeout)
+        # a reply ARRIVED but was empty/unparseable: distinct from "no reply, outcome unknown"
+        self.malformed = malformed
 
 
 class Halted(GatewayError):
@@ -115,6 +128,7 @@ class Halted(GatewayError):
 
 
 class Queued(GatewayError):
-    def __init__(self, resets_at: datetime) -> None:
+    def __init__(self, resets_at: datetime, maybe_sent: bool = False) -> None:
         super().__init__(f"queued until {resets_at.isoformat()}")
         self.resets_at = resets_at
+        self.maybe_sent = maybe_sent  # an earlier attempt in this call may have reached a provider

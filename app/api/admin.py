@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import current_session
 from app.core import control, effects
+from app.core.state import InvalidTransitionError
 from app.db.models import Run, Task, WorkerStatus
 from app.db.session import get_db
 from app.gateway.types import utcnow
@@ -122,4 +123,8 @@ def retry(
         raise HTTPException(404, "Task not found")
     if task.status != "failed_execution":
         raise HTTPException(409, "Only failed tasks can be retried")
-    effects.founder_retry(db, task, session["email"])
+    try:
+        effects.founder_retry(db, task, session["email"])
+    except InvalidTransitionError as e:  # e.g. a review whose plan is already with the founder
+        db.rollback()
+        raise HTTPException(409, str(e)) from None

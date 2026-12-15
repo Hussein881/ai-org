@@ -28,9 +28,11 @@ from app.db.models import (
     Role,
     Task,
 )
+from app.gateway.redact import redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, Halted, PromptPart, utcnow
 from app.org import briefing
+from app.policy import chain
 
 log = logging.getLogger("aiorg.chat")
 CHIEF, CEO = "chief-of-staff", "ceo"
@@ -101,12 +103,13 @@ def post(
         if target is None or target.sender == "founder":
             raise BadTarget
         refs = [{"kind": "chat", "id": target.id, "label": "correcting"}]
+    text = redact_text(text.strip())  # stored redacted: tasks and corrections copy it
     recipient = route(text)[0]
     ask = ChatMessage(
         sender="founder",
         recipient=recipient,
         actor=actor,
-        text=text.strip(),
+        text=text,
         status="done",
         refs=refs,
         data_class="founder_private",
@@ -124,7 +127,7 @@ def post(
         data_class="founder_private",
     )
     db.add(reply)
-    tasks.emit(db, "message", actor, payload={"from": "founder", "to": recipient})
+    chain.authorize(db, "founder", recipient, "chat")
     db.commit()
     return ask, reply
 
@@ -392,8 +395,8 @@ def snapshot(db: Session, now: datetime) -> Snapshot:
         add(
             "task",
             t.id,
-            t.title,
-            f"task ({done}) “{t.title[:100]}” status={t.status} assignee={t.assignee} "
+            tasks.shown_title(t),
+            f"task ({done}) “{tasks.shown_title(t)[:100]}” status={t.status} assignee={t.assignee} "
             f"updated {_when(t.updated_at)}",
         )
     last = db.scalar(select(Briefing).order_by(Briefing.created_at.desc()).limit(1))
@@ -523,7 +526,8 @@ def verify(raw: str, snap: Snapshot) -> tuple[str, list[dict[str, str]]] | str:
                 seen.append(snap.refs[k])
     if snap.failed:  # a clean-looking answer must not hide a source that could not be read
         texts.append("(Some record sources could not be read: " + "; ".join(snap.failed) + ".)")
-    return " ".join(texts)[:3000], seen
+    # redacted again: decoding the JSON can reveal a key that was written with escapes
+    return redact_text(" ".join(texts))[:3000], seen
 
 
 def _history(db: Session, upto: int) -> str:
@@ -621,7 +625,8 @@ def answer(
     except GatewayError as e:
         log.info("chat answer fell back: %s", type(e).__name__)
         return _fallback(snap, "The model is not available right now.")
-    checked = verify(res.text, snap)
+    # a reply the gateway had to redact is not parsed: redaction may have changed its structure
+    checked = "secret-looking text in the reply" if res.redactions else verify(res.text, snap)
     if isinstance(checked, str):
         log.warning("chat answer rejected: %s", checked)
         return _fallback(snap, "I could not verify a model-written answer against the records.")
@@ -682,7 +687,7 @@ def process_next(
         return True
     row.text, row.source, row.refs, row.actions = out.text, out.source, out.refs, out.actions
     row.provider, row.model, row.status, row.updated_at = out.provider, out.model, "done", utcnow()
-    tasks.emit(db, "message", row.sender, payload={"from": row.sender, "to": "founder"})
+    chain.authorize(db, row.sender, "founder", "chat")
     tasks.emit(db, "chat.reply", row.sender, payload={"message_id": row.id})
     db.commit()
     return True

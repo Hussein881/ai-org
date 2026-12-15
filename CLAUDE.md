@@ -18,14 +18,18 @@ Pick the lowest tier that honestly fits. When unsure between two, pick the highe
 |---|---|---|---|
 | Examples | docs, copy text, config values, renames, fixtures, dependency patch bumps, CSS tweaks | a feature in one area, a new page, a pipeline step | auth, secrets, sandbox, supervisor/concurrency, policy engine, data migrations that drop data, anything in AUTONOMY "needs founder" |
 | Model | `haiku` subagent | slice model (usually `sonnet`) | `opus` |
-| Plan | none | ≤10 lines in the slice record | written plan **before** code, produced with `feature-dev`'s `code-explorer` + `code-architect` agents (not the `/feature-dev` command); reviewer checks the plan first |
-| Tests | lint + tests touching changed files | targeted tests for the change + slice acceptance tests | targeted + full suite + adversarial/negative tests |
-| Review | none (deterministic checks only) | at slice end, in one pass: Codex + `/code-review` + `find-bugs` (while K20 isn't approved: Codex + `/code-review` + `reviewer` subagent, recorded as review **partial**) | plan review (Codex), then result review: Codex + `/code-review` + `pr-review-toolkit` + `differential-review` |
-| Repair rounds | 1 | 2, +2 per D-042 | 2, +2 per D-042, then escalate per MODEL_POLICY |
+| Plan | none | ≤10 lines in the slice record | ≤30-line written plan in the slice record **before** code (no separate plan review) |
+| Tests | lint + tests touching changed files | targeted tests while working; full suite once before merge | targeted + adversarial/negative tests while working; full suite once before merge |
+| Review | none (deterministic checks only) | `/review-slice` (Claude `reviewer`) once at slice end | `/review-slice` (Claude `reviewer`) once at slice end |
+| Repair rounds | 1 | 2 (verify rounds, see below) | 2 (verify rounds, see below) |
+
+**Test budget (D-047/D-049, founder 2026-12-15).** The full suites (pytest, Playwright) run **exactly once per slice, right before merge** (after the review passes, on the final commit); if that run fails, fix, run the failing tests plus the targeted tests, then the full suite once more. Everything else (building, review fixes) runs only the tests for the changed files plus the class tests. Playwright runs only if `web/` or an API route changed. Never re-run a suite to "double-check" a green run.
+
+**Review budget (D-047).** Round 1 reviews the whole slice diff. Rounds 2 and 3 are **verify rounds**: the reviewer checks that each listed defect is fixed by class and reviews only the repair diff; new findings outside the repair diff are not raised. A defect in code the slice did not change is **pre-existing**: it goes to `plans/post-implementation-checks.md` (serious ones also as a `[ ]` task under S13), never blocks this slice. Maximum 3 review rounds per slice, then D-043.
 
 Skills: use the ones listed on the slice's `Skills:` line (IDs in SETUP §3). Always: `systematic-debugging` when a test fails; `verification-before-completion` before printing `SLICE_DONE`.
 
-**D-042 extra repair rounds:** if the review still fails after the normal rounds and every remaining defect is concrete and small, do up to 2 more repair rounds. Record each round in the slice record.
+**D-042 extra repair rounds:** superseded by D-047 (max 3 review rounds).
 
 **D-043 when repair rounds run out:** classify each open review defect. **Serious** = could save or change wrong data, a security/secrets/auth/sandbox weakness, spending money, sending anything on the founder's behalf, a failing test, or a broken acceptance criterion. **Low** = everything else (edge cases, wording, polish). If all are low: merge, set `[x]`, list each defect under "Accepted residual risks (D-043)" in the slice record with severity and why, add it to `plans/post-implementation-checks.md`, then `SLICE_DONE`. If any is serious: `BLOCKED`. Never relabel a serious defect as low to merge, and never weaken a test or the review.
 
@@ -40,7 +44,7 @@ Skills: use the ones listed on the slice's `Skills:` line (IDs in SETUP §3). Al
 - Use the `context7` plugin for current library docs instead of guessing APIs.
 
 ## Independent review
-- At the end of a T1/T2 slice, run `/review-slice` (see `.claude/commands/review-slice.md`). It runs Codex read-only against the diff, the acceptance criteria and the captured test output, in a separate process with no access to this conversation. If Codex is unavailable, it runs the `reviewer` subagent (opus) in fresh context and records that the review was same-vendor. A **partial** review (find-bugs not yet approved, see FOUNDER_GATES G1) still lets a slice be `[x]`; the record says partial.
+- At the end of a T1/T2 slice, run `/review-slice` (see `.claude/commands/review-slice.md`). It launches the `reviewer` subagent (Claude opus) in fresh context with only an input file (acceptance criteria, test summary, changed files): it reads the diff and **tests** each claim with targeted tests and probes. Codex is not used for review or testing (D-048, founder 2026-12-15). The record names the reviewer as "Claude Opus 5.5, fresh-context subagent".
 - Never describe self-review as independent review. If no independent review ran, the slice record says so and the slice can't be `[x]`.
 
 ## Engineering rules

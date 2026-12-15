@@ -159,7 +159,8 @@ def test_invented_number_is_rejected_for_the_records_digest(db, gw, provs):
     ref = next(r for r in chat.snapshot(db, utcnow()).refs.items() if r[1]["kind"] == "task")[0]
     provs["anthropic_api"].script = [reply_json("Overnight 47 tasks finished.", [ref])]
     _, reply = say(db, gw, "what happened overnight?")
-    assert reply.source == "fallback" and "47" not in reply.text
+    said = re.sub(r"\[\w+:[^\]]*\]", "", reply.text)  # record ids are random hex and may hold "47"
+    assert reply.source == "fallback" and "47" not in said
     assert "Index the docs" in reply.text and reply.refs  # the records themselves, with refs
 
 
@@ -358,6 +359,27 @@ def test_retry_after_a_crash_does_not_duplicate_the_task(db, gw):
     assert len(list(db.scalars(select(Task)))) == 1
 
 
+def test_r11_a_reply_the_gateway_had_to_redact_is_not_parsed(db, gw, provs):
+    """Class: redaction before parsing. Redaction may have changed the reply's structure, so the
+    answer falls back to the records instead of being verified in its redacted form."""
+    secret = "sk-ant-" + "r11chatsecret99"
+    provs["claude_cli"].script = [reply_json(f"Use {secret}.", ["stats:tasks"])]
+    _, reply = say(db, gw, "are you there?")
+    assert reply.source == "fallback" and secret not in reply.text
+    assert "REDACTED" not in reply.text
+
+
+def test_r11_the_founders_message_and_tasks_made_from_it_are_stored_redacted(db, gw, monkeypatch):
+    tail = "q9w8e7r6t5y4u3i2"
+    monkeypatch.setenv("VENDOR_PASSWORD", 'pw\\"' + tail)
+    ask, _ = say(db, gw, f'ask QA to log in with pw\\"{tail} and check the build')
+    task = db.scalar(select(Task))
+    assert task is not None and task.assignee == "qa"
+    assert tail not in ask.text + task.title + task.description
+    chat.act(db, ask, chat.route(ask.text)[1])  # a retry still finds the same task
+    assert len(list(db.scalars(select(Task)))) == 1
+
+
 def test_chat_api_roundtrip_and_persistence(client):
     assert client.post("/api/chat", json={"text": "hi"}).status_code in (401, 403)
     login = client.post(
@@ -419,6 +441,16 @@ def test_a_real_count_cannot_vouch_for_a_made_up_metric():
     assert isinstance(mixed, str) and "777" in mixed
     alone = chat.verify(_claim("Whatever.", ["stats:window"]), snap)
     assert not isinstance(alone, str) and "777" in alone[0]
+
+
+def test_a_secret_written_with_json_escapes_is_redacted_from_the_answer():
+    """The raw reply is redacted as text; decoding the claims can only then reveal such a key."""
+    snap = _snap(task_abc=TASK)
+    tail = "abcdefghijklmnopqrst"
+    raw = _claim("Index the docs is ready with HIDE", ["task:abc"])
+    checked = chat.verify(raw.replace("HIDE", "sk\\u002d" + tail), snap)
+    assert not isinstance(checked, str)
+    assert tail not in checked[0] and "[REDACTED:openai_key]" in checked[0]
 
 
 def test_numbers_keep_sign_and_exponent():

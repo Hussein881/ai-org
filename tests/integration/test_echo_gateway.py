@@ -3,11 +3,13 @@ from datetime import timedelta
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core import tasks
 from app.db.models import Task
 from app.db.session import engine
 from app.gateway.providers.fake import FakeProvider
 from app.gateway.router import Gateway
 from app.gateway.types import ProviderResponse, utcnow
+from app.org.seed import seed_roles
 from app.policy.model_policy import load_model_policy
 from app.workers import echo
 from tests.integration.test_api import _csrf
@@ -20,7 +22,14 @@ def gw(provs=None):
 
 
 def new_task(client, title="hello"):
-    return client.post("/api/tasks", json={"title": title}, headers=_csrf(client)).json()["id"]
+    """A `work` task for the CEO (the one-line ack path). A founder request made through the API is
+    a plan_request since S08, covered by test_planning.py. Logs the client in, as callers expect."""
+    _csrf(client)
+    with Session(engine()) as s:
+        seed_roles(s, "roles")
+        return tasks.create_task(
+            s, title=title, description="", assignee="ceo", actor="f@x.io", kind="work"
+        ).id
 
 
 def test_flag_off_keeps_the_echo(client):

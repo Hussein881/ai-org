@@ -83,12 +83,121 @@ def redact_text(text: str) -> str:
     return redact(text)[0]
 
 
+# Fragments searched for ANYWHERE in a field name reduced to lowercase letters, so every spelling
+# counts ("aws_access_key_id", "accessToken", "sshkey", "Client-Secrets", "passwords"). Matching
+# leans to over-redaction on purpose: a hidden harmless value is a nuisance, a kept secret is not.
+_FRAGMENTS = (
+    "passw",
+    "passphrase",
+    "passcode",
+    "pwd",
+    "secret",
+    "token",
+    "apikey",
+    "accesskey",
+    "privatekey",
+    "authkey",
+    "sshkey",
+    "credential",
+    "sessionid",
+    "cookie",
+    "bearer",
+    "jwt",
+    "authorization",
+    "signature",
+    "mnemonic",
+)
+# short credential words, matched as whole WORDS of the name (split on _ - . space and camelCase,
+# plurals folded): "db_pass", "adminPw", "sentry_dsn", "seed_phrase", "aws_creds", "auth_header"
+_WORDS = frozenset(
+    {
+        "pass",
+        "pw",
+        "pwd",
+        "pin",
+        "otp",
+        "salt",
+        "dsn",
+        "auth",
+        "cred",
+        "seed",
+        "csrf",
+        "priv",
+        "jwt",
+        "secret",
+        "token",
+        "password",
+        "passwd",
+        "credential",
+        "apikey",
+        "privatekey",
+    }
+)
+# a name ending in key/keys is a credential unless it is one of these plain keys
+_PLAIN_KEYS = frozenset(
+    {"key", "keys", "dedupekey", "idempotencykey", "sortkey", "taskkey", "bykey"}
+)
+# usage counters: kept only when the value is a number
+_COUNTERS = frozenset(
+    {
+        "inputtokens",
+        "outputtokens",
+        "maxtokens",
+        "prompttokens",
+        "completiontokens",
+        "totaltokens",
+        "cachedtokens",
+        "reasoningtokens",
+        "cachereadinputtokens",
+        "cachecreationinputtokens",
+        "maxoutputtokens",
+        "tokensin",
+        "tokensout",
+    }
+)
+
+
+def _letters(key: str) -> str:
+    return "".join(c for c in key.lower() if c.isalpha())
+
+
+def is_secret_key(key: str) -> bool:
+    """True if a field NAME may hold a credential, whatever its spelling."""
+    name = _letters(key)
+    if any(f in name for f in _FRAGMENTS):
+        return True
+    words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", key)
+    folded = {
+        w.lower()[:-1]
+        if len(w) > 3 and w.lower().endswith("s") and not w.lower().endswith("ss")
+        else w.lower()
+        for w in words
+    }
+    if folded & _WORDS or name in _WORDS:
+        return True
+    return (name.endswith("key") or name.endswith("keys")) and name not in _PLAIN_KEYS
+
+
+def _secret_field(key: str, value: object) -> bool:
+    if value is None or isinstance(value, bool) or value == "":
+        return False
+    if _letters(key) in _COUNTERS and isinstance(value, int | float):
+        return False
+    return is_secret_key(key)
+
+
 def redact_json(value: object) -> object:
-    """Recursively redact every string inside a JSON-like structure (for persisted payloads)."""
+    """Recursively redact a JSON-like structure (for persisted payloads). Strings are redacted by
+    content; a field whose NAME marks a credential loses its whole value, whatever its shape."""
     if isinstance(value, str):
         return redact_text(value)
     if isinstance(value, dict):
-        return {redact_text(str(k)): redact_json(v) for k, v in value.items()}
+        return {
+            redact_text(str(k)): (
+                "[REDACTED:field]" if _secret_field(str(k), v) else redact_json(v)
+            )
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [redact_json(v) for v in value]
     return value

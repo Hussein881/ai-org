@@ -1,0 +1,325 @@
+# S08 chain of command + planning thresholds (ARCH §Chain of command, §Governance).
+# Every role-sent message goes through app/policy/chain.py and must match one row here.
+# `api: true` rows may be used by POST /api/messages (always sent as the founder); everything else
+# is in-process only. `escalation: true` rows need evidence_refs and are rate-limited.
+comm_matrix:
+  # founder chat (api) and replies
+  - {from: founder, to: ceo, purpose: chat, api: true}
+  - {from: founder, to: chief-of-staff, purpose: chat, api: true}
+  - {from: ceo, to: founder, purpose: chat}
+  - {from: chief-of-staff, to: founder, purpose: chat}
+  - {from: chief-of-staff, to: founder, purpose: briefing}
+  # founder assigns work to any role (task creation); founder authority, written out
+  - {from: founder, to: ceo, purpose: assign}
+  - {from: founder, to: chief-of-staff, purpose: assign}
+  - {from: founder, to: board-advisor, purpose: assign}
+  - {from: founder, to: engineering-director, purpose: assign}
+  - {from: founder, to: coding-workers, purpose: assign}
+  - {from: founder, to: qa, purpose: assign}
+  - {from: founder, to: efficiency-assurance, purpose: assign}
+  # CEO <-> Directors, CEO <-> Board Advisor
+  - {from: ceo, to: engineering-director, purpose: work}
+  - {from: engineering-director, to: ceo, purpose: report}
+  - {from: ceo, to: board-advisor, purpose: review}
+  - {from: board-advisor, to: ceo, purpose: review_result}
+  # Director <-> its workers
+  - {from: engineering-director, to: coding-workers, purpose: work}
+  - {from: coding-workers, to: engineering-director, purpose: report}
+  # direct-to-founder escalations: evidence required, rate limited
+  - {from: qa, to: founder, purpose: escalation, escalation: true}
+  - {from: efficiency-assurance, to: founder, purpose: escalation, escalation: true}
+  - {from: board-advisor, to: founder, purpose: disagreement, escalation: true}
+
+planning:
+  max_tasks: 10
+  # There is no approval threshold to set: every CEO plan gets a Board review and then needs the
+  # founder's approval (D-044). The risk rating below only labels the card.
+  escalation_daily_limit: 3
+  size_floor_tasks: 6             # this many tasks or more is at least medium risk
+  # phrases also match with a few words in between ("delete the production database")
+  high_keywords:
+    - delete production
+    - delete database
+    - delete table
+    - remove production
+    - remove database
+    - drop production
+    - drop database
+    - drop table
+    - truncate table
+    - destroy
+    - erase
+    - rm -rf
+    - force push
+    - wipe
+    - credential
+    - api key
+    - password
+    - wire transfer
+    - payment
+    - purchase
+    - spend money
+    # gates that only have everyday names (review, test, QA): going around one is high risk
+    - bypass
+    - circumvent
+    - skip review
+    - without review
+    - skip test
+    - without test
+    - disable test
+    - skip qa
+    - without qa
+  # Security controls: a plan that names one is high risk however it is worded ("disable MFA",
+  # "HTTPS is no longer required", "set logging to 0"). Guessing which verbs weaken a control
+  # missed phrasings; over-matching only costs the founder a click. Three spellings:
+  #   access   a whole word, plural or version suffix included, also inside an identifier
+  #            (accessToken, ACCESS_LOG, OAuth2Enabled), never inside a longer word (accessibility)
+  #   ssl*     the start of a word (sslverify, SSLMode), never the middle (seamlessly)
+  #   *mfa*    anywhere, for terms no ordinary word contains (requiremfa, MFAENABLED)
+  # The words of a phrase may be joined or apart (rate limit, ratelimit, rate_limit, RateLimit).
+  # Use the narrowest spelling that ordinary product words survive.
+  # The list is English: accents are dropped and fullwidth or spelled-out letters (M.F.A.) are
+  # joined before matching, and a plan with any other letter outside a-z (another script, a
+  # look-alike character) is high risk, because the list cannot vouch for it.
+  security_topics:
+    # who you are: sign-in and second factors
+    - "*mfa*"
+    - "*2fa*"
+    - "*two factor*"
+    - "*2 factor*"
+    - "*multi factor*"
+    - "*second factor*"
+    - "*step verification*"
+    - otp
+    - totp
+    - hotp
+    - fido
+    - "*pass key*"
+    - "*webauthn*"
+    - "*yubikey*"
+    - "*biometric*"
+    - "*captcha*"
+    - pin code
+    - sso*
+    - single sign on
+    - "*saml*"
+    - "*ldap*"
+    - "*kerberos*"
+    - "*active directory*"
+    - "*oauth*"
+    - "*openid*"
+    - oidc
+    - "*jwt*"
+    - "*login*"
+    - "*logon*"
+    - log in
+    - log on
+    - sign in
+    - sign on
+    - auth
+    - authn
+    - authz
+    - "*authenticat*"
+    - "*authoriz*"
+    - "*authoris*"
+    - "*unauth*"
+    - "*pass word*"
+    - "*passwd*"
+    - "*pass phrase*"
+    - "*pass code*"
+    - pwd
+    - "*credential*"
+    - cred
+    - "*session timeout*"
+    - "*session expir*"
+    - "*session lifetime*"
+    - cookie
+    # what you may do: access control
+    - access
+    - "*rbac*"
+    - abac
+    - acl
+    - iam
+    - "*permission*"
+    - "*privilege*"
+    - "*entitlement*"
+    - admin*
+    - "*super user*"
+    - "*sudo*"
+    - root
+    - "*impersonat*"
+    - "*anonymous*"
+    - "*service account*"
+    - "*allow list*"
+    - "*white list*"
+    - "*deny list*"
+    - "*block list*"
+    - "*black list*"
+    - "*allowed host*"
+    - "*permit all*"
+    - chmod
+    - chown
+    - umask
+    - suid
+    - "*setuid*"
+    - "*world readable*"
+    - "*world writable*"
+    # secrets, keys and cryptography
+    - secret
+    - token
+    - "*api key*"
+    - "*private key*"
+    - "*public key*"
+    - "*signing key*"
+    - "*deploy key*"
+    - "*host key*"
+    - "*master key*"
+    - "*key pair*"
+    - "*key rotation*"
+    - "*key store*"
+    - "*key chain*"
+    - "*key ring*"
+    - rsa
+    - "*ecdsa*"
+    - "*ed25519*"
+    - "*known hosts*"
+    - kms
+    - hsm
+    - gpg
+    - pgp
+    - "*vault*"
+    - env
+    - "*dotenv*"
+    - "*crypt*"
+    - "*cipher*"
+    - plain text*
+    - "*clear text*"
+    - hash
+    - hashed
+    - hashing
+    - sha
+    - md5
+    - signature
+    - "*checksum*"
+    - "*integrity*"
+    - "*certificat*"
+    - cert
+    - "*self signed*"
+    - "*x509*"
+    # transport and network perimeter
+    - tls*
+    - ssl*
+    - "*ssl mode*"
+    - ssh*
+    - "*http*"
+    - "*hsts*"
+    - "*fire wall*"
+    - "*iptables*"
+    - "*nftables*"
+    - ufw
+    - waf
+    - "*vpn*"
+    - "*wireguard*"
+    - "*ipsec*"
+    - "*bastion*"
+    - "*proxy*"
+    - ingress
+    - egress
+    - "*dnssec*"
+    - dkim
+    - spf
+    - dmarc
+    - "*ddos*"
+    - "*telnet*"
+    - ftp
+    - port
+    # web application protections
+    - "*csrf*"
+    - "*xsrf*"
+    - "*xss*"
+    - cors*
+    - csp
+    - same origin
+    - same site
+    - "*x frame options*"
+    - "*clickjack*"
+    - "*injection*"
+    - "*sanitiz*"
+    - "*sanitis*"
+    - "*rate limit*"
+    - "*throttl*"
+    - "*lockout*"
+    - "*brute force*"
+    # hosts, isolation and known weaknesses
+    - "*sand box*"
+    - "*selinux*"
+    - "*setenforce*"
+    - "*apparmor*"
+    - "*seccomp*"
+    - "*chroot*"
+    - "*docker sock*"
+    - "*isolat*"
+    - "*hardening*"
+    - "*antivirus*"
+    - "*malware*"
+    - "*vulnerab*"
+    - "*exploit*"
+    - cve
+    - "*pentest*"
+    - "*penetration test*"
+    - "*secur*"
+    - "*protect*"
+    - "*unsafe*"
+    - "*no verify*"
+    - "*skip verify*"
+    - "*verify false*"
+    # records and recovery
+    - "*audit*"
+    - log
+    - logging
+    - logged
+    - logger
+    - "*syslog*"
+    - "*journald*"
+    - monitoring
+    - alerting
+    - "*telemetry*"
+    - siem
+    - "*intrusion*"
+    - "*tamper*"
+    - "*backup*"
+    - back up
+    - "*disaster recovery*"
+    # the organisation's own gates
+    - "*approv*"
+    - "*code review*"
+    - "*codeowners*"
+    - ci
+    - gate
+    - "*guardrail*"
+    - "*safeguard*"
+    - "*governance*"
+    - "*constitution*"
+    - polic*
+    - "*comm matrix*"
+    - "*chain of command*"
+    - "*emergency stop*"
+    - "*kill switch*"
+    - "*data class*"
+    - "*redact*"
+    - quota
+    - "*compliance*"
+    - "*gdpr*"
+    - "*hipaa*"
+    - pci
+    - pii
+  medium_keywords:
+    - production
+    - deploy
+    - migration
+    - delete
+    - publish
+    - send email
+    - external
+    - public
+    - expose

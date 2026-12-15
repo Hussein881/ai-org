@@ -5,12 +5,13 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
-from app.core import control, effects, tasks
+from app.core import control, deps, effects, tasks
 from app.core.state import InvalidTransitionError
 from app.db.models import Role, RoleVersion, Run, Task
 from app.db.session import engine
@@ -18,12 +19,15 @@ from app.gateway.redact import redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import (
     AllRoutesFailed,
+    GatewayDisabled,
     GatewayError,
     Halted,
     PromptPart,
     Queued,
     utcnow,
 )
+from app.org import planning
+from app.policy.chain import ChainOfCommandError
 from app.workers import crash
 from app.workers.lock import ExecutorLock
 
@@ -31,6 +35,28 @@ log = logging.getLogger("aiorg.echo")
 ACTOR = "echo-worker"
 CRASHED = {"abandoned_by": "restart"}  # marks a run that died with its executor
 TRANSIENT_BACKOFF = (timedelta(seconds=10), timedelta(seconds=60))
+
+
+def _class(task: Task) -> str:
+    """The data class of everything a run records about its task: the echoed title, a model's
+    reply, a refusal that quotes it. A task holds the founder's words or text derived from them,
+    so these records are never public, whatever an older task row says."""
+    return "secret" if task.data_class == "secret" else "founder_private"
+
+
+def _emit(
+    db: Session, kind: str, task: Task, run: Run | None, payload: dict[str, Any] | None = None
+) -> None:
+    """The only way this module writes an event (a static test guards that)."""
+    tasks.emit(
+        db,
+        kind,
+        ACTOR,
+        task_id=task.id,
+        run_id=run.id if run is not None else None,
+        payload=payload,
+        data_class=_class(task),
+    )
 
 
 def claim_one(
@@ -53,6 +79,7 @@ def claim_one(
         select(Task)
         .where(Task.status == "ready")
         .where(or_(Task.retry_at.is_(None), Task.retry_at <= utcnow()))
+        .where(deps.claimable())
         .order_by(Task.created_at)
         .limit(1)
         .with_for_update(skip_locked=True)
@@ -67,12 +94,10 @@ def claim_one(
     attempt = (
         db.scalar(select(func.count()).select_from(Run).where(Run.task_id == task.id)) or 0
     ) + 1
-    run = Run(task_id=task.id, attempt=attempt)
+    run = Run(task_id=task.id, attempt=attempt, data_class=_class(task))
     db.add(run)
     db.flush()
-    tasks.emit(
-        db, "run.started", ACTOR, task_id=task.id, run_id=run.id, payload={"attempt": attempt}
-    )
+    _emit(db, "run.started", task, run, {"attempt": attempt})
     tasks.set_role_status(db, task.assignee, "working", task.id)
     if admit is not None and not admit():
         db.rollback()
@@ -86,9 +111,7 @@ def _abandon(db: Session, task: Task, run: Run, reason: str) -> None:
     if not _lock_owned(db, task, run):
         return
     run.status, run.finished_at = "abandoned", utcnow()
-    tasks.emit(
-        db, "run.abandoned", ACTOR, task_id=task.id, run_id=run.id, payload={"reason": reason}
-    )
+    _emit(db, "run.abandoned", task, run, {"reason": reason})
     control.set_idle_if_free(db, task.assignee, task.id)
     db.commit()
 
@@ -111,8 +134,13 @@ def live_reply(db: Session, task: Task, run: Run, gateway: Gateway) -> dict[str,
         PromptPart("role_card", _card_text(db, task.assignee), "public"),
         PromptPart(
             "task",
-            f"Task title: {task.title}\nDetails: {task.description}\n"
-            "Acknowledge this task from the founder in one short sentence.",
+            # a secret task's words never go to a model; the ack says only that it arrived
+            (
+                f"Task title: {tasks.SECRET_TITLE}\n"
+                if tasks.is_secret(task)
+                else f"Task title: {task.title}\nDetails: {task.description}\n"
+            )
+            + "Acknowledge this task from the founder in one short sentence.",
             "founder_private",
             untrusted=True,
         ),
@@ -137,7 +165,7 @@ def live_reply(db: Session, task: Task, run: Run, gateway: Gateway) -> dict[str,
     line = next((x.strip() for x in res.text.splitlines() if x.strip()), "")[:300]
     if not line:
         return {
-            "reply": f"Received: {task.title}",
+            "reply": f"Received: {tasks.shown_title(task)}",
             "provider": res.provider,
             "model": res.model,
             "source": "fallback",
@@ -200,14 +228,7 @@ def _requeue(
     run.status, run.finished_at = run_status, utcnow()
     task.retry_at = resets_at
     db.flush()  # transition() re-reads the task row; unflushed changes would be lost
-    tasks.emit(
-        db,
-        "gateway.queued",
-        ACTOR,
-        task_id=task.id,
-        run_id=run.id,
-        payload={"resets_at": resets_at.isoformat()},
-    )
+    _emit(db, "gateway.queued", task, run, {"resets_at": resets_at.isoformat()})
     tasks.transition(db, task, "ready", actor=ACTOR, commit=False, reason=reason)
     control.set_idle_if_free(db, task.assignee, task.id)
     db.commit()
@@ -219,7 +240,7 @@ def _fail(db: Session, task: Task, run: Run, reason: str) -> None:
         _abandon(db, task, run, "task changed while running")
         return
     run.status, run.finished_at = "failed", utcnow()
-    tasks.emit(db, "run.failed", ACTOR, task_id=task.id, run_id=run.id, payload={"reason": reason})
+    _emit(db, "run.failed", task, run, {"reason": reason})
     tasks.transition(db, task, "failed_execution", actor=ACTOR, commit=False, reason=reason)
     control.set_idle_if_free(db, task.assignee, task.id)
     db.commit()
@@ -238,7 +259,149 @@ def _retry_delay(db: Session, task: Task) -> timedelta | None:
     return TRANSIENT_BACKOFF[min(used or 0, len(TRANSIENT_BACKOFF) - 1)]
 
 
-def finish(db: Session, task: Task, run: Run, gateway: Gateway | None = None) -> None:
+def _planning_failed(db: Session, task: Task, run: Run, reason: str, raw: str = "") -> None:
+    """Caller holds the ownership lock. A plan request is recorded as an invalid plan (no retry:
+    the founder asks again); a failed review sends its plan to the founder (via `transition`)."""
+    if task.kind != "plan_request" or task.status != "running":
+        _fail(db, task, run, reason)
+        return
+    planning.apply_invalid(db, task, reason, raw)
+    run.status, run.finished_at = "failed", utcnow()
+    _emit(db, "run.failed", task, run, {"reason": reason})
+    tasks.transition(db, task, "verifying", actor=ACTOR, commit=False)
+    check = {"kind": "deterministic", "check": "the plan is valid", "passed": False}
+    tasks.transition(
+        db,
+        task,
+        "failed_qa",
+        actor=ACTOR,
+        check_record=check,
+        commit=False,
+        reason=reason,
+    )
+    control.set_idle_if_free(db, task.assignee, task.id)
+    db.commit()
+
+
+def _apply_planning(db: Session, task: Task, run: Run, output: dict[str, str]) -> None:
+    """Parse the reply and apply it in one transaction. Caller holds the ownership lock."""
+    if task.status != "running":
+        _abandon(db, task, run, "task changed while running")
+        return
+    model = f"{output['provider']}:{output['model']}"
+    try:
+        text = planning.reply_text(output)  # refused if the gateway had to redact it
+        if task.kind == "plan_request":
+            plan = planning.apply_plan(db, task, planning.parse_plan(text), model)
+            reply, check_name = plan.summary, "the plan is valid"
+        else:
+            verdict = planning.parse_board(text)
+            planning.apply_review(db, task, verdict, model)
+            reply, check_name = verdict.verdict, "the review is valid"
+    except planning.MalformedPlan as e:
+        _planning_failed(db, task, run, f"malformed output: {e}", output["text"])
+        return
+    except ChainOfCommandError as e:  # the policy refused a hand-off: apply nothing
+        reason = f"refused by policy: {e.detail}"
+        if _lock_owned(db, task, run):
+            _planning_failed(db, task, run, reason, output["text"])
+        return
+    result = {"reply": reply[:2000], "provider": output["provider"], "model": output["model"]}
+    _emit(db, "run.output", task, run, dict(result))
+    tasks.transition(db, task, "verifying", actor=ACTOR, commit=False)
+    run.status, run.result, run.finished_at = "succeeded", dict(result), utcnow()
+    check = {"kind": "deterministic", "check": check_name, "passed": True}
+    tasks.transition(db, task, "completed", actor=ACTOR, check_record=check, commit=False)
+    _emit(db, "run.finished", task, run)
+    control.set_idle_if_free(db, task.assignee, task.id)
+    db.commit()
+    crash.point("after_complete")
+
+
+def finish_planning(db: Session, task: Task, run: Run, gateway: Gateway | None) -> None:
+    """plan_request / board_review: one pinned model call. A request that may have been sent is
+    never sent again, and every failure ends without approval. Caller holds the ownership lock."""
+    saved = effects.latest(db, task.id, effects.MODEL_ACK)
+    if saved is not None and saved.status == "done" and saved.result:
+        _apply_planning(db, task, run, dict(saved.result))  # replay: no second call
+        return
+    if saved is not None and saved.status in ("intent", "unknown"):
+        effects.resolve(db, saved.id, "unknown")
+        _planning_failed(db, task, run, "outcome unknown")
+        return
+    if gateway is None:
+        _planning_failed(db, task, run, "planning unavailable")
+        return
+    crash.point("before_intent")
+    effect_id, run_id = effects.begin(db, task.id, run.id, effects.MODEL_ACK).id, run.id
+    bind = db.get_bind()
+    db.commit()  # the intent is durable before anything is sent
+
+    def run_cancelled() -> bool:
+        with Session(bind) as check:
+            return check.scalar(select(Run.status).where(Run.id == run_id)) != "running"
+
+    output: dict[str, str] = {}
+    queued: Queued | None = None
+    halted: Halted | None = None
+    failure = ""
+    retryable = unknown = False
+    try:
+        output = planning.call(db, task, run_id, gateway, run_cancelled)
+    except Queued as q:
+        queued, unknown = q, q.maybe_sent
+    except Halted as h:
+        halted, unknown = h, h.sent
+    except AllRoutesFailed as e:
+        retryable, unknown = e.retryable, e.maybe_sent and not e.malformed
+        failure = "malformed reply" if e.malformed else "planning unavailable"
+    except planning.RouteNotPinned:
+        failure = "the planning route is not pinned"
+    except planning.WrongProvider:
+        failure = "reply came from an unpinned provider"
+    except GatewayError as e:
+        failure = type(e).__name__
+    if output:
+        db.rollback()
+        # saved on its own, so replayable; stored redacted like every other copy of a reply
+        stored = {**output, "text": planning.stored_reply(output["text"])}
+        effects.resolve(db, effect_id, "done", stored)
+        db.commit()
+        crash.point("after_effect_done")
+
+    if not _lock_owned(db, task, run):
+        return
+    if not output:
+        effects.resolve(db, effect_id, "unknown" if unknown else "failed")
+    stop = control.stop_reason(db)
+    if stop is not None:
+        _cancel_for_stop(db, task, run, stop)
+        return
+    if output:
+        _apply_planning(db, task, run, output)
+    elif unknown:
+        _planning_failed(db, task, run, "outcome unknown")
+    elif halted is not None:
+        _requeue(db, task, run, utcnow())
+    elif queued is not None:
+        _requeue(db, task, run, queued.resets_at, reason="waiting_quota")
+    else:
+        delay = _retry_delay(db, task) if retryable else None
+        if delay is not None:
+            _requeue(
+                db, task, run, utcnow() + delay, run_status="transient", reason="retry_transient"
+            )
+        else:
+            _planning_failed(db, task, run, failure)
+
+
+def finish(
+    db: Session,
+    task: Task,
+    run: Run,
+    gateway: Gateway | None = None,
+    planning_gateway: Gateway | None = None,
+) -> None:
     """Reply (echo, or one real model call for the CEO), run the check, complete.
     Every outcome is written in one transaction under the ownership lock."""
     if not _lock_owned(db, task, run):
@@ -249,6 +412,9 @@ def finish(db: Session, task: Task, run: Run, gateway: Gateway | None = None) ->
     stop = control.stop_reason(db)
     if stop is not None:  # a stop whose second phase has not reached this run yet
         _cancel_for_stop(db, task, run, stop)
+        return
+    if task.kind in planning.PLANNING_KINDS:
+        finish_planning(db, task, run, planning_gateway)
         return
     output: dict[str, str] = {"echo": task.title}
     live = gateway is not None and task.assignee == "ceo"
@@ -321,7 +487,7 @@ def finish(db: Session, task: Task, run: Run, gateway: Gateway | None = None) ->
         return
     output = {k: redact_text(v) for k, v in output.items()}
     try:
-        tasks.emit(db, "run.output", ACTOR, task_id=task.id, run_id=run.id, payload=dict(output))
+        _emit(db, "run.output", task, run, dict(output))
         tasks.transition(db, task, "verifying", actor=ACTOR, commit=False)
         passed = bool(next(iter(output.values())))
         check = {"kind": "deterministic", "check": "reply is non-empty", "passed": passed}
@@ -338,7 +504,7 @@ def finish(db: Session, task: Task, run: Run, gateway: Gateway | None = None) ->
         db.rollback()
         _abandon(db, task, run, "task changed while running")
         return
-    tasks.emit(db, "run.finished", ACTOR, task_id=task.id, run_id=run.id)
+    _emit(db, "run.finished", task, run)
     control.set_idle_if_free(db, task.assignee, task.id)
     db.commit()
     crash.point("after_complete")
@@ -369,7 +535,7 @@ def reconcile(db: Session) -> int:
         crashes = sum(r == CRASHED for r in db.scalars(select(Run.result).where(*counted)))
         saved = effects.latest(db, task.id, effects.MODEL_ACK)
         limit = cap * 2 if saved is not None and saved.status == "done" else cap
-        tasks.emit(db, "run.abandoned", ACTOR, task_id=task.id, payload={"reason": "restart"})
+        _emit(db, "run.abandoned", task, None, {"reason": "restart"})
         if task.status == "running" and crashes >= limit:
             tasks.transition(
                 db, task, "failed_execution", actor=ACTOR, commit=False, reason="crash_loop"
@@ -392,11 +558,9 @@ async def loop() -> None:
     It does nothing unless it holds the executor lock, so it can never compete with the host."""
     settings = get_settings()
     delay = settings.echo_seconds
-    gateway: Gateway | None = None
-    if settings.ceo_live_reply:
-        from app.gateway.factory import build_gateway
+    from app.gateway.factory import build_handles
 
-        gateway = build_gateway()
+    gateway, planner = build_handles()
     lock = ExecutorLock(engine())
     try:
         while True:
@@ -409,13 +573,23 @@ async def loop() -> None:
                     with Session(engine()) as db:
                         epoch = control.bump_epoch(db)
                         reconcile(db)
+                planning.sweep_stranded(sessionmaker(engine()))
                 with Session(engine()) as db:
                     claimed = claim_one(db, epoch=epoch)
                     if claimed is None:
                         await asyncio.sleep(1)
                         continue
                     await asyncio.sleep(delay)
-                    await asyncio.to_thread(finish, db, *claimed, gateway)
+                    step = asyncio.ensure_future(
+                        asyncio.to_thread(finish, db, *claimed, gateway, planner)
+                    )
+                    try:
+                        await asyncio.shield(step)
+                    except asyncio.CancelledError:
+                        # the thread owns the session until it returns; closing it underneath
+                        # raises instead of CancelledError and the loop would carry on
+                        await asyncio.wait([step])
+                        raise
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -437,6 +611,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", required=True)
     ap.parse_args()
+    try:
+        gateway = build_gateway(halted=REGISTRY.halted)
+    except GatewayDisabled:
+        print("gateway is off")
+        raise SystemExit(2) from None
     lock = ExecutorLock(engine())
     if not lock.acquire():
         print("another worker is running; stop aiorg-worker.service first")
@@ -454,7 +633,7 @@ def main() -> None:
                 print("no ready task")
                 return
             task, run = claimed
-            finish(db, task, run, build_gateway(halted=REGISTRY.halted))
+            finish(db, task, run, gateway, gateway)
             db.refresh(task)
             print(f"task {task.id} -> {task.status}")
     finally:

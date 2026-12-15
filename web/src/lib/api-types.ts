@@ -146,6 +146,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Approvals */
+        get: operations["list_approvals_api_approvals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{approval_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_approvals__approval_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -350,6 +384,23 @@ export interface paths {
         get: operations["health_api_health_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Message */
+        post: operations["post_message_api_messages_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -573,6 +624,35 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ApprovalOut */
+        ApprovalOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decided By */
+            decided_by: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            plan: components["schemas"]["PlanDetailOut"];
+            /** Reason */
+            reason: string | null;
+            /** Requested By */
+            requested_by: string;
+            /** Risk */
+            risk: string;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+        };
         /** BriefingDetail */
         BriefingDetail: {
             /**
@@ -780,6 +860,19 @@ export interface components {
              */
             updated_at: string;
         };
+        /** DecisionIn */
+        DecisionIn: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "reject";
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** EventOut */
         EventOut: {
             /** Actor */
@@ -842,6 +935,26 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** MessageIn */
+        MessageIn: {
+            /** Body */
+            body: string;
+            /** Purpose */
+            purpose: string;
+            /** Recipient */
+            recipient: string;
+        };
+        /** MessageOut */
+        MessageOut: {
+            /** Id */
+            id: string;
+            /** Purpose */
+            purpose: string;
+            /** Recipient */
+            recipient: string;
+            /** Sender */
+            sender: string;
+        };
         /** NotifySettings */
         NotifySettings: {
             /**
@@ -874,6 +987,44 @@ export interface components {
              * @default UTC
              */
             timezone: string;
+        };
+        /** PlanDetailOut */
+        PlanDetailOut: {
+            /** Board Alternative */
+            board_alternative: string | null;
+            /** Board Rationale */
+            board_rationale: string | null;
+            /** Board Verdict */
+            board_verdict: string | null;
+            /** Ceo Risk */
+            ceo_risk: string | null;
+            /** Change */
+            change: string | null;
+            /** Id */
+            id: string;
+            /** Request Task Id */
+            request_task_id: string;
+            /** Risk */
+            risk: string | null;
+            /** Risk Reasons */
+            risk_reasons: string[];
+            /** Status */
+            status: string;
+            /** Tasks */
+            tasks: components["schemas"]["PlanTaskOut"][];
+        };
+        /** PlanTaskOut */
+        PlanTaskOut: {
+            /** Assignee */
+            assignee: string;
+            /** Depends On */
+            depends_on: string[];
+            /** Description */
+            description: string;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
         };
         /** ProviderGauge */
         ProviderGauge: {
@@ -978,6 +1129,8 @@ export interface components {
         TaskDetail: {
             /** Assignee */
             assignee: string;
+            /** Blocked By */
+            blocked_by?: string | null;
             /** Check Record */
             check_record: {
                 [key: string]: unknown;
@@ -1006,6 +1159,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Waiting On */
+            waiting_on?: string | null;
         };
         /** TaskIn */
         TaskIn: {
@@ -1026,6 +1181,8 @@ export interface components {
         TaskOut: {
             /** Assignee */
             assignee: string;
+            /** Blocked By */
+            blocked_by?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -1048,6 +1205,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Waiting On */
+            waiting_on?: string | null;
         };
         /** TransitionIn */
         TransitionIn: {
@@ -1281,6 +1440,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertOut"];
+                };
+            };
+        };
+    };
+    list_approvals_api_approvals_get: {
+        parameters: {
+            query?: {
+                state?: "pending" | "decided";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_approvals__approval_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1687,6 +1912,39 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    post_message_api_messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

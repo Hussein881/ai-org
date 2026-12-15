@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core import tasks
 from app.db.models import AuditLog, Run, Task, WorkerControl
+from app.gateway.redact import redact_text
 
 ACTIVE = ("running", "verifying")
 
@@ -99,7 +100,7 @@ def finish_stop(db: Session, actor: str) -> int:
 def request_stop(db: Session, actor: str, reason: str) -> int:
     """Two commits. The first is the admission fence (nothing new can be claimed or spawned);
     the second cancels what was in flight. Startup recovery finishes the second if needed."""
-    reason = reason.strip()[:160] or "requested by founder"
+    reason = redact_text(reason.strip())[:160] or "requested by founder"  # redact, then cut
     db.rollback()
     db.execute(text("set local lock_timeout = '3s'"))
     control = get(db, "update")

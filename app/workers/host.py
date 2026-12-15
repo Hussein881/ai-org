@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.core import control
 from app.db.session import engine
-from app.gateway.factory import build_gateway
+from app.gateway.factory import build_handles
 from app.gateway.procs import REGISTRY, ProcRegistry
 from app.gateway.redact import install_log_redaction, redact_text
 from app.org import constitution
@@ -31,7 +31,7 @@ from app.workers.supervisor import (
 )
 
 log = logging.getLogger("aiorg.worker")
-SCHEMA_HEAD = "0005"
+SCHEMA_HEAD = "0007"
 
 
 def describe(error: BaseException) -> str:
@@ -80,18 +80,27 @@ async def serve(lock: ExecutorLock) -> int:
     if stopped:
         REGISTRY.halt(settings.stop_grace_s)
     watcher = ControlWatcher(settings.database_url, REGISTRY, settings.stop_grace_s)
-    gateway = build_gateway(halted=REGISTRY.halted) if settings.ceo_live_reply else None
-    if gateway is not None:
+    gateway, planner = build_handles(halted=REGISTRY.halted)
+    if settings.gateway_mode == "off" and settings.ceo_live_reply:
+        log.warning("gateway off: live replies ignored")
+    if planner is not None:
         missing = [
             name
-            for name, provider in gateway.providers.items()
-            if gateway.policy.providers[name].enabled and not provider.available()
+            for name, provider in planner.providers.items()
+            if planner.policy.providers[name].enabled and not provider.available()
         ]
         if missing:  # visible in the log instead of silently skipped routes
             log.warning("enabled providers not reachable from this service: %s", ", ".join(missing))
     app = queue.make_app(settings.database_url)
     supervisor = Supervisor(
-        settings, engine(), app, gateway, epoch, REGISTRY, control_stale=watcher.stale_for
+        settings,
+        engine(),
+        app,
+        gateway,
+        epoch,
+        REGISTRY,
+        control_stale=watcher.stale_for,
+        planning_gateway=planner,
     )
     queue.bind(supervisor)
     stop = asyncio.Event()

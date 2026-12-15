@@ -16,8 +16,11 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
+    inspect,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import Session as OrmSession
 
 
 def _now() -> datetime:
@@ -94,6 +97,70 @@ class Task(_Row, Base):
     retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     status_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), default="work")  # work|plan_request|board_review
+    plan_id: Mapped[str | None] = mapped_column(ForeignKey("plans.id"), nullable=True, index=True)
+
+
+class Plan(_Row, Base):
+    """A CEO plan (S08). Children are tasks with plan_id; nothing runs until status is approved."""
+
+    __tablename__ = "plans"
+    request_task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), unique=True)
+    review_task_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24)
+    )  # invalid|in_review|awaiting_founder|approved|rejected
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    raw_excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    body: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    ceo_risk: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    risk: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    change: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    risk_reasons: Mapped[list[str]] = mapped_column(JSON, default=list)
+    board_verdict: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    board_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+    board_alternative: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ceo_model: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    board_model: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    policy_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TaskDependency(Base):
+    __tablename__ = "task_dependencies"
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), primary_key=True)
+    depends_on_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), primary_key=True)
+
+
+class Approval(_Row, Base):
+    """Founder approval queue. One pending row per plan (partial unique index)."""
+
+    __tablename__ = "approvals"
+    kind: Mapped[str] = mapped_column(String(16))  # plan|decision
+    plan_id: Mapped[str] = mapped_column(ForeignKey("plans.id"))
+    title: Mapped[str] = mapped_column(String(200))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    risk: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|approved|rejected
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_by: Mapped[str] = mapped_column(String(64))
+    decided_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Message(_Row, Base):
+    """Role-to-role traffic that passed the comm_matrix (founder chat stays in chat_messages)."""
+
+    __tablename__ = "messages"
+    sender: Mapped[str] = mapped_column(String(64))
+    recipient: Mapped[str] = mapped_column(String(64))
+    purpose: Mapped[str] = mapped_column(String(32))
+    body: Mapped[str] = mapped_column(Text, default="")
+    task_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    plan_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    evidence_refs: Mapped[list[str]] = mapped_column(JSON, default=list)
+    escalation: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Run(_Row, Base):
@@ -287,3 +354,31 @@ class Correction(_Row, Base):
     message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # the chat message
     target_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # what it corrects
     status: Mapped[str] = mapped_column(String(16), default="recorded")
+
+
+# ---- storable text ------------------------------------------------------------------
+# Postgres stores neither NUL nor lone surrogates (in text or JSON). Untrusted strings reach many
+# writers (audit, events, messages, plans), so they are made storable once, at flush, for every
+# row: no writer can forget it and no rejection audit fails to commit because of one character.
+
+
+def storable(value: object) -> object:
+    if isinstance(value, str):
+        return value.replace("\x00", "�").encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, dict):
+        return {storable(k): storable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [storable(v) for v in value]
+    return value
+
+
+@event.listens_for(OrmSession, "before_flush")
+def _make_storable(session: OrmSession, _ctx: object, _instances: object) -> None:
+    for obj in (*session.new, *session.dirty):
+        state = inspect(obj)
+        for attr in state.mapper.column_attrs:
+            value = state.dict.get(attr.key)  # loaded values only: never triggers a load
+            if isinstance(value, str | dict | list):
+                clean = storable(value)
+                if clean != value:
+                    setattr(obj, attr.key, clean)

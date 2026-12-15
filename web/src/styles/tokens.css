@@ -120,6 +120,12 @@
   * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 
+/* Escalations flash red (1.7 Hz, under the 3 Hz flash limit; opacity only). With reduced motion
+   the rule above leaves a steady red line or border. */
+@keyframes escalation-flash { 50% { opacity: 0.25; } }
+.react-flow__edge.edge-escalation { animation: escalation-flash 0.6s ease-in-out 6; }
+.escalating { border-color: var(--status-blocked); box-shadow: 0 0 0 1px var(--status-blocked); }
+
 /* Every link gets a visible keyboard focus ring, not only shadcn controls. */
 @layer base {
   a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 2px; }

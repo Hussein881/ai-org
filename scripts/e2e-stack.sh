@@ -24,8 +24,13 @@ ENV
     docker compose -p aiorg-e2e --env-file "$D/e2e.env" up -d --build --wait >/dev/null
     [[ -f $D/worker.pid ]] && kill "$(cat "$D/worker.pid")" 2>/dev/null || true
     pgpw=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$D/e2e.env")
-    (AIORG_DATABASE_URL="postgresql+psycopg://aiorg:${pgpw}@127.0.0.1:55434/aiorg" AIORG_GATEWAY_MODE=fake \
-      PYTHONUNBUFFERED=1 exec .venv/bin/python -m app.workers.host) > "$D/worker.log" 2>&1 &
+    # A worker pauses claude_cli (even the fake one) while build-runner is active, so the suite
+    # would depend on what this machine is doing. The pause itself is covered by gateway tests.
+    mkdir -p "$D/bin"
+    printf '#!/bin/sh\necho inactive\n' > "$D/bin/systemctl"
+    chmod 0755 "$D/bin/systemctl"
+    (PATH="$PWD/$D/bin:$PATH" AIORG_DATABASE_URL="postgresql+psycopg://aiorg:${pgpw}@127.0.0.1:55434/aiorg" AIORG_GATEWAY_MODE=fake \
+      AIORG_FAKE_PLANNING=true PYTHONUNBUFFERED=1 exec .venv/bin/python -m app.workers.host) > "$D/worker.log" 2>&1 &
     echo $! > "$D/worker.pid"
     # the fake provider has a 5h call limit: start each run with an empty ledger
     docker exec aiorg-e2e-postgres-1 psql -U aiorg -d aiorg -qc "delete from model_usage; delete from provider_quota;"

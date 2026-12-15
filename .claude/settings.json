@@ -113,7 +113,9 @@
       "Bash(wc:*)",
       "Bash(jq:*)",
       "Bash(docker inspect:*)",
-      "Bash(git worktree:*)"
+      "Bash(git worktree:*)",
+      "Bash(bash scripts/test-db.sh:*)",
+      "Bash(scripts/test-db.sh:*)"
     ],
     "deny": [
       "Bash(su)",

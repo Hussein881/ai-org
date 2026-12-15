@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cmd=${1:?usage: gateway-host.sh smoke|echo [args]}; shift
 . scripts/host-env.sh
-export AIORG_GATEWAY_MODE=live
+export AIORG_GATEWAY_MODE="${AIORG_GATEWAY_MODE:-live}"
 case $cmd in
   smoke) exec .venv/bin/python -m app.gateway.cli smoke "$@" ;;
   echo)  exec .venv/bin/python -m app.workers.echo --once ;;
