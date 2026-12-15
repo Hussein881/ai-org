@@ -164,15 +164,15 @@ Skills: plan K4 · K15 K16 · review K2 K3 K19 · finish K18 (incl. TDD)  (IDs i
 **Acceptance:** seeded trivial feature implemented, tested, committed on a branch; deliberately defective change rejected, repaired, re-verified; worker cannot read `/srv/aiorg/secrets` or another worktree (test); retry exhaustion → `failed_qa`, never `completed`.
 **What you'll see:** assign "add a feature to <toy repo>" and watch Engineering → worker → QA on the chart, with the diff and verdict.
 
-### S10: Founder corrections become policy, with a weekly review `[ ]`
+### S10: Founder corrections become policy, with a weekly review `[x]`
 Tier T1 · Model `sonnet` · Review `reviewer` (Claude, D-048) · Depends S08
 Founder gate: G6a (P-4 Notion approvals; if YES, also read CHANGES.md §P-4)
 Read: ARCH §Governance §Memory
 Skills: K9 K11 K15 K16 · review K2 K20 · finish K18  (IDs in SETUP §3)
-- [ ] Versioned `policies` with diff view and one-click revert.
-- [ ] "Correct this" on decisions, classifications, messages, briefing items → Chief of Staff drafts a policy or Constitution diff → applied as new version approved by the correction → founder notified with the diff.
-- [ ] Later prompts cite the policy version; CEO major/minor misclassification corrected by founder updates the classification rule.
-- [ ] (from S11) Weekly review, scheduled (default Sunday 18:00): Chief of Staff writes one page from the ledger and events (QA failure rate, repairs, quota use, corrections, escalations) with up to 3 proposed improvements; each proposal goes to the approvals queue. No multi-role meeting, no pgvector (D-047).
+- [x] Versioned `policies` with diff view and one-click revert.
+- [x] "Correct this" on decisions, classifications, messages, briefing items → Chief of Staff drafts a policy or Constitution diff → applied as new version approved by the correction → founder notified with the diff. (Constitution lines wait for approval, D-051; no button for agent-to-agent messages: accepted low.)
+- [x] Later prompts cite the policy version; CEO major/minor misclassification corrected by founder updates the classification rule.
+- [x] (from S11) Weekly review, scheduled (default Sunday 18:00): Chief of Staff writes one page from the ledger and events (QA failure rate, repairs, quota use, corrections, escalations) with up to 3 proposed improvements; each proposal goes to the approvals queue. No multi-role meeting, no pgvector (D-047).
 **Acceptance:** a correction changes the next run's behavior in a test (e.g. "leave quota status out of the briefing unless a provider is above 80%" changes the next briefing); revert restores prior version; agents cannot change governance by themselves; the weekly review runs from the scheduler with real numbers and its proposals need founder approval.
 **What you'll see:** "Correct this" buttons, a Policies page showing your corrections as versions, and a Sunday review page.
 
