@@ -8,7 +8,7 @@
   NOT live until the deploy below. Lows in plans/post-implementation-checks.md. Next: parallel pytest task, then S09.
 - **New process (D-047, read CLAUDE.md):** full suites at most twice per slice; verify rounds review only the repair
   diff; pre-existing defects go to post-implementation-checks / S13; max 3 review rounds. S11 merged into S10.
-- Full pytest ~12 min (run_in_background, timeout 7200000), e2e ~6 min. Standing rule D-045
+- Full pytest: `bash scripts/test-db.sh -q -n 4` ~7 min (template DB per test + 4 workers), e2e ~6 min. Standing rule D-045
 - **S08 deploy (founder, after merge), in this order. Never migrate while the old worker runs: it ignores the new
   dependency gates.** (1) `sudo -n systemctl stop aiorg-worker.service` (2) `docker compose up -d --build`
   (applies migrations 0006 + 0007, rebuilds the dashboard) (3) `sudo -n systemctl start aiorg-worker.service`.
