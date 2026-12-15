@@ -4,11 +4,8 @@
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md). Nothing pushed (no remote use yet)
 - Done: S00-S05 `[x]` (S06 in Project backlog), tag phase-b-done. S05 live: daily briefing 06:30 UTC to Notion Inbox
 - S05b `[x]` (review partial), S07 `[x]` via D-043 (Codex FAIL, 4 lows accepted). Merged; S07 not live (migration 0006)
-- **S08 `[~]` (2026-12-15, D-047 process reset):** supervisor fixed all 4 r13 serious classes directly (plan-row
-  class; secret titles out of chat/briefing/echo via `tasks.shown_title`; field-name-aware `redact_json`; flush-time
-  NUL/surrogate cleaning for every row in `app/db/models.py`), tests in tests/integration/test_s08_classes.py.
-  Next: Claude `reviewer` verify round 14 (D-048: no Codex) (input artifacts/review/S08-input14.md). PASS/lows only -> merge per D-043. FAIL ->
-  verify round 15 (last), then D-043.
+- **S08 `[x]` merged 2026-12-15** (Claude reviewer r18 PASS_WITH_NOTES; full pytest 915 passed, e2e 29 + 1 skip).
+  NOT live until the deploy below. Lows in plans/post-implementation-checks.md. Next: parallel pytest task, then S09.
 - **New process (D-047, read CLAUDE.md):** full suites at most twice per slice; verify rounds review only the repair
   diff; pre-existing defects go to post-implementation-checks / S13; max 3 review rounds. S11 merged into S10.
 - Full pytest ~12 min (run_in_background, timeout 7200000), e2e ~6 min. Standing rule D-045

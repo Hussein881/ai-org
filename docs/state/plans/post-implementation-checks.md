@@ -40,3 +40,11 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - chat.py `verify()`: `[:3000]` can cut a verified number. Fix: cap per-claim length before verifying.
 - chat.py `_create`: identical messages queued together give one task, both replies name it. Fix: dedupe on the founder message id, not the text.
 - Apply migration 0006 and rebuild the dashboard/worker before relying on chat live.
+
+## S08 accepted lows (D-043, 2026-12-15)
+- Flush-time storable cleaning (app/db/models.py) covers ORM rows only; Core insert()/update() bypass it (constants only today).
+- Field-name redaction over-redacts harmless names containing a credential fragment (e.g. prompt_tokens_details); name gaps are defense-in-depth only now that model-chosen keys are never stored.
+- Approve dialog counts cancelled children (ApprovalsPage.tsx:67); chat "approve" misses pending plan approvals (chat.py:241).
+- Invalid CEO/Board replies keep no debugging excerpt (only the error).
+- Earlier S08 lows: pulse e2e can pass in a gap; invalid plan request has no alert/Failed entry; Retry on a failed Board review answers 409; broad LookupError/ValueError catch in approvals API; some failures only logged; audit actor `founder`, not email; parked board_review not treated as dead; CEO planning capped 12/day; word list can under-label risk; old rows keep their data class; `assignment` redaction pattern eats a closing quote.
+- Pre-existing: echo.py `_class` marks secret only on exact "secret" (not fail-closed for unknown classes) -> S13.
