@@ -212,3 +212,67 @@ def test_audit_scans_rotated_logs_and_prints_no_value(tmp_path: Path, capsys) ->
             assert secrets_audit.main(["--no-git", "--no-db"]) == 1
     out = capsys.readouterr().out
     assert "a.log:2\tanthropic_key" in out and "Q7f" not in out and "a1B2" not in out
+
+
+# ---- deploy rehearsal / rollback (app.ops.rehearse), docker faked ----------------------------
+class _FakeDocker:
+    def __init__(self, counts: list[tuple[dict[str, int], str]], new_running: bool = True) -> None:
+        self.calls: list[list[str]] = []
+        self.counts = iter(counts)
+        self.new_running = new_running
+
+    def docker(self, args: list[str], **_: object) -> str:
+        self.calls.append(args)
+        if args[:2] == ["inspect", "-f"]:
+            return "true" if self.new_running or "-old-" in args[-1] else "false"
+        return ""
+
+    def started(self) -> list[str]:
+        return [a[a.index("--name") + 1] for a in self.calls if a[0] == "run"]
+
+    def removed(self) -> list[str]:
+        return [a[-1] for a in self.calls if a[:2] in (["rm", "-f"], ["network", "rm"])]
+
+
+def _rehearse(monkeypatch, fake: _FakeDocker):
+    from app.ops import rehearse
+
+    monkeypatch.setattr(rehearse, "_docker", fake.docker)
+    monkeypatch.setattr(rehearse, "_wait_ready", lambda name: None)
+    monkeypatch.setattr(rehearse, "verify_files", lambda s: None)
+    monkeypatch.setattr(rehearse, "restore_into", lambda c, s: None)
+    monkeypatch.setattr(rehearse, "counts_in", lambda c, t: next(fake.counts))
+    manifest = {"tables": {"a": 2, "b": 1}, "revision": "0005"}
+    s = backup.BackupSet(Path("/x"), "20261215T000000Z", manifest)
+    return lambda: rehearse.rehearse(s, "new:img", "old:img", "postgres:17-alpine")
+
+
+BASE = ({"a": 2, "b": 1}, "0005")
+
+
+def test_rehearsal_deploys_rolls_back_and_cleans_up(monkeypatch) -> None:
+    fake = _FakeDocker([BASE, ({"a": 3, "b": 1}, "0010"), BASE])
+    steps = _rehearse(monkeypatch, fake)()
+    assert [s["step"] for s in steps] == ["restore", "deploy", "rollback"]
+    assert steps[1]["revision"] == "0010" and steps[2]["revision"] == "0005"
+    assert all(n in fake.removed() for n in fake.started())  # every container removed
+    assert any(c[:2] == ["network", "rm"] for c in fake.calls)
+    runs = [c for c in fake.calls if c[0] == "run"]
+    assert not any("-p" in c or "--publish" in c for c in runs)  # nothing published
+
+
+@pytest.mark.parametrize(
+    ("counts", "running", "match"),
+    [
+        ([BASE, ({"a": 1, "b": 1}, "0010")], True, "lost rows in: a"),
+        ([BASE], False, "exited before"),
+        ([BASE, BASE, ({"a": 2, "b": 0}, "0005")], True, "after rollback"),
+        ([({"a": 2, "b": 1}, "0004")], True, "differs from the backup manifest"),
+    ],
+)
+def test_rehearsal_fails_loudly_and_always_cleans_up(monkeypatch, counts, running, match) -> None:
+    fake = _FakeDocker(counts, new_running=running)
+    with pytest.raises(backup.BackupError, match=match):
+        _rehearse(monkeypatch, fake)()
+    assert fake.started() and all(n in fake.removed() for n in fake.started())
+    assert any(c[:2] == ["network", "rm"] for c in fake.calls)

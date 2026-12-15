@@ -300,6 +300,57 @@ def _wait_ready(name: str) -> None:
     raise BackupError("the restore-test Postgres did not start")
 
 
+def counts_in(container: str, tables: list[str]) -> tuple[dict[str, int], str | None]:
+    """Row count of each table and the Alembic revision, read inside a Postgres container. A
+    table that no longer exists makes the query fail (BackupError)."""
+    out = _docker(
+        [
+            "exec",
+            container,
+            "psql",
+            "-U",
+            "aiorg",
+            "-d",
+            "aiorg",
+            "-At",
+            "-F",
+            "|",
+            "-c",
+            _count_sql(tables) + REVISION_SQL,
+        ],
+        timeout=600,
+    )
+    got: dict[str, int] = {}
+    revision = None
+    for line in out.splitlines():
+        if line.startswith("alembic:"):
+            revision = line.removeprefix("alembic:")
+        elif "|" in line:
+            table, n = line.rsplit("|", 1)
+            got[table] = int(n)
+    return got, revision
+
+
+def restore_into(container: str, s: BackupSet) -> None:
+    with (s.path / DUMP).open("rb") as f:
+        _docker(
+            [
+                "exec",
+                "-i",
+                container,
+                "pg_restore",
+                "-U",
+                "aiorg",
+                "-d",
+                "aiorg",
+                "--no-owner",
+                "--exit-on-error",
+            ],
+            stdin=f,
+            timeout=DUMP_TIMEOUT_S,
+        )
+
+
 def restore_test(s: BackupSet, settings: Settings) -> dict[str, Any]:
     """Restores the set into a fresh, throwaway Postgres container and compares every table's
     row count and the Alembic revision with the manifest. The container is always removed."""
@@ -329,54 +380,14 @@ def restore_test(s: BackupSet, settings: Settings) -> dict[str, Any]:
     )
     try:
         _wait_ready(name)
-        with (s.path / DUMP).open("rb") as f:
-            _docker(
-                [
-                    "exec",
-                    "-i",
-                    name,
-                    "pg_restore",
-                    "-U",
-                    "aiorg",
-                    "-d",
-                    "aiorg",
-                    "--no-owner",
-                    "--exit-on-error",
-                ],
-                stdin=f,
-                timeout=DUMP_TIMEOUT_S,
-            )
+        restore_into(name, s)
         expected: dict[str, int] = s.manifest["tables"]
-        out = _docker(
-            [
-                "exec",
-                name,
-                "psql",
-                "-U",
-                "aiorg",
-                "-d",
-                "aiorg",
-                "-At",
-                "-F",
-                "|",
-                "-c",
-                _count_sql(sorted(expected)) + REVISION_SQL,
-            ],
-            timeout=600,
-        )
+        got, revision = counts_in(name, sorted(expected))
     finally:
         try:
             _docker(["rm", "-f", name], timeout=60)
         except BackupError:
             pass
-    got: dict[str, int] = {}
-    revision = None
-    for line in out.splitlines():
-        if line.startswith("alembic:"):
-            revision = line.removeprefix("alembic:")
-        elif "|" in line:
-            table, n = line.rsplit("|", 1)
-            got[table] = int(n)
     wrong = sorted(t for t in expected if got.get(t) != expected[t])
     if wrong:
         raise BackupError(
