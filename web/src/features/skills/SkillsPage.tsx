@@ -40,7 +40,8 @@ function Row({ s }: { s: SkillEntry }) {
 export function SkillsPage() {
   const q = useQuery({ queryKey: ['skills'], queryFn: api.skills })
   return (
-    <div className="h-full overflow-y-auto">
+    // nothing inside is interactive, so the scrolling page itself takes focus (keyboard scrolling)
+    <div tabIndex={0} role="region" aria-label="Skills registry" className="h-full overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-6 md:px-8">
         <PageHeader
           title="Skills"

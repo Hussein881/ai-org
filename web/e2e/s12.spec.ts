@@ -32,11 +32,24 @@ for (const scheme of ['light', 'dark'] as const) {
     mkdirSync(SHOTS, { recursive: true })
     const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}-${scheme}.png` })
     const problems: string[] = []
-    page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.text().includes('401 (Unauthorized)') && problems.push(m.text()))
+    // the 422 is the refusal this spec provokes on purpose (work for an inactive department)
+    page.on(
+      'console',
+      (m) =>
+        ['error', 'warning'].includes(m.type()) &&
+        !m.text().includes('401 (Unauthorized)') &&
+        !m.text().includes('422 (Unprocessable Entity)') &&
+        problems.push(m.text()),
+    )
     page.on('pageerror', (e) => problems.push(e.message))
     await page.emulateMedia({ colorScheme: scheme })
     await page.addInitScript((s) => localStorage.setItem('theme', s), scheme)
     await login(page)
+    // desktop draws the org chart as buttons, the phone lists them
+    const roleCard = (name: string) =>
+      isPhone(info)
+        ? page.getByRole('list', { name: 'Roles' }).getByRole('button', { name: new RegExp(name) })
+        : page.getByRole('button', { name: new RegExp(name) })
     const noOverflow = async () =>
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
 
@@ -64,11 +77,11 @@ for (const scheme of ['light', 'dark'] as const) {
 
     // not on the org chart before approval
     await nav(page, info, 'Org chart')
-    await expect(page.getByText('Founder', { exact: true }).first()).toBeVisible()
-    await expect(page.getByText('Lab Lead')).toHaveCount(0)
+    await expect(roleCard('CEO')).toBeVisible()
+    await expect(roleCard('Lab Lead')).toHaveCount(0)
 
     // approve it
-    await nav(page, info, 'Approvals')
+    await nav(page, info, /^Approvals/) // the link's name also carries the pending count
     const card = page.getByRole('article', { name: 'Add department: Fixture Lab' })
     await expect(card).toContainText('New department or project')
     await expect(card).toContainText('Lab Lead')
@@ -92,8 +105,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
     // its card is on the org chart, marked not active
     await nav(page, info, 'Org chart')
-    await expect(page.getByText('Lab Lead').first()).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByText('Not active').first()).toBeVisible()
+    await expect(roleCard('Lab Lead')).toBeVisible({ timeout: 15_000 })
+    await expect(roleCard('Lab Lead')).toContainText('Not active')
     await shot('org')
     await axe(page)
 
