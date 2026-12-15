@@ -24,6 +24,7 @@ from app.gateway.types import ProviderError
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = "main"
 MAX_BUNDLE = 50_000_000
+MAX_TREE = 50_000_000
 MAX_DIFF = 200_000
 MAX_TEST_OUTPUT = 4000
 GIT_TIMEOUT_S = 60.0
@@ -162,7 +163,22 @@ def export_head(s: Settings, task_id: str) -> str:
             ],
             bare,
         )
-    return git(["rev-parse", f"refs/heads/{branch}"], bare).decode().strip()
+    sha = git(["rev-parse", f"refs/heads/{branch}"], bare).decode().strip()
+    if tree_size(bare, sha) > MAX_TREE:  # a small bundle can still unpack huge (compression)
+        git(["update-ref", "-d", f"refs/heads/{branch}"], bare)
+        raise WorkspaceError("the work is too large to review (over 50 MB of files)")
+    return sha
+
+
+def tree_size(bare: Path, sha: str) -> int:
+    """Total size of the files in commit `sha`, read from the trusted repository."""
+    out = git(["ls-tree", "-r", "-l", "-z", sha], bare)
+    total = 0
+    for entry in out.split(b"\0"):
+        meta = entry.split(b"\t", 1)[0].split()
+        if len(meta) == 4 and meta[3].isdigit():  # mode type object size (blobs only)
+            total += int(meta[3])
+    return total
 
 
 def ahead_of_main(s: Settings, sha: str) -> tuple[bool, int]:

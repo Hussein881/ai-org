@@ -1,18 +1,19 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## S09 IN PROGRESS (branch slice/S09-engineering-pipeline, WIP commit 25c42fd; plan in slices/S09.md)
-Built (untested beyond a manual probe): app/engineering/{sandbox,workspace,pipeline,fake_coder}.py, gateway
-`workspace=` (coder role only, ClaudeCli tools mode), migration 0008 (qa_reviews, tasks.parent_id), QA gate in
-tasks.transition (kind code), founder->engineering-director = kind `engineering`, echo.finish dispatch, governance
-rows, fixtures/toy_repo, settings (workspaces_dir, fake_coding, coder_*). Remaining, in order:
-1. MUST FIX (security hook, valid): sandbox binds ~/.claude rw -> coder could plant hooks/settings that build
-   sessions run unsandboxed. Use `--ro-bind ~/.claude` + throwaway writes (`bwrap --tmp-overlay` if supported, else
-   per-run temp config dir), a temp COPY of ~/.claude.json; keep hidden dirs. Coder sees CLI creds: document.
-   Try slirp4netns `--disable-host-loopback` for the coder's network (else residual risk, D-050). Cap tree size
-   (`git ls-tree -r -l` sum ≤50 MB) after fetch, before diff/archive.
-2. Add D-050 to DECISIONS (bwrap instead of aiorg-coder: no sudo; optional founder root step in slice record).
-3. Tests (tests/integration/test_engineering.py + tests/unit/test_sandbox.py): sandbox isolation (sibling ws,
-   outside file, /srv/aiorg, build repo, /run/user, ro /usr, no net in tests), ClaudeCli workspace argv allowlist,
+## S09 IN PROGRESS (branch slice/S09-engineering-pipeline; plan in slices/S09.md)
+Built: app/engineering/{sandbox,workspace,pipeline,fake_coder}.py, gateway `workspace=` (coder role only),
+migration 0008 (qa_reviews, tasks.parent_id), QA gate in tasks.transition (kind code), founder->engineering-director
+= kind `engineering`, echo.finish dispatch, governance rows, fixtures/toy_repo, settings.
+DONE session 2: (1) sandbox fix: ~/.claude via `--overlay-src/--tmp-overlay` (writes vanish), per-run temp HOME with
+a `.claude.json` copy minus `projects`, slirp4netns `--disable-host-loopback` net (info-fd/block-fd; resolv.conf ->
+10.0.2.3), ClaudeCli workspace path now calls `sandbox.run(network=True, claude_runtime=True)` (subproc.py back to
+main's). Live probe OK: `claude -p` works inside, DNS ok, host loopback blocked, overlay doesn't leak. `--max-turns`
+is a hidden but accepted CLI flag (checked). Tree-size cap `workspace.tree_size` ≤50 MB after fetch (ref deleted).
+(2) D-050 in DECISIONS. (3a) tests/unit/test_sandbox.py: 11 pass (isolation, overlay, net, timeout, argv allowlist).
+Remaining, in order:
+3. tests/integration/test_engineering.py (pattern: tests/integration/test_planning.py `scripted`/`run_next`; fake
+   provider `script` accepts callables get `req.workspace`; set AIORG_WORKSPACES_DIR=tmp_path via monkeypatch;
+   routes: coding-workers claude_cli, qa codex_cli, director anthropic_api): tree-size cap,
    WorkspaceRefused for non-coder role, fake coder: defective -> rejected -> repaired -> completed on branch;
    3 fails -> failed_qa never completed; question -> awaiting_info -> answer task -> ready -> done; completion
    without passing QA refused (transition + API); 0008 up/down. Fake provider scripts get `req.workspace`.

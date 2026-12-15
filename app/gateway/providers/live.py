@@ -80,15 +80,23 @@ class ClaudeCli:
 
     def call(self, req: ProviderRequest) -> ProviderResponse:
         _precheck()
-        argv, workdir = self.argv(req), None
-        if req.workspace is not None:
+        if req.workspace is None:
+            code, out, err = run_cli(self.argv(req), req.prompt, req.timeout_s)
+        else:
             from app.engineering import sandbox  # deferred: engineering imports gateway modules
 
-            if not sandbox.available():
-                raise sandbox.SandboxUnavailable()
-            workdir = req.workspace.path
-            argv = sandbox.argv(workdir, argv, network=True, claude_runtime=True)
-        code, out, err = run_cli(argv, req.prompt, req.timeout_s, workdir)
+            # sandboxed: own clone only, throwaway CLI config, network without host loopback
+            bcode, bout, berr = sandbox.run(
+                req.workspace.path,
+                self.argv(req),
+                timeout_s=req.timeout_s,
+                network=True,
+                claude_runtime=True,
+                stdin=req.prompt.encode(),
+            )
+            code = bcode
+            out = bout.decode("utf-8", errors="replace")
+            err = berr.decode("utf-8", errors="replace")
         failed_diag = code != 0 and _LIMIT_TEXT.search(out[:2000] + err[:2000])
         try:
             data = json.loads(out)

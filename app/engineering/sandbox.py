@@ -1,15 +1,27 @@
-"""Unprivileged filesystem sandbox for coding workers and everything that touches their output.
+"""Unprivileged filesystem and network sandbox for coding workers and everything that touches their
+output (D-050).
 
-bubblewrap with an allowlist of mounts (D-050): system files read-only, one work directory, empty
-/tmp and HOME. Nothing under /srv/aiorg (secrets, other workspaces), /run (the Docker socket) or
-the founder's home (the build repo and its .env) is mounted. The coder needs the API, so it keeps
-the host network; test runs and git exports never get a network.
+bubblewrap with an allowlist of mounts: system files read-only, one work directory, an empty /tmp
+and HOME. Nothing under /srv/aiorg (secrets, other workspaces), /run (the Docker socket) or the
+founder's home (the build repo and its .env) is mounted. The coder needs the model API, so its run
+gets a user-mode network (slirp4netns) with the host's loopback services blocked; test runs and git
+exports get no network at all.
+
+The coder's CLI sees its config dir through a throwaway overlay: whatever it writes there (hooks,
+settings, credentials) vanishes when the run ends, so it can never plant anything that a later
+unsandboxed session would load. It does see the CLI's sign-in (it needs it): documented in D-050.
 
 Anything that reads a coder's directory (git included: its config can run commands) runs in here.
 """
 
+import json
 import os
+import select
+import shutil
 import subprocess
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from app.gateway.procs import REGISTRY
@@ -17,6 +29,9 @@ from app.gateway.subproc import TIMEOUT_KILL_GRACE_S, scrubbed_env
 from app.gateway.types import ProviderError
 
 BWRAP = "/usr/bin/bwrap"
+SLIRP = "slirp4netns"
+SLIRP_DNS = "10.0.2.3"  # slirp4netns's built-in DNS forwarder
+NET_SETUP_TIMEOUT_S = 10.0
 SANDBOX_TMP = "/tmp"  # noqa: S108 (a fresh tmpfs inside the sandbox, not the host's /tmp)
 _MERGED = (("/bin", "usr/bin"), ("/sbin", "usr/sbin"), ("/lib", "usr/lib"), ("/lib64", "usr/lib64"))
 # Claude CLI state that other sessions wrote (transcripts, history): hidden from the coder
@@ -30,20 +45,23 @@ _CLAUDE_HIDDEN_DIRS = (
     "sessions",
     "debug",
     "tasks",
+    "paste-cache",
+    "backups",
 )
 _CLAUDE_HIDDEN_FILES = ("history.jsonl",)
 _MAX_OUTPUT = 5_000_000
 
 
 class SandboxUnavailable(ProviderError):
-    """bubblewrap is missing or refused to start: nothing runs unsandboxed."""
+    """bubblewrap (or the sandbox network) is missing or refused to start: nothing runs
+    unsandboxed."""
 
     def __init__(self) -> None:
         super().__init__("sandbox_unavailable", not_sent=True)
 
 
-def available() -> bool:
-    return os.access(BWRAP, os.X_OK)
+def available(network: bool = False) -> bool:
+    return os.access(BWRAP, os.X_OK) and (not network or shutil.which(SLIRP) is not None)
 
 
 def _workdir(path: str | Path) -> Path:
@@ -53,9 +71,26 @@ def _workdir(path: str | Path) -> Path:
     return wd
 
 
+def _claude_json_copy(home: Path, dest: Path) -> None:
+    """A private copy of the CLI's account file, without other projects' records."""
+    src = home / ".claude.json"
+    if not src.is_file():
+        return
+    try:
+        data = json.loads(src.read_text())
+        if isinstance(data, dict):
+            data.pop("projects", None)
+        text = json.dumps(data)
+    except (OSError, ValueError):
+        return
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+
+
 def _claude_runtime(home: Path) -> list[str]:
-    """The CLI binary (read-only) and its config dir (read-write: it keeps session state there),
-    with other sessions' records covered."""
+    """The CLI binary (read-only) and its config dir behind a throwaway overlay, with other
+    sessions' records covered."""
     a = [
         "--ro-bind-try",
         str(home / ".local/bin"),
@@ -66,15 +101,13 @@ def _claude_runtime(home: Path) -> list[str]:
     ]
     cfg = home / ".claude"
     if cfg.is_dir():
-        a += ["--bind", str(cfg), str(cfg)]
+        a += ["--overlay-src", str(cfg), "--tmp-overlay", str(cfg)]
         for d in _CLAUDE_HIDDEN_DIRS:
             if (cfg / d).is_dir():
                 a += ["--tmpfs", str(cfg / d)]
         for f in _CLAUDE_HIDDEN_FILES:
             if (cfg / f).is_file():
                 a += ["--ro-bind", "/dev/null", str(cfg / f)]
-    if (home / ".claude.json").is_file():
-        a += ["--bind", str(home / ".claude.json"), str(home / ".claude.json")]
     return a
 
 
@@ -86,13 +119,15 @@ def argv(
     writable: bool = True,
     claude_runtime: bool = False,
     home: Path | None = None,
+    run_dir: Path | None = None,
 ) -> list[str]:
-    """The bwrap command line that runs `inner` with `workdir` as its only project directory."""
+    """The bwrap command line that runs `inner` with `workdir` as its only project directory.
+
+    `network` gives the sandbox its own network namespace for slirp4netns (see `run`); without a
+    `run_dir` (made by `run`) HOME is an empty tmpfs and DNS is the host's (unreachable)."""
     wd = _workdir(workdir)
     home = home or Path.home()
     a = [BWRAP, "--die-with-parent", "--new-session", "--unshare-all"]
-    if network:
-        a.append("--share-net")
     a += ["--ro-bind", "/usr", "/usr"]
     for link, target in _MERGED:
         if os.path.islink(link):
@@ -100,9 +135,13 @@ def argv(
         elif os.path.isdir(link):
             a += ["--ro-bind", link, link]
     a += ["--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev", "--tmpfs", SANDBOX_TMP]
-    if network:  # /etc/resolv.conf points into /run on systemd hosts
-        a += ["--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve"]
-    a += ["--tmpfs", str(home)]
+    if network and run_dir is not None:
+        # /etc/resolv.conf usually points into /run (not mounted): give it slirp's resolver
+        a += ["--ro-bind", str(run_dir / "resolv.conf"), os.path.realpath("/etc/resolv.conf")]
+    if claude_runtime and run_dir is not None:
+        a += ["--bind", str(run_dir / "home"), str(home)]
+    else:
+        a += ["--tmpfs", str(home)]
     if claude_runtime:
         a += _claude_runtime(home)
     a += ["--bind" if writable else "--ro-bind", str(wd), str(wd)]
@@ -127,6 +166,82 @@ def argv(
     return a
 
 
+@contextmanager
+def _make_run_dir(network: bool, claude_runtime: bool, home: Path) -> Iterator[Path]:
+    """Per-run host files the sandbox gets: a resolver config and a throwaway HOME."""
+    run_dir = Path(tempfile.mkdtemp(prefix="aiorg-sbx-"))
+    try:
+        if network:
+            (run_dir / "resolv.conf").write_text(f"nameserver {SLIRP_DNS}\n")
+        if claude_runtime:
+            (run_dir / "home").mkdir(mode=0o700)
+            _claude_json_copy(home, run_dir / "home" / ".claude.json")
+        yield run_dir
+    finally:
+        shutil.rmtree(run_dir, ignore_errors=True)
+
+
+def _read_child_pid(fd: int) -> int:
+    buf = b""
+    while b"}" not in buf:
+        chunk = os.read(fd, 4096)
+        if not chunk:
+            raise SandboxUnavailable()
+        buf += chunk
+    try:
+        return int(json.loads(buf[: buf.index(b"}") + 1])["child-pid"])
+    except (ValueError, KeyError):
+        raise SandboxUnavailable() from None
+
+
+def _start_net(pid: int) -> tuple[subprocess.Popen[bytes], int]:
+    """slirp4netns into the sandbox's namespaces; host loopback blocked. Returns the process and
+    the write end of its exit pipe (closing it, or this process dying, stops slirp4netns)."""
+    ready_r, ready_w = os.pipe()
+    exit_r, exit_w = os.pipe()
+    try:
+        slirp = subprocess.Popen(  # noqa: S603
+            [
+                SLIRP,
+                "--configure",
+                "--mtu=65520",
+                "--disable-host-loopback",
+                f"--userns-path=/proc/{pid}/ns/user",
+                "--netns-type=path",
+                "--ready-fd",
+                str(ready_w),
+                "--exit-fd",
+                str(exit_r),
+                f"/proc/{pid}/ns/net",
+                "tap0",
+            ],
+            pass_fds=(ready_w, exit_r),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=scrubbed_env(),
+            cwd="/",
+        )
+    except OSError:
+        for fd in (ready_r, ready_w, exit_r, exit_w):
+            os.close(fd)
+        raise SandboxUnavailable() from None
+    os.close(ready_w)
+    os.close(exit_r)
+    try:
+        ok, _, _ = select.select([ready_r], [], [], NET_SETUP_TIMEOUT_S)
+        if not ok or os.read(ready_r, 1) != b"1":
+            raise SandboxUnavailable()
+    except BaseException:
+        os.close(exit_w)
+        slirp.kill()
+        slirp.wait()
+        raise
+    finally:
+        os.close(ready_r)
+    return slirp, exit_w
+
+
 def run(
     workdir: str | Path,
     inner: list[str],
@@ -134,35 +249,79 @@ def run(
     timeout_s: float,
     network: bool = False,
     writable: bool = True,
+    claude_runtime: bool = False,
     stdin: bytes = b"",
+    home: Path | None = None,
 ) -> tuple[int, bytes, bytes]:
-    """Run `inner` in the sandbox; killed (whole process group) on timeout or a stop."""
-    if not available():
+    """Run `inner` in the sandbox; killed (whole process group) on timeout or a stop. With
+    `network`, the program starts only after its user-mode network is up (fails closed)."""
+    if not available(network):
         raise SandboxUnavailable()
-    cmd = argv(workdir, inner, network=network, writable=writable)
-    try:
-        proc: subprocess.Popen[bytes] = REGISTRY.spawn(  # type: ignore[assignment]
-            cmd,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=scrubbed_env(),
-            cwd="/",
-            shell=False,
+    home = home or Path.home()
+    with _make_run_dir(network, claude_runtime, home) as run_dir:
+        cmd = argv(
+            workdir,
+            inner,
+            network=network,
+            writable=writable,
+            claude_runtime=claude_runtime,
+            home=home,
+            run_dir=run_dir,
         )
-    except FileNotFoundError:
-        raise SandboxUnavailable() from None
-    try:
-        out, err = proc.communicate(stdin, timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        REGISTRY.terminate([proc], TIMEOUT_KILL_GRACE_S).join()  # type: ignore[list-item]
-        proc.communicate()
-        REGISTRY.forget(proc)  # type: ignore[arg-type]
-        raise ProviderError("timeout") from None
-    except BaseException:
-        REGISTRY.terminate([proc], 0).join()  # type: ignore[list-item]
-        REGISTRY.forget(proc)  # type: ignore[arg-type]
-        raise
+        fds: list[int] = []
+        info_r = info_w = blk_r = blk_w = -1
+        if network:
+            info_r, info_w = os.pipe()
+            blk_r, blk_w = os.pipe()
+            fds = [info_r, info_w, blk_r, blk_w]
+            cmd[1:1] = ["--info-fd", str(info_w), "--block-fd", str(blk_r)]
+        slirp: subprocess.Popen[bytes] | None = None
+        slirp_exit = -1
+        try:
+            try:
+                proc: subprocess.Popen[bytes] = REGISTRY.spawn(  # type: ignore[assignment]
+                    cmd,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=scrubbed_env(),
+                    cwd="/",
+                    shell=False,
+                    pass_fds=(info_w, blk_r) if network else (),
+                )
+            except FileNotFoundError:
+                raise SandboxUnavailable() from None
+            try:
+                if network:
+                    fds = [info_r, blk_w]
+                    os.close(info_w)
+                    os.close(blk_r)
+                    slirp, slirp_exit = _start_net(_read_child_pid(info_r))
+                    os.write(blk_w, b"1")
+                    fds = [info_r]
+                    os.close(blk_w)
+                out, err = proc.communicate(stdin, timeout=timeout_s)
+            except subprocess.TimeoutExpired:
+                REGISTRY.terminate([proc], TIMEOUT_KILL_GRACE_S).join()  # type: ignore[list-item]
+                proc.communicate()
+                REGISTRY.forget(proc)  # type: ignore[arg-type]
+                raise ProviderError("timeout") from None
+            except BaseException:
+                REGISTRY.terminate([proc], 0).join()  # type: ignore[list-item]
+                proc.communicate()
+                REGISTRY.forget(proc)  # type: ignore[arg-type]
+                raise
+        finally:
+            for fd in fds:
+                with suppress(OSError):
+                    os.close(fd)
+            if slirp is not None:
+                os.close(slirp_exit)
+                try:
+                    slirp.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    slirp.kill()
+                    slirp.wait()
     if REGISTRY.forget(proc):  # type: ignore[arg-type]
         raise ProviderError("killed")
     return proc.returncode, out[:_MAX_OUTPUT], err[:_MAX_OUTPUT]
