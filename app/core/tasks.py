@@ -103,10 +103,14 @@ def create_task(
     task is a `plan_request` (the CEO answers with a plan; nothing else runs from it). With
     `message_body` the hand-off is also stored as a message. A task holds the founder's words or
     text derived from them, so the row and its `task.created` event are private by default."""
+    from app.org import departments  # deferred: org.departments imports this module
     from app.policy import chain  # deferred: policy.chain imports this module
 
     if db.scalar(select(Role.id).where(Role.slug == assignee)) is None:
         raise LookupError(f"unknown role: {assignee}")
+    departments.ensure_runnable(
+        db, assignee
+    )  # S12: a registered, inactive department takes no work
     if kind is None:
         kind = FOUNDER_KINDS.get(assignee, "work") if sender == "founder" else "work"
     purpose = purpose or ("assign" if sender == "founder" else "work")

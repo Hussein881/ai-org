@@ -124,6 +124,7 @@ export function BriefingDetailPage() {
                 {s.title}
               </h2>
               {s.overflow === -1 && <p className="text-sm text-status-blocked">This section failed to load.</p>}
+              {s.items.length === 0 && s.overflow === 0 && <p className="text-sm text-muted-foreground">Nothing yet.</p>}
               <ul className="grid gap-1.5">
                 {s.items.map((i) => (
                   <li key={i.id} className="flex flex-wrap items-baseline gap-x-2">

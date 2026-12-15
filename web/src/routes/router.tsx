@@ -15,6 +15,8 @@ import { EvidencePage } from '@/features/evidence/EvidencePage'
 import { ApprovalsPage } from '@/features/approvals/ApprovalsPage'
 import { PoliciesPage } from '@/features/policies/PoliciesPage'
 import { ReviewsPage } from '@/features/reviews/ReviewsPage'
+import { DepartmentsPage } from '@/features/departments/DepartmentsPage'
+import { SkillsPage } from '@/features/skills/SkillsPage'
 
 const root = createRootRouteWithContext<{ queryClient: QueryClient }>()()
 
@@ -50,6 +52,8 @@ const briefingDetail = createRoute({
 })
 const approvals = createRoute({ getParentRoute: () => shell, path: '/approvals', component: ApprovalsPage })
 const policies = createRoute({ getParentRoute: () => shell, path: '/policies', component: PoliciesPage })
+const departments = createRoute({ getParentRoute: () => shell, path: '/departments', component: DepartmentsPage })
+const skills = createRoute({ getParentRoute: () => shell, path: '/skills', component: SkillsPage })
 const reviews = createRoute({ getParentRoute: () => shell, path: '/reviews', component: ReviewsPage })
 const reviewDetail = createRoute({ getParentRoute: () => shell, path: '/reviews/$reviewId', component: ReviewsPage }) // alert links
 const alertsPage =createRoute({ getParentRoute: () => shell, path: '/alerts', component: AlertsPage })
@@ -58,7 +62,7 @@ const evidence = createRoute({ getParentRoute: () => shell, path: '/evidence/$ki
 
 const routeTree = root.addChildren([
   login,
-  shell.addChildren([home, org, tasks, taskDetail, failedTasks, briefings, briefingDetail, alertsPage, settings, evidence, approvals, policies, reviews, reviewDetail]),
+  shell.addChildren([home, org, tasks, taskDetail, failedTasks, briefings, briefingDetail, alertsPage, settings, evidence, approvals, policies, reviews, reviewDetail, departments, skills]),
 ])
 export const router = createRouter({ routeTree, context: { queryClient: undefined! } })
 

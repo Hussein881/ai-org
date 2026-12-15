@@ -43,6 +43,29 @@ describe('ApprovalsPage', () => {
     expect(card).toHaveTextContent('after Build it')
   })
 
+  it('shows what a department registration adds, and that it stays inactive', async () => {
+    const dept = {
+      ...approval, id: 'a2', kind: 'department', title: 'Add department: Fixture Lab', plan: null, department_id: 'd1',
+      summary: 'Watches one fixture feed.',
+    }
+    vi.spyOn(api, 'approvals').mockResolvedValue([dept])
+    vi.spyOn(api, 'departments').mockResolvedValue([
+      {
+        id: 'd1', slug: 'fixture-lab', name: 'Fixture Lab', purpose: 'p', roles: [{ id: 'fixture-lab-lead', name: 'Lab Lead', reports_to: 'ceo', summary: 'Runs it' }],
+        sources: ['https://example.org/feed.xml'], schedule: 'daily 07:00 UTC', briefing_key: 'fixture_lab', briefing_title: 'Fixture lab',
+        budget_usd_month: 20, backlog_ref: null, status: 'proposed', active: false, policy: {}, build_slice: null, approval_id: 'a2',
+        proposed_by: 'f@x.io', decided_by: null, decided_at: null, created_at: '2026-12-15T00:00:00Z',
+      },
+    ])
+    wrap()
+    const card = await screen.findByRole('article', { name: 'Add department: Fixture Lab' })
+    expect(card).toHaveTextContent('New department or project')
+    await within(card).findByText(/Lab Lead/)
+    expect(card).toHaveTextContent('budget $20/month')
+    await userEvent.click(within(card).getByRole('button', { name: 'Approve: Add department: Fixture Lab' }))
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('stays inactive')
+  })
+
   it('will not reject without a reason, and sends the one given', async () => {
     vi.spyOn(api, 'approvals').mockResolvedValue([approval])
     const decide = vi.spyOn(api, 'decideApproval').mockResolvedValue({ ...approval, status: 'rejected' })

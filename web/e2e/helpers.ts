@@ -10,6 +10,15 @@ export const emptyLedger = () => sql('delete from model_usage; delete from provi
 /** A role may escalate to the founder 3 times a day, and the e2e database outlives a run. */
 export const forgetEscalations = () => sql('delete from messages where escalation;')
 
+/** The S12 spec registers a fixture department; remove it (and its org nodes) so runs and other specs start clean. */
+export const forgetDepartments = () =>
+  sql(
+    "delete from role_versions where role_id in (select id from roles where department_id is not null);" +
+      "delete from roles where department_id is not null;" +
+      "delete from departments;" +
+      "delete from approvals where kind = 'department';",
+  )
+
 const sql = (statement: string) => {
   execFileSync('docker', ['exec', 'aiorg-e2e-postgres-1', 'psql', '-U', 'aiorg', '-d', 'aiorg', '-qc', statement])
 }
