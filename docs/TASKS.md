@@ -211,6 +211,7 @@ Skills: plan K4 · K17 K19 · review K2 K3 K19 · finish K18 (incl. TDD)  (IDs i
 - [ ] Nightly backups to the founder's destination; restore into a clean test stack; retention.
 - [ ] Port/firewall review (only SSH + Tailscale); secrets audit (git history, logs, DB); log retention; health monitoring with alerts; performance check on the Lenovo under a normal day's load.
 - [ ] Operator runbook and rollback procedure, demonstrated once.
+- [ ] (from S09, D-050 residual) Coder sandbox egress: block RFC1918, 100.64/10 (Tailscale), 169.254/16 and the host's addresses from the coder's slirp4netns network. Needs root: on this host AppArmor (`apparmor_restrict_unprivileged_userns=1`) denies CAP_NET_ADMIN in the sandbox namespaces (verified 2026-12-15: nft/`ip link` EPERM via `nsenter --keep-caps` and via `bwrap --cap-add`; nested userns refused). Options: host nft rule matched on a dedicated cgroup for slirp4netns, or an AppArmor profile allowing it.
 **Acceptance:** restore succeeds; no public listener besides SSH (or none, if SSH is Tailscale-only); full suite passes on the host; rollback demonstrated.
 **What you'll see:** a "System health" page and a weekly backup-OK line in the briefing.
 

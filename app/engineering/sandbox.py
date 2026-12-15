@@ -206,6 +206,7 @@ def _start_net(pid: int) -> tuple[subprocess.Popen[bytes], int]:
                 "--configure",
                 "--mtu=65520",
                 "--disable-host-loopback",
+                "--enable-seccomp",
                 f"--userns-path=/proc/{pid}/ns/user",
                 "--netns-type=path",
                 "--ready-fd",
