@@ -57,6 +57,23 @@ pytestmark = pytest.mark.usefixtures("org")
         "master_key",
         "credentials",
         "privateKeys",
+        # r15: pairs anywhere in the name, one-word compounds, counter-looking suffixes
+        "aws_access_key_id",
+        "access_key_id",
+        "api_key_value",
+        "private_key_pem",
+        "auth_key_data",
+        "session_id",
+        "sessionId",
+        "sshkey",
+        "encryptionkey",
+        "accesstoken",
+        "refreshtoken",
+        "clientsecret",
+        "api_key_used",
+        "total_access_token",
+        "secret_count",
+        "tokens",
     ],
 )
 @pytest.mark.parametrize("value", ["unrecognizedCredential123", 12345678, ["a", "b"], {"x": "y"}])
@@ -66,11 +83,15 @@ def test_a_credential_named_field_loses_its_value(key, value):
 
 
 @pytest.mark.parametrize(
-    "key",
-    ["input_tokens", "max_tokens", "token_count", "author", "title", "key", "risk", "dedupe_key"],
+    "key", ["author", "title", "key", "risk", "dedupe_key", "summary", "depends_on", "screen_hit"]
 )
 def test_ordinary_field_names_are_not_credentials(key):
     assert not is_secret_key(key)
+
+
+def test_usage_counters_keep_numbers_only():
+    out = redact_json({"input_tokens": 5, "output_tokens": 7, "max_tokens": "abcdefgh123"})
+    assert out == {"input_tokens": 5, "output_tokens": 7, "max_tokens": "[REDACTED:field]"}
 
 
 @pytest.mark.parametrize("field", ["password", "passwords", "api_keys", "encryption_key"])

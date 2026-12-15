@@ -83,68 +83,72 @@ def redact_text(text: str) -> str:
     return redact(text)[0]
 
 
-_SECRET_WORDS = frozenset(
+# Fragments searched for ANYWHERE in a field name reduced to lowercase letters, so every spelling
+# counts ("aws_access_key_id", "accessToken", "sshkey", "Client-Secrets", "passwords"). Matching
+# leans to over-redaction on purpose: a hidden harmless value is a nuisance, a kept secret is not.
+_FRAGMENTS = (
+    "passw",
+    "passphrase",
+    "passcode",
+    "pwd",
+    "secret",
+    "token",
+    "apikey",
+    "accesskey",
+    "privatekey",
+    "authkey",
+    "credential",
+    "sessionid",
+    "cookie",
+    "bearer",
+    "jwt",
+    "authorization",
+    "signature",
+    "mnemonic",
+)
+_EXACT = frozenset({"pass", "pw", "pin", "otp", "salt", "dsn", "auth", "cred", "creds"})
+# a name ending in key/keys is a credential unless it is one of these plain keys
+_PLAIN_KEYS = frozenset(
+    {"key", "keys", "dedupekey", "idempotencykey", "sortkey", "taskkey", "bykey"}
+)
+# usage counters: kept only when the value is a number
+_COUNTERS = frozenset(
     {
-        "password",
-        "passwd",
-        "pwd",
-        "pw",
-        "pass",
-        "passphrase",
-        "passcode",
-        "secret",
-        "token",
-        "apikey",
-        "credential",
-        "cred",
-        "privatekey",
-        "authorization",
-        "cookie",
-        "dsn",
-        "jwt",
-        "otp",
-        "pin",
-        "bearer",
-        "signature",
-        "salt",
-        "seed",
-        "mnemonic",
+        "inputtokens",
+        "outputtokens",
+        "maxtokens",
+        "prompttokens",
+        "completiontokens",
+        "totaltokens",
+        "cachedtokens",
+        "reasoningtokens",
+        "cachereadinputtokens",
+        "cachecreationinputtokens",
+        "maxoutputtokens",
+        "tokensin",
+        "tokensout",
     }
 )
-# a compound name ending in "key" is a credential unless it is one of these (deny by default)
-_PLAIN_KEYS = frozenset(
-    {"idempotency", "dedupe", "sort", "primary", "foreign", "cache", "task", "row"}
-)
-# usage counters, not credentials
-_COUNTERS = frozenset(
-    {"input", "output", "max", "prompt", "completion", "total", "cache", "reasoning"}
-)
-_COUNT_SUFFIX = frozenset({"count", "counts", "budget", "limit", "used", "total", "len", "length"})
 
 
-def _singular(word: str) -> str:
-    if word.endswith("ies") and len(word) > 4:
-        return word[:-3] + "y"
-    if word.endswith("s") and not word.endswith("ss") and len(word) > 3:
-        return word[:-1]
-    return word
+def _letters(key: str) -> str:
+    return "".join(c for c in key.lower() if c.isalpha())
 
 
 def is_secret_key(key: str) -> bool:
-    """True if a field NAME says its value is a credential: {"password": ...}, "passwords",
-    "apiKeys", "db-token", "Client_Secret", "encryption_key". Words, not substrings, so "author"
-    and "keyboard" are not secret; usage counters ("input_tokens", "token_count") are not either."""
-    words = [_singular(w.lower()) for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", key)]
-    words = [w for w in words if not w.isdigit()]
-    if not words:
-        return False
-    if words[-1] in _COUNT_SUFFIX or (
-        words[-1] == "token" and len(words) > 1 and words[0] in _COUNTERS
-    ):
-        return False
-    if any(w in _SECRET_WORDS for w in words) or "".join(words) in _SECRET_WORDS:
+    """True if a field NAME may hold a credential, whatever its spelling."""
+    name = _letters(key)
+    if name in _EXACT or any(f in name for f in _FRAGMENTS):
         return True
-    return len(words) > 1 and words[-1] == "key" and words[-2] not in _PLAIN_KEYS
+    return (name.endswith("key") or name.endswith("keys")) and name not in _PLAIN_KEYS
+
+
+def _secret_field(key: str, value: object) -> bool:
+    if value is None or isinstance(value, bool) or value == "":
+        return False
+    if _letters(key) in _COUNTERS and isinstance(value, int | float):
+        return False
+    return is_secret_key(key)
 
 
 def redact_json(value: object) -> object:
@@ -155,9 +159,7 @@ def redact_json(value: object) -> object:
     if isinstance(value, dict):
         return {
             redact_text(str(k)): (
-                "[REDACTED:field]"
-                if is_secret_key(str(k)) and not (v is None or isinstance(v, bool) or v == "")
-                else redact_json(v)
+                "[REDACTED:field]" if _secret_field(str(k), v) else redact_json(v)
             )
             for k, v in value.items()
         }
