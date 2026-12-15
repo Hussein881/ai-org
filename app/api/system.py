@@ -3,7 +3,7 @@ test (from events) and unread operations alerts. Read-only; the API never measur
 (it runs in a container), so a missing or stale snapshot is shown as such."""
 
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,17 +12,15 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.admin import HEARTBEAT_FRESH
 from app.api.auth import current_session
 from app.config import get_settings
-from app.db.models import Alert, Event, WorkerStatus
+from app.db.models import Alert, WorkerStatus
 from app.db.session import get_db
 from app.gateway.types import utcnow
 from app.ops import health
+from app.ops.health import HEARTBEAT_FRESH, SNAPSHOT_STALE
 
 router = APIRouter(prefix="/api/system", tags=["system"], dependencies=[Depends(current_session)])
-
-SNAPSHOT_STALE = timedelta(minutes=5)
 
 
 class Disk(BaseModel):
@@ -90,32 +88,15 @@ class SystemHealth(BaseModel):
     alerts: list[OpsAlert]
 
 
-def _size(n: int) -> str:
-    return f"{n / 1_048_576:.1f} MB" if n >= 1_048_576 else f"{max(n, 0) // 1024} KB"
-
-
-def _detail(ev: Event) -> str:
-    p: dict[str, Any] = ev.payload or {}
-    if ev.kind.endswith(".failed"):
-        return str(p.get("reason", "failed"))[:300]
-    if ev.kind == "backup.completed":
-        return (
-            f"Set {p.get('stamp', '?')}, {_size(int(p.get('bytes', 0)))}, {p.get('rows', 0)} rows"
-        )
-    return f"Set {p.get('stamp', '?')}: {p.get('tables', 0)} tables, {p.get('rows', 0)} rows match"
-
-
 def _last(db: Session, prefix: str) -> OpsEvent | None:
-    ev = db.scalar(
-        select(Event)
-        .where(Event.kind.in_((f"{prefix}.completed", f"{prefix}.failed")))
-        .order_by(Event.created_at.desc())
-        .limit(1)
-    )
+    ev = health.last_event(db, prefix)
     if ev is None:
         return None
     return OpsEvent(
-        kind=ev.kind, at=ev.created_at, ok=ev.kind.endswith(".completed"), detail=_detail(ev)
+        kind=ev.kind,
+        at=ev.created_at,
+        ok=ev.kind.endswith(".completed"),
+        detail=health.event_detail(ev),
     )
 
 

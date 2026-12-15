@@ -26,10 +26,12 @@ from app.db.models import (
     Correction,
     Role,
     Task,
+    WorkerStatus,
 )
 from app.gateway.redact import redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, Halted, PromptPart, utcnow
+from app.ops import health
 from app.org import briefing, corrections, departments
 from app.policy import chain
 
@@ -407,7 +409,59 @@ def snapshot(db: Session, now: datetime) -> Snapshot:
             f"Briefing {last.day}",
             f"latest briefing ({last.day}): {last.summary[:600]}",
         )
-    return Snapshot(lines, refs, by_key, digest, counts_line, list(failed))
+    failed = list(failed)
+    _system_lines(db, now, add, stat, failed)
+    return Snapshot(lines, refs, by_key, digest, counts_line, failed)
+
+
+def _system_lines(
+    db: Session,
+    now: datetime,
+    add: Callable[[str, str, str, str], str],
+    stat: Callable[[str, str], None],
+    failed: list[str],
+) -> None:
+    """S15: the last backup and restore test (event records, whatever their age), the latest host
+    health snapshot and the worker heartbeat, so system questions have a record to cite."""
+    for prefix, what, ok_word in (
+        ("backup", "last backup", "completed"),
+        ("restore_test", "last backup restore test", "passed"),
+    ):
+        ev = health.last_event(db, prefix)
+        if ev is None:
+            stat(f"stats:{prefix}", f"No {what.removeprefix('last ')} has been recorded yet.")
+            continue
+        state = ok_word if ev.kind.endswith(".completed") else "FAILED"
+        add(
+            "event",
+            ev.id,
+            what.capitalize(),
+            f"{_when(ev.created_at)} {what} {state}: {health.event_detail(ev)}",
+        )
+    raw = health.load(db)
+    if raw is None:
+        stat("stats:health", "No health snapshot has been recorded yet.")
+    else:
+        try:
+            taken = datetime.fromisoformat(raw["taken_at"])
+            disk, mem = raw.get("disk", {}), raw.get("memory", {})
+            stale = " (stale)" if now - taken > health.SNAPSHOT_STALE else ""
+            stat(
+                "stats:health",
+                f"Latest health snapshot taken {_when(taken)}{stale}: disk free "
+                f"{int(disk.get('free_mb', 0))} MB of {int(disk.get('total_mb', 0))} MB; memory "
+                f"available {int(mem.get('MemAvailable', 0))} MB of "
+                f"{int(mem.get('MemTotal', 0))} MB.",
+            )
+        except (KeyError, TypeError, ValueError, AttributeError):
+            failed.append("health snapshot: unreadable")
+    row = db.get(WorkerStatus, 1, populate_existing=True)
+    beat = row.heartbeat_at if row is not None else None
+    if beat is None:
+        stat("stats:worker", "Worker heartbeat: never recorded, so the worker is not known alive.")
+    else:
+        alive = "alive" if now - beat < health.HEARTBEAT_FRESH else "not responding"
+        stat("stats:worker", f"Worker heartbeat {_when(beat)}: the worker is {alive}.")
 
 
 _SYNTH = re.compile(
@@ -469,13 +523,29 @@ def _invented_names(text: str, vouched: str) -> list[str]:
     return bad
 
 
+def _unvouched(text: str, vouched: str) -> str | None:
+    """Why `text` states something its cited records do not, or None if they vouch for it all."""
+    if any(s not in vouched for s in _STAMP.findall(text)):
+        return "timestamp not in the cited records"
+    stated = _numbers(_STAMP.sub("", text)) - _numbers(_STAMP.sub("", vouched))
+    if stated:
+        return f"number {sorted(stated)[0]} is not in the cited records"
+    if any(q.lower() not in vouched.lower() for q in _QUOTED.findall(text)):
+        return "quoted text is not in the cited records"
+    if names := _invented_names(text, vouched):
+        return f"name {names[0]} is not in the cited records"
+    return None
+
+
 def verify(raw: str, snap: Snapshot) -> tuple[str, list[dict[str, str]]] | str:
     """The answer and the records it cites, or a short reason the model text was rejected.
 
     Every claim must cite records, and what a claim states (numbers, timestamps, quoted and
     capitalised names) must appear in the records *it* cites, not merely somewhere in the snapshot.
-    A claim that cites only stats lines is replaced by those lines, so it cannot carry anything
-    else. Whether a claim's meaning matches its record is not machine-checked."""
+    A claim that cites only stats lines keeps its own words when those lines vouch for them;
+    otherwise it is replaced by the lines, so it cannot carry anything else. An exact repeat of
+    an earlier claim is dropped. Whether a claim's meaning matches its record is not
+    machine-checked."""
     body = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
     try:
         data = json.loads(body)
@@ -506,21 +576,19 @@ def verify(raw: str, snap: Snapshot) -> tuple[str, list[dict[str, str]]] | str:
         if not text:  # a claim that is only a ref says nothing, whatever the ref is
             return "claim without text"
         if all(k.startswith("stats:") for k in keys):
-            text = " ".join(snap.by_key[k] for k in keys)  # counts speak for themselves
+            # S15: the model's own words stay when the cited stats lines vouch for everything they
+            # state; otherwise the stats lines stand in for them, so nothing unvouched is shown
+            vouched = " ".join(snap.by_key[k] for k in keys)
+            if _unvouched(text, vouched) is not None:
+                text = vouched
         else:
             # a real count must not vouch for a made-up metric about a record
             keys = [k for k in keys if not k.startswith("stats:")]
-        vouched = " ".join(snap.by_key[k] for k in keys)
-        if any(s not in vouched for s in _STAMP.findall(text)):
-            return "timestamp not in the cited records"
-        stated = _numbers(_STAMP.sub("", text)) - _numbers(_STAMP.sub("", vouched))
-        if stated:
-            return f"number {sorted(stated)[0]} is not in the cited records"
-        if any(q.lower() not in vouched.lower() for q in _QUOTED.findall(text)):
-            return "quoted text is not in the cited records"
-        if names := _invented_names(text, vouched):
-            return f"name {names[0]} is not in the cited records"
-        texts.append(text)
+            vouched = " ".join(snap.by_key[k] for k in keys)
+            if (why := _unvouched(text, vouched)) is not None:
+                return why
+        if text not in texts:  # an exact repeat says nothing new (live message bead4489)
+            texts.append(text)
         for k in keys:
             if k in snap.refs and snap.refs[k] not in seen:
                 seen.append(snap.refs[k])
