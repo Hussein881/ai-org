@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -106,6 +107,11 @@ def test_a_secret_hidden_by_json_escapes_is_redacted(monkeypatch):
     ):
         out, n = redact(f'{{"summary": "{raw}"}}')
         assert n >= 1 and raw not in out and "REDACTED" in out, raw
+    # undoing escapes never changes what the JSON says or leaves it unstorable
+    kept = '"q": "a\\u0022,\\u0022x\\u0000\\ud800\\u005c\\n \\\\u002d"'
+    out = redact("{" + kept + ', "k": "' + fake("sk\\u002d", "a" * 18) + '"}')[0]
+    assert out == "{" + kept + ', "k": "[REDACTED:openai_key]"}'
+    assert json.loads(out)["q"] == json.loads("{" + kept + "}")["q"]
     tail = fake("sk-", "a" * 16) + "\\u0062" * 4  # the literal match stops at the first escape
     assert "u0062" not in redact(tail)[0] and "bbbb" not in redact(tail)[0]
     harmless = '{"a": "caf\\u00e9 \\/ \\u002d", "b": "TOKEN=abcdef123 x"}'

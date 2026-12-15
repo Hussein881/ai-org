@@ -63,11 +63,22 @@ def _known_secret_values() -> set[str]:
     return {v for v in values if len(v) >= _MIN_VALUE_LEN}
 
 
-_JSON_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|(/))")
+_JSON_ESCAPE = re.compile(r"\\(?:\\|/|u([0-9a-fA-F]{4}))")
+
+
+def _plain_char(m: re.Match[str]) -> str:
+    """The character an escape stands for, only where writing it out leaves the JSON meaning the
+    same thing and the text storable: never a quote, backslash, control or surrogate."""
+    if m[0] == "\\/":
+        return "/"
+    if m[1] is None:  # an escaped backslash: what follows it is not an escape
+        return m[0]
+    char = chr(int(m[1], 16))
+    return char if char.isprintable() and char not in '"\\' else m[0]
 
 
 def _unescape(text: str) -> str:
-    return _JSON_ESCAPE.sub(lambda m: chr(int(m[1], 16)) if m[1] else "/", text)
+    return _JSON_ESCAPE.sub(_plain_char, text)
 
 
 def redact(text: str) -> tuple[str, int]:
