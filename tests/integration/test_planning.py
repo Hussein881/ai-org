@@ -677,6 +677,35 @@ def test_a_secret_echoed_by_the_model_is_not_stored_anywhere(org):
     assert the_plan().status == "in_review"
 
 
+def stored_rows_quoting(marker):
+    """Every row of every table that contains the marker, whatever its class."""
+    with Session(engine()) as db:
+        return sorted(
+            mapper.class_.__tablename__
+            for mapper in Base.registry.mappers
+            for row in db.scalars(select(mapper.class_))
+            if marker in " ".join(str(getattr(row, c.key)) for c in mapper.column_attrs)
+        )
+
+
+@pytest.mark.parametrize("where", ["key and dependency", "title", "assignee", "invalid reply"])
+def test_a_secret_written_with_json_escapes_is_not_stored_anywhere(org, where):
+    tail = "a1b2c3d4e5f6a7b8c9"
+    hidden = "sk\\u002d" + tail  # valid JSON that decodes to an API key
+    cards = {
+        "key and dependency": [card("HIDE"), card("b", "HIDE")],
+        "title": [card("a", title="HIDE")],
+        "assignee": [card("a", assignee="HIDE")],
+        "invalid reply": [card("a", title="HIDE") | {"extra": 1}],
+    }[where]
+    reply = plan_json(cards).replace("HIDE", hidden)
+    tid = request_task()
+    g, _ = scripted(plan=reply)
+    run_next(g, tid)
+    assert stored_rows_quoting(tail) == []
+    assert the_plan().status == ("in_review" if where == "title" else "invalid")
+
+
 def test_text_derived_from_the_request_is_classed_private(org):
     request_task("Deploy the new page")
     g, _ = scripted(plan=plan_json())

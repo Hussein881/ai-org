@@ -95,6 +95,23 @@ def test_redacts_database_url_password(monkeypatch):
     assert "s3cretpw99" not in out
 
 
+def test_a_secret_hidden_by_json_escapes_is_redacted(monkeypatch):
+    """A reply's raw JSON is stored too: `sk\\u002d...` decodes into a key after any later parse."""
+    slashed = fake("plain/value", "/with/slashes")
+    monkeypatch.setenv("SOME_VENDOR_API_KEY", slashed)
+    for raw in (
+        fake("sk\\u002d", "a" * 18),
+        fake("\\u0073k-ant-", "abcdefghij1234567890"),
+        slashed.replace("/", "\\/"),
+    ):
+        out, n = redact(f'{{"summary": "{raw}"}}')
+        assert n >= 1 and raw not in out and "REDACTED" in out, raw
+    tail = fake("sk-", "a" * 16) + "\\u0062" * 4  # the literal match stops at the first escape
+    assert "u0062" not in redact(tail)[0] and "bbbb" not in redact(tail)[0]
+    harmless = '{"a": "caf\\u00e9 \\/ \\u002d", "b": "TOKEN=abcdef123 x"}'
+    assert redact(harmless) == (harmless.replace("abcdef123", "[REDACTED:assignment]"), 1)
+
+
 def test_redact_json_nested():
     out = redact_json({"a": [fake("sk-ant-", "xxxxxxxxxxxx1234")], "b": {"c": "ok"}})
     assert "xxxxxxxxxxxx1234" not in str(out) and out["b"]["c"] == "ok"  # type: ignore[index]

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import tasks
 from app.db.models import Alert, Approval, AuditLog, Plan, Role, RoleVersion, Task, TaskDependency
-from app.gateway.redact import redact_text
+from app.gateway.redact import redact_json, redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import PromptPart, utcnow
 from app.org.alerts import raise_alert
@@ -123,8 +123,10 @@ def _parse[T: BaseModel](schema: type[T], text: str) -> T:
         raise MalformedPlan("reply is not a JSON object") from None
     if not storable:
         raise MalformedPlan("reply has characters that cannot be stored")
+    # redact what was decoded, not only the raw reply: every field, task keys and dependencies
+    # included (a redacted key no longer matches its pattern, so that plan is refused)
     try:
-        return schema.model_validate(data)
+        return schema.model_validate(redact_json(data))
     except ValidationError as e:
         first = e.errors(include_url=False, include_input=False)[0]
         where = ".".join(str(x) for x in first["loc"])

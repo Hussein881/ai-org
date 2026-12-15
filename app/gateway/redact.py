@@ -63,8 +63,29 @@ def _known_secret_values() -> set[str]:
     return {v for v in values if len(v) >= _MIN_VALUE_LEN}
 
 
+_JSON_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|(/))")
+
+
+def _unescape(text: str) -> str:
+    return _JSON_ESCAPE.sub(lambda m: chr(int(m[1], 16)) if m[1] else "/", text)
+
+
 def redact(text: str) -> tuple[str, int]:
-    """Return (redacted_text, number_of_replacements)."""
+    """Return (redacted_text, number_of_replacements).
+
+    Raw JSON is checked a second time with its `\\uXXXX` and `\\/` escapes undone: a secret written
+    with them, wholly or in part, only appears once the text is parsed. If redacting that view
+    finds more than redacting the text as written, it is what is returned."""
+    out, count = _redact_literal(text)
+    plain = _unescape(text)
+    if plain != text:
+        seen, more = _redact_literal(plain)
+        if seen != _unescape(out):
+            return seen, more
+    return out, count
+
+
+def _redact_literal(text: str) -> tuple[str, int]:
     count = 0
     for secret in sorted(_known_secret_values(), key=len, reverse=True):
         if secret in text:
