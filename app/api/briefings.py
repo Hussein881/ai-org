@@ -12,7 +12,7 @@ from app.api.auth import current_session
 from app.db.models import Alert, Briefing, BriefingItem, ConstitutionVersion, Outbox
 from app.db.session import get_db
 from app.gateway.types import utcnow
-from app.org import alerts, briefing, constitution, notify
+from app.org import alerts, briefing, constitution, departments, notify
 
 router = APIRouter(prefix="/api", tags=["briefings"], dependencies=[Depends(current_session)])
 
@@ -161,9 +161,13 @@ def get_briefing(briefing_id: str, db: Session = Depends(get_db)) -> BriefingDet
         select(BriefingItem).where(BriefingItem.briefing_id == b.id).order_by(BriefingItem.position)
     ).all()
     titles = {s.key: (s.title, s.order) for s in briefing.sections()}
+    # S12: an approved department's section is listed (empty) before it has any output
+    registered = departments.briefing_sections(db, approved_before=b.created_at)
+    for key, title, order in registered:
+        titles.setdefault(key, (title, order))
     overflow: dict[str, int] = b.qa.get("overflow", {})
     keys = sorted(
-        {i.section for i in items} | set(overflow),
+        {i.section for i in items} | set(overflow) | {k for k, _, _ in registered},
         key=lambda k: (titles.get(k, (k, 999))[1], k),
     )
     sections = [

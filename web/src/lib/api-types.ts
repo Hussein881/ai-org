@@ -374,6 +374,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/departments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Departments */
+        get: operations["list_departments_api_departments_get"];
+        put?: never;
+        /** Propose Department */
+        post: operations["propose_department_api_departments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/departments/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Department */
+        get: operations["get_department_api_departments__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -606,6 +641,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Skills */
+        get: operations["list_skills_api_skills_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stream": {
         parameters: {
             query?: never;
@@ -764,6 +816,8 @@ export interface components {
             decided_at: string | null;
             /** Decided By */
             decided_by: string | null;
+            /** Department Id */
+            department_id?: string | null;
             /** Id */
             id: string;
             /** Kind */
@@ -1048,6 +1102,83 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /**
+         * DepartmentIn
+         * @description What the founder's form sends. The first role is the department lead (reports to the CEO).
+         */
+        DepartmentIn: {
+            /** Backlog Ref */
+            backlog_ref?: string | null;
+            /** Briefing Title */
+            briefing_title: string;
+            /** Budget Usd Month */
+            budget_usd_month: number;
+            /** Name */
+            name: string;
+            /** Purpose */
+            purpose: string;
+            /** Roles */
+            roles: components["schemas"]["RoleIn"][];
+            /**
+             * Schedule
+             * @default manual
+             */
+            schedule: string;
+            /** Slug */
+            slug: string;
+            /** Sources */
+            sources?: string[];
+        };
+        /** DepartmentOut */
+        DepartmentOut: {
+            /** Active */
+            active: boolean;
+            /** Approval Id */
+            approval_id: string | null;
+            /** Backlog Ref */
+            backlog_ref: string | null;
+            /** Briefing Key */
+            briefing_key: string;
+            /** Briefing Title */
+            briefing_title: string;
+            /** Budget Usd Month */
+            budget_usd_month: number;
+            /** Build Slice */
+            build_slice: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decided By */
+            decided_by: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Policy */
+            policy: {
+                [key: string]: unknown;
+            };
+            /** Proposed By */
+            proposed_by: string;
+            /** Purpose */
+            purpose: string;
+            /** Roles */
+            roles: {
+                [key: string]: unknown;
+            }[];
+            /** Schedule */
+            schedule: string;
+            /** Slug */
+            slug: string;
+            /** Sources */
+            sources: string[];
+            /** Status */
+            status: string;
         };
         /**
          * EngineeringOut
@@ -1429,6 +1560,15 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** RoleIn */
+        RoleIn: {
+            /** Name */
+            name: string;
+            /** Responsibilities */
+            responsibilities?: string[];
+            /** Summary */
+            summary: string;
+        };
         /** RoleOut */
         RoleOut: {
             /** Department */
@@ -1454,6 +1594,27 @@ export interface components {
             csrf_token: string;
             /** Email */
             email: string;
+        };
+        /** SkillOut */
+        SkillOut: {
+            /** Commit */
+            commit: string;
+            /** Id */
+            id: string;
+            /** Installed */
+            installed: string;
+            /** Kind */
+            kind: string;
+            /** Loadable */
+            loadable: boolean;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
+            /** Repo */
+            repo: string;
+            /** Review */
+            review: string;
         };
         /** StopIn */
         StopIn: {
@@ -2265,6 +2426,90 @@ export interface operations {
             };
         };
     };
+    list_departments_api_departments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentOut"][];
+                };
+            };
+        };
+    };
+    propose_department_api_departments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepartmentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_department_api_departments__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     recent_events_api_events_get: {
         parameters: {
             query?: {
@@ -2640,6 +2885,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_skills_api_skills_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillOut"][];
                 };
             };
         };

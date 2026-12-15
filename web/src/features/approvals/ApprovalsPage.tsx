@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { departmentsQuery } from '@/features/departments/DepartmentsPage'
 import { CorrectButton } from '@/features/corrections/CorrectButton'
 import { api, type Approval, type ApprovalState } from '@/lib/api'
 import { ago, exact } from '@/lib/time'
@@ -49,7 +50,8 @@ function Decide({ approval }: { approval: Approval }) {
   const [choice, setChoice] = useState<Choice | null>(null)
   const [reason, setReason] = useState('')
   const refresh = () => {
-    for (const queryKey of [['approvals'], ['alerts'], ['tasks']]) void qc.invalidateQueries({ queryKey })
+    for (const queryKey of [['approvals'], ['alerts'], ['tasks'], ['departments'], ['roles']])
+      void qc.invalidateQueries({ queryKey })
   }
   const decide = useMutation({
     mutationFn: (decision: Choice) => api.decideApproval(approval.id, decision, reason.trim()),
@@ -71,6 +73,8 @@ function Decide({ approval }: { approval: Approval }) {
   const reviewed = plan ? REVIEWED.includes(plan.board_verdict ?? '') : true
   const approveText = plan
     ? `Its ${tasks} will be released to run.`
+    : approval.department_id
+      ? 'Its role cards are added to the org chart and you get a build slice to paste. The department stays inactive and cannot run until that slice ships.'
     : approval.constitution_line
       ? 'This adds the line to your Constitution, which every agent reads. Edit or undo it in Settings.'
       : approval.policy
@@ -141,6 +145,30 @@ function Outcome({ approval }: { approval: Approval }) {
   )
 }
 
+/** What a department registration would add: roles, sources, schedule, budget. */
+function DepartmentDetails({ id }: { id: string }) {
+  const q = useQuery(departmentsQuery)
+  const d = q.data?.find((x) => x.id === id)
+  if (q.isPending) return <Skeleton className="h-16 w-full" aria-label="Loading the proposal" />
+  if (!d) return <p className="text-sm text-muted-foreground">The proposal's details could not be loaded.</p>
+  return (
+    <section className="space-y-2 rounded-lg border p-3 text-sm">
+      <h3 className="font-medium">If you approve</h3>
+      <ul className="list-disc space-y-0.5 pl-5">
+        {d.roles.map((r) => (
+          <li key={String(r.id)} className="break-words">
+            {String(r.name)} <span className="text-muted-foreground">(reports to {String(r.reports_to)}): {String(r.summary)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="break-words text-muted-foreground">
+        Runs: {d.schedule} · budget ${d.budget_usd_month}/month · briefing section “{d.briefing_title}”
+      </p>
+      {d.sources.length > 0 && <p className="text-xs break-all text-muted-foreground">Sources: {d.sources.join(', ')}</p>}
+    </section>
+  )
+}
+
 /** A weekly-review proposal: advice, optionally with the policy change it would make. */
 function ProposalCard({ approval }: { approval: Approval }) {
   const headingId = `approval-${approval.id}`
@@ -150,7 +178,7 @@ function ProposalCard({ approval }: { approval: Approval }) {
         <header className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <Badge className="bg-status-founder/15 text-foreground">
-              {approval.review_id ? 'Weekly review proposal' : 'From your correction'}
+              {approval.department_id ? 'New department or project' : approval.review_id ? 'Weekly review proposal' : 'From your correction'}
             </Badge>
             {approval.policy && <Badge variant="outline">changes the {approval.policy} policy</Badge>}
             <time dateTime={approval.created_at} title={exact(approval.created_at)} className="ml-auto text-xs text-muted-foreground">
@@ -162,6 +190,7 @@ function ProposalCard({ approval }: { approval: Approval }) {
           </h2>
         </header>
         <p className="text-sm break-words whitespace-pre-line">{approval.summary}</p>
+        {approval.department_id && <DepartmentDetails id={approval.department_id} />}
         {approval.constitution_line && (
           <section>
             <h3 className="mb-1 text-sm font-medium">Line added to your Constitution if you approve</h3>

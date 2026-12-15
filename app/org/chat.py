@@ -30,7 +30,7 @@ from app.db.models import (
 from app.gateway.redact import redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, Halted, PromptPart, utcnow
-from app.org import briefing, corrections
+from app.org import briefing, corrections, departments
 from app.policy import chain
 
 log = logging.getLogger("aiorg.chat")
@@ -209,9 +209,13 @@ def _create(db: Session, ask: ChatMessage, who: str, what: str) -> Outcome | Non
         )
     )
     if task is None:
-        task = tasks.create_task(
-            db, title=title, description=ask.text, assignee=role.slug, actor=ask.actor
-        )
+        try:
+            task = tasks.create_task(
+                db, title=title, description=ask.text, assignee=role.slug, actor=ask.actor
+            )
+        except departments.NotRunnable as e:  # a registered department that is not built yet
+            db.rollback()
+            return Outcome(f"{role.name} can't take work yet: {e}. Nothing was created.")
     return Outcome(
         f"Done: I asked {role.name} to “{title}”. It is task {task.id[:8]} on the board "
         f"({task.status}).",

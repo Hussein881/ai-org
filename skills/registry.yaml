@@ -34,3 +34,39 @@ skills:
   - {id: K20, name: skill-scanner, repo: getsentry/skills, commit: a582c51ee29d0f35e6ac321340796f77d43da733, installed: 2026-11-24, note: "founder approved G1 2026-11-24 after S00 scan"}
   - {id: K20, name: find-bugs, repo: getsentry/skills, commit: a582c51ee29d0f35e6ac321340796f77d43da733, installed: 2026-11-24, note: "founder approved G1 2026-11-24 after S00 scan"}
   - {id: K19b, name: supply-chain-risk-auditor, repo: trailofbits/skills, commit: 149d7b21f4067765b82e67029730b42d228ef4b4, installed: 2026-11-24, note: "founder approved G1 2026-11-24 after S00 scan"}
+# S12: review status per skill. app/org/skills.py refuses to load a skill that is not listed here
+# as `approved` (a skill with no entry is "unreviewed"). All of these were approved by the founder
+# in gate G1 (2026-11-24) after the S00 scan; anything added later needs its own entry.
+reviews:
+  # plugins (installed with gate G1, YES-ALL)
+  frontend-design: approved
+  code-review: approved
+  pr-review-toolkit: approved
+  feature-dev: approved
+  claude-md-management: approved
+  context7: approved
+  security-guidance: approved
+  pyright-lsp: approved
+  # skills
+  react-best-practices: approved
+  web-design-guidelines: approved
+  shadcn: approved
+  vitest: approved
+  webapp-testing: approved
+  supabase-postgres-best-practices: approved
+  async-python-patterns: approved
+  python-testing-patterns: approved
+  systematic-debugging: approved
+  verification-before-completion: approved
+  test-driven-development: approved
+  differential-review: approved
+  internal-comms: approved
+  skill-creator: approved
+  review-animations: approved
+  animation-performance: approved
+  docker-build-strategies: approved
+  docker-compose-patterns: approved
+  docker-destructive-guardrails: approved
+  skill-scanner: approved
+  find-bugs: approved
+  supply-chain-risk-auditor: approved

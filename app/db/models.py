@@ -58,6 +58,8 @@ class Role(_Row, Base):
     reports_to: Mapped[str] = mapped_column(String(64))
     current_version: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(32), default="idle")
+    # S12: set for a role created by an approved department; None for the built-in roles
+    department_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
 
 class RoleVersion(_Row, Base):
@@ -67,6 +69,32 @@ class RoleVersion(_Row, Base):
     version: Mapped[int] = mapped_column(Integer)
     card: Mapped[dict[str, Any]] = mapped_column(JSON)
     actor: Mapped[str] = mapped_column(String(64), default="seed")
+
+
+class Department(_Row, Base):
+    """A department or project the founder registered (S12). `proposed` -> `approved` (founder) or
+    `rejected`. An approved one is registered but `active` stays False until its own build slice
+    ships the pipeline (D-038); nothing may run for it before then."""
+
+    __tablename__ = "departments"
+    slug: Mapped[str] = mapped_column(String(32), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
+    purpose: Mapped[str] = mapped_column(Text)
+    roles: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # role cards
+    sources: Mapped[list[str]] = mapped_column(JSON, default=list)  # allowlisted source URLs
+    schedule: Mapped[str] = mapped_column(String(80))
+    briefing_key: Mapped[str] = mapped_column(String(32))
+    briefing_title: Mapped[str] = mapped_column(String(80))
+    budget_usd_month: Mapped[int] = mapped_column(Integer, default=0)
+    backlog_ref: Mapped[str | None] = mapped_column(String(16), nullable=True)  # e.g. "P2"
+    status: Mapped[str] = mapped_column(String(16), default="proposed")
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
+    policy: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # set on approval
+    build_slice: Mapped[str | None] = mapped_column(Text, nullable=True)  # set on approval
+    approval_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    proposed_by: Mapped[str] = mapped_column(String(255))
+    decided_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Event(_Row, Base):

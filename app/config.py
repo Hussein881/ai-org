@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     model_policy_path: str = "config/model_policy.yaml"
     constitution_path: str = "constitution/founder.md"
     governance_path: str = "config/governance.yaml"
+    skills_registry_path: str = "skills/registry.yaml"  # S12: pinned skills with provenance
+    skills_dir: str = ".claude/skills"  # where a pinned skill's files are copied (project scope)
     briefing_enabled: bool = True  # crash tests turn it off: they count model calls
     public_base_url: str = ""  # dashboard URL for links in Notion/ntfy (Tailscale name)
     # durable worker (S04)

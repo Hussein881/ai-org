@@ -28,6 +28,9 @@ export type PolicyVersion = components['schemas']['PolicyVersionOut']
 export type Correction = components['schemas']['CorrectionOut']
 export type CorrectionIn = components['schemas']['CorrectionIn']
 export type WeeklyReview = components['schemas']['ReviewOut']
+export type Department = components['schemas']['DepartmentOut']
+export type DepartmentIn = components['schemas']['DepartmentIn']
+export type SkillEntry = components['schemas']['SkillOut']
 
 export class ApiError extends Error {
   status: number
@@ -35,6 +38,19 @@ export class ApiError extends Error {
     super(message)
     this.status = status
   }
+}
+
+/** FastAPI sends a string for our own refusals and a list of {loc, msg} for a body that failed validation. */
+export function detailText(detail: unknown): string | undefined {
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    const parts = detail.map((d: { loc?: unknown[]; msg?: string }) => {
+      const field = (d.loc ?? []).filter((p) => p !== 'body').join(' ')
+      return field ? `${field}: ${d.msg ?? 'invalid'}` : (d.msg ?? 'invalid')
+    })
+    return parts.join('; ')
+  }
+  return undefined
 }
 
 let csrf = ''
@@ -50,7 +66,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     let detail = res.statusText
     try {
-      detail = ((await res.json()) as { detail?: string }).detail ?? detail
+      detail = detailText(((await res.json()) as { detail?: unknown }).detail) ?? detail
     } catch {
       /* non-JSON error body */
     }
@@ -116,6 +132,10 @@ export const api = {
   retryCorrection: (id: string) => request<Correction>(`/api/corrections/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
   reviews: () => request<WeeklyReview[]>('/api/reviews'),
   runReview: () => request<WeeklyReview>('/api/reviews/run', { method: 'POST' }),
+  departments: () => request<Department[]>('/api/departments'),
+  proposeDepartment: (d: DepartmentIn) =>
+    request<Department>('/api/departments', { method: 'POST', body: JSON.stringify(d) }),
+  skills: () => request<SkillEntry[]>('/api/skills'),
   testAlert: () => request<AlertItem>('/api/alerts/test', { method: 'POST' }),
   evidence: (kind: string, id: string) =>
     request<Evidence>(`/api/evidence/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),

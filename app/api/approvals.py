@@ -12,7 +12,7 @@ from app.api.auth import current_session
 from app.core.state import InvalidTransitionError
 from app.db.models import Approval, Plan
 from app.db.session import get_db
-from app.org import planning, weekly
+from app.org import departments, planning, weekly
 
 router = APIRouter(
     prefix="/api/approvals", tags=["approvals"], dependencies=[Depends(current_session)]
@@ -61,6 +61,7 @@ class ApprovalOut(BaseModel):
     policy: str | None = None  # a proposal's policy change: which policy ...
     policy_body: str | None = None  # ... and its complete new content
     constitution_line: str | None = None  # a drafted line to add to the Constitution
+    department_id: str | None = None  # S12: a department registration (see /api/departments)
 
 
 class DecisionIn(BaseModel):
@@ -103,6 +104,7 @@ def _out(a: Approval, p: Plan | None) -> ApprovalOut:
         policy=(a.proposal or {}).get("policy"),
         policy_body=(a.proposal or {}).get("body"),
         constitution_line=(a.proposal or {}).get("constitution_line"),
+        department_id=(a.proposal or {}).get("department_id") if a.kind == "department" else None,
     )
 
 
@@ -133,8 +135,13 @@ def decide(
                 db, approval_id, body.decision, body.reason, session["email"]
             )
             return _out(approval, None)
+        if found is not None and found.kind == "department":  # S12: register a department
+            approval = departments.decide(
+                db, approval_id, body.decision, body.reason, session["email"]
+            )
+            return _out(approval, None)
         approval = planning.decide(db, approval_id, body.decision, body.reason, session["email"])
-    except weekly.NotPending:
+    except (weekly.NotPending, departments.NotPending):
         raise HTTPException(409, "This has already been decided") from None
     except LookupError:
         raise HTTPException(404, "Approval not found") from None
