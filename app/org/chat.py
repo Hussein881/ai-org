@@ -28,6 +28,7 @@ from app.db.models import (
     Role,
     Task,
 )
+from app.gateway.redact import redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, Halted, PromptPart, utcnow
 from app.org import briefing
@@ -524,7 +525,8 @@ def verify(raw: str, snap: Snapshot) -> tuple[str, list[dict[str, str]]] | str:
                 seen.append(snap.refs[k])
     if snap.failed:  # a clean-looking answer must not hide a source that could not be read
         texts.append("(Some record sources could not be read: " + "; ".join(snap.failed) + ".)")
-    return " ".join(texts)[:3000], seen
+    # redacted again: decoding the JSON can reveal a key that was written with escapes
+    return redact_text(" ".join(texts))[:3000], seen
 
 
 def _history(db: Session, upto: int) -> str:

@@ -422,6 +422,16 @@ def test_a_real_count_cannot_vouch_for_a_made_up_metric():
     assert not isinstance(alone, str) and "777" in alone[0]
 
 
+def test_a_secret_written_with_json_escapes_is_redacted_from_the_answer():
+    """The raw reply is redacted as text; decoding the claims can only then reveal such a key."""
+    snap = _snap(task_abc=TASK)
+    tail = "abcdefghijklmnopqrst"
+    raw = _claim("Index the docs is ready with HIDE", ["task:abc"])
+    checked = chat.verify(raw.replace("HIDE", "sk\\u002d" + tail), snap)
+    assert not isinstance(checked, str)
+    assert tail not in checked[0] and "[REDACTED:openai_key]" in checked[0]
+
+
 def test_numbers_keep_sign_and_exponent():
     assert chat._numbers("-25") == {"-25"} != chat._numbers("25")
     assert chat._numbers("3e3") == {"3e3"} and chat._numbers("3-4") == {"3", "4"}
