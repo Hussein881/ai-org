@@ -209,3 +209,6 @@ def test_only_schema_fields_of_a_reply_are_ever_kept(field):
     good = planning.stored_reply(plan_json())
     assert set(json.loads(good)) <= set(planning.PlanOut.model_fields)
     assert planning.stored_reply("```\nnot json dbpass=Hunter2!x\n```") == ""
+    with pytest.raises(planning.MalformedPlan) as e:
+        planning.parse_plan(bad)
+    assert field not in str(e.value)  # not even the model-chosen NAME is kept

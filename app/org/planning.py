@@ -164,6 +164,8 @@ def _parse[T: BaseModel](schema: type[T], text: str) -> T:
         return schema.model_validate(data)
     except ValidationError as e:
         first = e.errors(include_url=False, include_input=False)[0]
+        if first["type"] == "extra_forbidden":  # the name is the model's, not the schema's
+            raise MalformedPlan("reply has a field the schema does not allow") from None
         where = ".".join(str(x) for x in first["loc"])
         raise MalformedPlan(redact_text(f"{where}: {first['msg']}")[:200]) from None
 
