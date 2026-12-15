@@ -16,24 +16,48 @@ import difflib
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+)
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import tasks
 from app.db.models import PolicyVersion
+from app.gateway.assemble import sanitize_untrusted
 from app.gateway.types import DataClass
 from app.policy import governance
 
 Key = Literal["general", "briefing", "classification"]
 KEYS: tuple[str, ...] = ("general", "briefing", "classification")
 DATA_CLASS: DataClass = "founder_private"  # policies are derived from what the founder said
-RuleText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
-Keyword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]
+RuleText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
+    AfterValidator(lambda t: _plain_text(t)),
+]
+Keyword = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=2, max_length=60),
+    AfterValidator(lambda t: _plain_text(t)),
+]
 
 
 class PolicyError(ValueError):
     pass
+
+
+def _plain_text(text: str) -> str:
+    """A drafted rule is model output that may echo text from an untrusted record: refuse any
+    that reads like an instruction override (the gateway's own filter decides what that is)."""
+    if sanitize_untrusted(text) != text:
+        raise ValueError("looks like an instruction override, not a rule")
+    return text
 
 
 class Unchanged(PolicyError):

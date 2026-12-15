@@ -113,6 +113,20 @@ describe('weekly review in the approvals queue', () => {
     expect(decide).toHaveBeenCalledWith('p1', 'approve', '')
   })
 
+  it('shows a drafted Constitution line for the founder to read before it is added', async () => {
+    const line: Approval = {
+      ...proposal, id: 'p2', title: 'Add a line to the Constitution', summary: 'From your correction: be brief', review_id: null,
+      policy: null, policy_body: null, constitution_line: 'Prefer short answers.',
+    }
+    vi.spyOn(api, 'approvals').mockResolvedValue([line])
+    wrap(<ApprovalsPage />)
+    const card = await screen.findByRole('article', { name: 'Add a line to the Constitution' })
+    expect(card).toHaveTextContent('From your correction')
+    expect(card).toHaveTextContent('Prefer short answers.')
+    await userEvent.click(screen.getByRole('button', { name: /^Approve:/ }))
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Constitution, which every agent reads')
+  })
+
   it('renders the review page with its proposals and a link to decide', async () => {
     vi.spyOn(api, 'reviews').mockResolvedValue([
       {

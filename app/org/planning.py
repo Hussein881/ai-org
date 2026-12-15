@@ -384,8 +384,14 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
         texts += [card.key, card.title, card.description]
     # the founder's classification policy (S10) can overrule the CEO's major/minor call
     change, change_why = policies.classify_change(db, out.change, texts)
+    # the policy decides the recorded call, never the risk floor: if the CEO said major, the
+    # floor keeps "major change" whatever the policy relabels it to
     floor = governance.floor_risk(
-        gov, ceo_risk=out.risk, change=change, texts=texts, task_count=len(out.tasks)
+        gov,
+        ceo_risk=out.risk,
+        change="major" if "major" in (out.change, change) else "minor",
+        texts=texts,
+        task_count=len(out.tasks),
     )
     if change_why:
         floor.reasons.append(change_why)

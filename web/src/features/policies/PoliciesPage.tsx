@@ -22,6 +22,7 @@ const STATUS: Record<string, string> = {
   pending: 'waiting for the Chief of Staff',
   drafting: 'being drafted',
   applied: 'applied',
+  proposed: 'waiting for your approval in Approvals',
   no_change: 'no change needed',
   failed: 'could not be applied',
   recorded: 'recorded (before policies existed)',

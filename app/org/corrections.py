@@ -217,17 +217,32 @@ def apply(db: Session, c: Correction, draft: dict[str, Any]) -> None:
         line = " ".join(str(draft.get("constitution_line") or "").split())[:300]
         if not line:
             raise CorrectionError("the draft had no Constitution line")
-        row = constitution.append_line(db, line, f"correction #{c.id[:8]}")
-        c.status, c.policy_key, c.version_id = "applied", "constitution", row.id
-        c.note = summary or line
-        _notify(
+        # The Constitution is in every prompt, so a model-drafted line never applies by itself:
+        # it waits in the approvals queue for the founder to read it and approve.
+        approval = Approval(
+            kind="proposal",
+            plan_id=None,
+            proposal={"constitution_line": line, "correction_id": c.id},
+            title="Add a line to the Constitution",
+            summary=f"From your correction: {c.text[:300]}",
+            risk="medium",
+            requested_by=ROLE,
+            data_class="founder_private",
+        )
+        db.add(approval)
+        db.flush()
+        c.status, c.policy_key, c.note = "proposed", "constitution", summary or line
+        alerts.raise_alert(
             db,
-            c,
-            "Constitution updated from your correction",
-            f"Added: {line}",
-            "/settings",
-            "correction",
-            c.id,
+            kind="policy",
+            severity="info",
+            title="A Constitution line from your correction needs your approval",
+            body=f"Proposed line: {line}",
+            link="/approvals",
+            evidence_kind="correction",
+            evidence_id=c.id,
+            action_needed=True,
+            dedupe_key=f"correction:{c.id}",
         )
         return
     key = str(draft.get("policy") or "")

@@ -60,6 +60,7 @@ class ApprovalOut(BaseModel):
     review_id: str | None = None
     policy: str | None = None  # a proposal's policy change: which policy ...
     policy_body: str | None = None  # ... and its complete new content
+    constitution_line: str | None = None  # a drafted line to add to the Constitution
 
 
 class DecisionIn(BaseModel):
@@ -101,6 +102,7 @@ def _out(a: Approval, p: Plan | None) -> ApprovalOut:
         review_id=a.review_id,
         policy=(a.proposal or {}).get("policy"),
         policy_body=(a.proposal or {}).get("body"),
+        constitution_line=(a.proposal or {}).get("constitution_line"),
     )
 
 

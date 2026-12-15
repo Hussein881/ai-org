@@ -753,6 +753,8 @@ export interface components {
         };
         /** ApprovalOut */
         ApprovalOut: {
+            /** Constitution Line */
+            constitution_line?: string | null;
             /**
              * Created At
              * Format: date-time

@@ -71,7 +71,9 @@ function Decide({ approval }: { approval: Approval }) {
   const reviewed = plan ? REVIEWED.includes(plan.board_verdict ?? '') : true
   const approveText = plan
     ? `Its ${tasks} will be released to run.`
-    : approval.policy
+    : approval.constitution_line
+      ? 'This adds the line to your Constitution, which every agent reads. Edit or undo it in Settings.'
+      : approval.policy
       ? `This writes a new version of the ${approval.policy} policy. You can revert it on the Policies page.`
       : 'Nothing changes by itself: this only records that you accepted the advice.'
   return (
@@ -147,7 +149,9 @@ function ProposalCard({ approval }: { approval: Approval }) {
       <article aria-labelledby={headingId} className="space-y-4 rounded-xl border bg-card p-4">
         <header className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge className="bg-status-founder/15 text-foreground">Weekly review proposal</Badge>
+            <Badge className="bg-status-founder/15 text-foreground">
+              {approval.review_id ? 'Weekly review proposal' : 'From your correction'}
+            </Badge>
             {approval.policy && <Badge variant="outline">changes the {approval.policy} policy</Badge>}
             <time dateTime={approval.created_at} title={exact(approval.created_at)} className="ml-auto text-xs text-muted-foreground">
               {ago(approval.created_at)}
@@ -158,6 +162,12 @@ function ProposalCard({ approval }: { approval: Approval }) {
           </h2>
         </header>
         <p className="text-sm break-words whitespace-pre-line">{approval.summary}</p>
+        {approval.constitution_line && (
+          <section>
+            <h3 className="mb-1 text-sm font-medium">Line added to your Constitution if you approve</h3>
+            <p className="rounded-md border bg-muted/40 p-2 text-sm break-words">{approval.constitution_line}</p>
+          </section>
+        )}
         {approval.policy_body && (
           <section>
             <h3 className="mb-1 text-sm font-medium">New {approval.policy} policy if you approve</h3>

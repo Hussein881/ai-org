@@ -33,7 +33,7 @@ from app.db.models import (
 from app.gateway.redact import redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, PromptPart, utcnow
-from app.org import alerts, briefing, notify, policies
+from app.org import alerts, briefing, constitution, notify, policies
 from app.policy import chain
 
 log = logging.getLogger("aiorg.weekly")
@@ -368,6 +368,21 @@ def decide_proposal(
         raise NotPending(approval_id)
     p = a.proposal or {}
     applied: int | None = None
+    if p.get("constitution_line"):  # a drafted Constitution line from a correction
+        corr = db.get(Correction, str(p.get("correction_id")), with_for_update=True)
+        if decision == "approve":
+            try:
+                constitution.append_line(db, str(p["constitution_line"]), actor)
+            except constitution.ConstitutionError as e:
+                db.rollback()
+                raise ValueError(f"the line can't be added: {e}") from None
+        if corr is not None:
+            corr.status = "applied" if decision == "approve" else "no_change"
+            corr.note = (
+                "You approved the Constitution line."
+                if decision == "approve"
+                else f"You rejected the Constitution line: {reason}"
+            )
     if decision == "approve" and p.get("policy"):
         try:
             row = policies.add_version(
