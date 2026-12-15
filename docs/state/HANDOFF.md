@@ -4,15 +4,18 @@
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md). Nothing pushed (no remote use yet)
 - Done: S00-S05 `[x]` (S06 in Project backlog), tag phase-b-done. S05 live: daily briefing 06:30 UTC to Notion Inbox
 - S05b `[x]` (review partial), S07 `[x]` via D-043 (Codex FAIL, 4 lows accepted). Merged; S07 not live (migration 0006)
-- **S08 `[~]` CONTINUE (2026-12-15, D-044)**: not merged. FIRST `git checkout slice/S08-ceo-chain-of-command`, then
-  read HANDOFF and slices/S08.md there (newer than main's). Codex r11 FAIL, 4 serious redaction defects ("Open
-  defects"). Repair on **opus**, by class per /review-slice. Last D-042 round: a serious defect left -> BLOCKED
+- **S08 `[!]` BLOCKED (2026-12-15)**: r11 repaired by class on opus (3d66588; 662 pytest, e2e 29 passed), but Codex
+  r12 FAIL with 3 NEW serious defects (NUL cleaned before parse, non-escalation evidence_refs stored verbatim,
+  planning prompts ignore the task's data class). Repair rounds exhausted -> D-043 BLOCKED. Founder: authorise one
+  more round (likely fixes in slices/S08.md) or rescope. Branch slice/S08-ceo-chain-of-command holds the code and
+  the newest record. Full pytest ~11 min (run_in_background, timeout 7200000), e2e ~6 min. Standing rule D-045
 - **S08 deploy (founder, after merge), in this order. Never migrate while the old worker runs: it ignores the new
   dependency gates.** (1) `sudo -n systemctl stop aiorg-worker.service` (2) `docker compose up -d --build`
   (applies migrations 0006 + 0007, rebuilds the dashboard) (3) `sudo -n systemctl start aiorg-worker.service`.
-  Once plans, messages or open requests exist, 0007 refuses to downgrade: back up the database before step 2.
+  Once plans, messages or open requests exist, 0007 refuses to downgrade: back up the database before step 2
 - The live worker (aiorg-worker.service) runs from this working tree, left on **main** (reviewed code). A session
-  that checks out the S08 branch must not restart it, and switches back to main before it ends unless S08 merged
+  that checks out the S08 branch must not restart it, and switches back to main before it ends unless S08 merged.
+  Main's code is already ahead of the live database (S07): do not restart the worker before deploying
 - Dashboard: http://100.66.205.39:8000 (Tailscale IP only). Login = founder email in .env; password known only to the
   founder (reset: founder runs `uv run python -m app.cli set-password` over SSH, then `docker compose up -d`).
   Laptop: `ssh -N -L 18000:100.66.205.39:8000 aiorg@100.66.205.39`. Phone access failed 2026-11-30 (Tailscale app
@@ -20,12 +23,13 @@
 
 ## Founder notification setup (postponed 2026-11-30; remind at the end of each slice until done)
 - Add NOTION_FOUNDER_USER_ID + NTFY_URL/NTFY_TOPIC[/NTFY_TOKEN] to /srv/aiorg/secrets/notify.env,
-  `sudo -n systemctl restart aiorg-worker.service`, then Settings: enable "push action items to ntfy",
-  "Send a test alert", set timezone (briefings use UTC until then). Notion @-mention did not notify the phone (S05)
+  `sudo -n systemctl restart aiorg-worker.service` (after the deploy above), then Settings: enable "push action items
+  to ntfy", "Send a test alert", set timezone (briefings use UTC until then). Notion @-mention did not notify (S05)
 
 ## Build runner and gates
 - Runner v2 + aiorg-notify installed by the founder (D-039); slices run headless via build-runner.service
 - Gates removed (D-040): don't stop for founder decisions; take the smallest option within AUTONOMY limits and record it
+- A test that runs a `claude_cli` step must stub `systemctl`: the gateway pauses it while build-runner is active
 
 ## Later
 - docs/state/plans/post-implementation-checks.md: S04 items (H1 stop fence, H2 watcher restart, M8 first),
