@@ -141,7 +141,7 @@ Skills: K9 K11 K12 K14 K16 · review K2 K20 · finish K18  (IDs in SETUP §3)
 ---
 ## Phase D: Governs itself
 
-### S08: CEO planning, chain of command, Board Advisor, approvals `[~]` (resumed 2026-12-15, D-044)
+### S08: CEO planning, chain of command, Board Advisor, approvals `[!]` (BLOCKED 2026-12-15: Codex r12 3 serious after the last repair round; see slice record)
 Tier **T2** · Plan `opus`, implement `opus` (supervisor 2026-12-15: T2 repairs on opus, per CLAUDE.md) · Review `codex` + adversarial tests · Depends S07
 Read: ARCH §Chain of command §Governance §Channels and chat, PROJECT §Operating principles 1 to 6
 Skills: plan K4 · K9 K11 K13 K15 K16 · review K2 K3 K19 · finish K18 (incl. TDD)  (IDs in SETUP §3)

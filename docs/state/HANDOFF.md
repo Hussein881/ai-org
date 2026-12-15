@@ -4,10 +4,11 @@
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md). Nothing pushed (no remote use yet)
 - Done: S00-S05 `[x]` (S06 in Project backlog), tag phase-b-done. S05 live: daily briefing 06:30 UTC to Notion Inbox
 - S05b `[x]` (review partial), S07 `[x]` via D-043 (Codex FAIL, 4 lows accepted). Merged; S07 not live (migration 0006)
-- **S08 `[~]` CONTINUE (2026-12-15)**: branch slice/S08-ceo-chain-of-command (`git checkout` it first; the record
-  there is newer than main's). Codex r11 FAIL, 4 serious redaction defects, listed by class in slices/S08.md "Open
-  defects". Repair on **opus** (TASKS line), by class per /review-slice. **Last D-042 round**: serious left -> BLOCKED.
-  Full pytest ~11 min (run_in_background, timeout 7200000), e2e ~6 min. Standing rule D-045
+- **S08 `[!]` BLOCKED (2026-12-15)**: r11 repaired by class on opus (3d66588; 662 pytest, e2e 29 passed), but Codex
+  r12 FAIL with 3 NEW serious defects (NUL cleaned before parse, non-escalation evidence_refs stored verbatim,
+  planning prompts ignore the task's data class). Repair rounds exhausted -> D-043 BLOCKED. Founder: authorise one
+  more round (likely fixes in slices/S08.md) or rescope. Branch slice/S08-ceo-chain-of-command holds the code and
+  the newest record. Full pytest ~11 min (run_in_background, timeout 7200000), e2e ~6 min. Standing rule D-045
 - **S08 deploy (founder, after merge), in this order. Never migrate while the old worker runs: it ignores the new
   dependency gates.** (1) `sudo -n systemctl stop aiorg-worker.service` (2) `docker compose up -d --build`
   (applies migrations 0006 + 0007, rebuilds the dashboard) (3) `sudo -n systemctl start aiorg-worker.service`.
