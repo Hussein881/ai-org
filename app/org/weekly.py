@@ -32,7 +32,7 @@ from app.db.models import (
 )
 from app.gateway.redact import redact_text
 from app.gateway.router import Gateway, TaskRef
-from app.gateway.types import GatewayError, PromptPart, utcnow
+from app.gateway.types import GatewayError, Halted, PromptPart, utcnow
 from app.org import alerts, briefing, constitution, notify, policies
 from app.policy import chain
 
@@ -224,6 +224,8 @@ def _ask(
         if not isinstance(out, dict):
             raise ValueError("not an object")
         return out, None
+    except Halted:
+        raise  # an emergency stop: write nothing, the review is retried after it is lifted
     except GatewayError as e:
         return {}, f"model skipped: {type(e).__name__}"
     except ValueError:
@@ -261,7 +263,10 @@ def build(
     start = now - WINDOW
     m = metrics(db, start, now)
     db.commit()  # end the read transaction: the model call can take minutes
-    drafted, note = _ask(gateway, db, m)
+    try:
+        drafted, note = _ask(gateway, db, m)
+    except Halted:
+        return None
     review = WeeklyReview(
         week_start=local.date(),
         trigger=trigger,
@@ -376,6 +381,9 @@ def decide_proposal(
             except constitution.ConstitutionError as e:
                 db.rollback()
                 raise ValueError(f"the line can't be added: {e}") from None
+            except IntegrityError:  # a Settings save wrote the next version at the same moment
+                db.rollback()
+                raise ValueError("the Constitution changed at the same time; try again") from None
         if corr is not None:
             corr.status = "applied" if decision == "approve" else "no_change"
             corr.note = (

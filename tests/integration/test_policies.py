@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import tasks
@@ -614,6 +615,44 @@ def test_review_survives_a_failing_model_and_manual_api_run(org):
     assert body["trigger"] == "manual" and body["proposals"] == []
     assert "None this week." in body["summary"] and body["note"] == "no gateway in this process"
     assert org.post("/api/reviews/run", headers=h).status_code == 201  # manual runs may repeat
+
+
+def test_an_emergency_stop_during_the_review_writes_nothing_and_it_runs_after(db):
+    provs = fakes()
+    stopped = [True]
+    gw = Gateway(
+        sessionmaker(engine()),
+        make_policy(),
+        provs,
+        lambda: SUNDAY,
+        lambda: False,
+        halted=lambda: stopped[0],
+    )
+    assert weekly.tick(db, SUNDAY, gw) is None
+    assert db.scalar(select(WeeklyReview.id)) is None  # the day's scheduled slot is still free
+    assert all(p.calls == [] for p in provs.values())
+    stopped[0] = False  # the stop is lifted
+    provs["claude_cli"].script = [review_reply([])]
+    assert weekly.tick(db, SUNDAY + timedelta(minutes=1), gw) is not None
+
+
+def test_approving_a_constitution_line_during_a_settings_save_is_a_clean_error(org, monkeypatch):
+    with Session(engine()) as db:
+        provs = fakes()
+        correct(
+            db, gateway(provs), provs, draft(action="constitution", constitution_line="Be brief.")
+        )
+        (a,) = db.scalars(select(Approval)).all()
+        aid = a.id
+
+    def lose_the_race(*args, **kwargs):
+        raise IntegrityError("insert", {}, Exception("duplicate version"))
+
+    monkeypatch.setattr(constitution, "append_line", lose_the_race)
+    r = org.post(f"/api/approvals/{aid}/decision", json={"decision": "approve"}, headers=_csrf(org))
+    assert r.status_code == 422 and "try again" in r.json()["detail"]
+    with Session(engine()) as db:
+        assert db.get(Approval, aid).status == "pending"  # still there to approve again
 
 
 def test_weekly_review_is_scheduled_for_sunday_evening_once(db):
