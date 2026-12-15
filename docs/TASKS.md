@@ -187,7 +187,7 @@ Skills: K9 K11 K16 K21 · review K2 K20 · finish K18  (IDs in SETUP §3)
 **Acceptance:** a meeting runs from the scheduler with real metrics; at least one lesson is retrieved into a later relevant prompt (test); proposals require founder approval to enact.
 **What you'll see:** Sunday-evening minutes and a short list of proposed improvements to approve.
 
-### S12: Skills sourcing and the department/project registration flow `[ ]`
+### S12: Skills sourcing and the department/project registration flow `[x]`
 Tier T1 · Model `sonnet` · Review `reviewer` (Claude, D-048) · Depends S10
 Read: ARCH §Governance §Pipelines
 Skills: K9 K11 K16 K19 (supply-chain) K20 (scanner) K22 · review K2 · finish K18  (IDs in SETUP §3)
