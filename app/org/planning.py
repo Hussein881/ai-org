@@ -476,7 +476,11 @@ def _ask_founder(db: Session, plan: Plan) -> Approval:
     strong = plan.board_verdict == "strong_disagreement"
     plan.status = "awaiting_founder"
     request = db.get(Task, plan.request_task_id)
-    title = redact_text(request.title if request else "Plan")[:180]  # redact, then cut
+    cls = task_class(plan, request)
+    # the alert leaves the dashboard (Notion, ntfy): nothing of a secret request goes with it
+    secret = cls == "secret"
+    title = "a secret request" if secret else redact_text(request.title if request else "Plan")
+    title = title[:180]  # redact, then cut
     reviewed = plan.board_verdict in VERDICTS
     heading, prefix = "Plan needs your approval", "Approve plan"
     if strong:
@@ -490,7 +494,7 @@ def _ask_founder(db: Session, plan: Plan) -> Approval:
         summary=redact_text(plan.summary) if plan.summary else plan.summary,
         risk=plan.risk or "high",
         requested_by="board-advisor" if strong else "ceo",
-        data_class=task_class(plan),  # carries the request's class
+        data_class=cls,  # carries the request's class
     )
     db.add(approval)
     db.flush()
@@ -499,7 +503,7 @@ def _ask_founder(db: Session, plan: Plan) -> Approval:
         kind="decision_needed" if strong else "approval_needed",
         severity="critical" if strong else "warning",
         title=f"{heading}: {title}",
-        body=(plan.board_rationale if strong else plan.summary) or "",
+        body="" if secret else (plan.board_rationale if strong else plan.summary) or "",
         role=approval.requested_by,
         link="/approvals",
         evidence_kind="plan",

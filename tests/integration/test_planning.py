@@ -1302,6 +1302,8 @@ def test_r12_a_secret_or_unknown_class_request_is_never_sent_to_the_ceo(org, val
     assert calls(provs) == 0 and rows(ModelUsage) == []
     assert the_plan().status == "invalid" and children() == []
     assert get(Task, tid).status == "failed_qa"
+    # nothing is derived from it: no hand-off message, no Board task, no approval
+    assert rows(Message) == [] and rows(Approval) == [] and rows(Task, Task.id != tid) == []
 
 
 def test_r12_a_secret_class_request_is_never_sent_to_the_board(org):
@@ -1310,6 +1312,11 @@ def test_r12_a_secret_class_request_is_never_sent_to_the_board(org):
     provs["claude_cli"].script.append(ProviderResponse(text=board_json()))
     run_next(g, review)
     assert len(provs["claude_cli"].calls) == 0
+    (approval,) = rows(Approval)
+    assert approval.data_class == "secret"
+    # the founder alert leaves the dashboard: it says nothing about a secret request
+    (alert,) = rows(Alert)
+    assert "Deploy the new page" not in f"{alert.title} {alert.body}" and not alert.body
     assert_fails_closed(org)
 
 
