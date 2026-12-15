@@ -32,8 +32,8 @@ comm_matrix:
 
 planning:
   max_tasks: 10
-  board_review_min_risk: medium   # plans at/above this go to the Board Advisor
-  founder_min_risk: high          # plans at/above this (or major, or strong disagreement) need the founder
+  board_review_min_risk: low      # D-044: every CEO plan goes to the Board Advisor
+  founder_min_risk: low           # D-044: every CEO plan needs the founder (no auto-approval)
   major_needs_founder: true
   escalation_daily_limit: 3
   size_floor_tasks: 6             # this many tasks or more is at least medium risk

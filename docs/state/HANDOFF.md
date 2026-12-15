@@ -4,18 +4,10 @@
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md). Nothing pushed (no remote use yet)
 - Done: S00-S05 `[x]` (S06 in Project backlog), tag phase-b-done. S05 live: daily briefing 06:30 UTC to Notion Inbox
 - S05b `[x]` (review partial), S07 `[x]` via D-043 (Codex FAIL, 4 lows accepted). Merged; S07 not live (migration 0006)
-- **S08 `[!]` BLOCKED (2026-12-15): Codex round 6 FAIL after the fable escalation, 2 serious defects** (security
-  word list still has gaps, so such a plan is auto-approved). No repair rounds left. Code on branch
-  slice/S08-ceo-chain-of-command (3bbf787: 626 pytest, 29 e2e pass), not merged. S09 and S10 depend on S08.
-- **Founder decision to unblock** (slices/S08.md "proposed way out"): recommended = one more round where every CEO
-  plan needs Board review and founder approval (`board_review_min_risk` and `founder_min_risk`: low), then Codex
-  again. To run it: say so here on main, set S08 back to `[~]` in TASKS.md, delete the S08 line in
-  /srv/aiorg/artifacts/runner/blocked, `sudo systemctl start build-runner`. That session checks out the branch,
-  merges main's HANDOFF and does the work. Full pytest takes ~13 min: run_in_background, timeout 7200000.
-- **S08 deploy (founder, after merge), in this order. Never migrate while the old worker runs: it ignores the new
-  dependency gates.** (1) `sudo -n systemctl stop aiorg-worker.service` (2) `docker compose up -d --build`
-  (applies migrations 0006 + 0007, rebuilds the dashboard) (3) `sudo -n systemctl start aiorg-worker.service`.
-  Once plans, messages or open requests exist, 0007 refuses to downgrade: back up the database before step 2.
+- **S08 resumed 2026-12-15 (D-044)**: founder chose every CEO plan needs Board review + founder approval
+  (`board_review_min_risk`/`founder_min_risk`: low, config done on the branch). Next: steps in slices/S08.md "Founder
+  decision 2026-12-15": update tests, plan note, full suite, Codex r7, merge. Full pytest ~13 min: run_in_background,
+  timeout 7200000. Standing rule D-045: the supervisor takes the recommended option on founder decisions
 - The live worker (aiorg-worker.service) runs from this working tree, left on **main** (reviewed code). A session
   that checks out the S08 branch must not restart it, and switches back to main before it ends unless S08 merged
 - Dashboard: http://100.66.205.39:8000 (Tailscale IP only). Login = founder email in .env; password known only to the
