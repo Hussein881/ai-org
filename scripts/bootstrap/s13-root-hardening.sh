@@ -11,9 +11,11 @@
 # (a) Egress guard (closes the S09/D-050 residual). NEW outbound connections made by processes of
 #     user `aiorg` (the worker, build sessions, and the coder sandbox's slirp4netns, which runs as
 #     aiorg in the host network) are refused when they go to: this host's own non-loopback
-#     addresses (dashboard, Samba, LAN services, also over IPv6), 10/8, 172.16/12, 192.168/16,
-#     100.64/10 (Tailscale), 169.254/16, fc00::/7 and fe80::/10. Still allowed: loopback (Postgres,
-#     the e2e and test stacks), DNS (port 53) and the public internet (model APIs, Notion, GitHub).
+#     addresses (dashboard, Samba, LAN services), 10/8, 172.16/12, 192.168/16, 100.64/10
+#     (Tailscale), 169.254/16, and ALL IPv6 except loopback (LAN devices have global IPv6
+#     addresses, so a private-range list can't cover them; clients fall back to IPv4). Still
+#     allowed: loopback (Postgres, the e2e and test stacks), DNS to the nameservers in
+#     /etc/resolv.conf, and the public IPv4 internet (model APIs, Notion, GitHub).
 #     Other users (you, root, tailscaled, Docker) are not affected.
 #     If your ntfy server is on your LAN or tailnet: --allow-egress 192.168.1.20:80 (IPv4 only).
 # (b) Inbound firewall (opt-in: --inbound). New connections from outside are accepted only via
@@ -61,6 +63,11 @@ command -v nft >/dev/null || { echo "nft not found: apt-get install -y nftables"
 [[ -z "$LAN_PORTS" || "$LAN_PORTS" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "--lan-ports must look like 139,445"; exit 2; }
 
 allow=""
+# DNS only to the resolvers aiorg actually uses (systemd-resolved's 127.0.0.53 is loopback anyway)
+while read -r ns; do
+  [[ "$ns" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ && ! "$ns" =~ ^127\. ]] || continue
+  allow+="    ip daddr $ns meta l4proto { tcp, udp } th dport 53 return"$'\n'
+done < <(awk '$1 == "nameserver" {print $2}' /etc/resolv.conf 2>/dev/null)
 for entry in "${ALLOW_EGRESS[@]}"; do
   [[ "$entry" =~ ^([0-9]{1,3}(\.[0-9]{1,3}){3}):([0-9]+)$ ]] || { echo "--allow-egress $entry: use IPv4:PORT"; exit 2; }
   allow+="    ip daddr ${BASH_REMATCH[1]} th dport ${BASH_REMATCH[3]} return"$'\n'
@@ -106,10 +113,6 @@ table $TABLE {
     type ipv4_addr; flags interval
     elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 }
   }
-  set private6 {
-    type ipv6_addr; flags interval
-    elements = { fc00::/7, fe80::/10 }
-  }
   set lan4 {
     type ipv4_addr; flags interval
     elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }
@@ -128,9 +131,8 @@ table $TABLE {
     ip daddr 127.0.0.0/8 return
     ip6 daddr ::1 return
     oif \"lo\" counter reject comment \"this host's own addresses (they route via lo)\"
-    meta l4proto { tcp, udp } th dport 53 return
 $allow    ip daddr @private4 counter reject comment \"private networks\"
-    ip6 daddr @private6 counter reject comment \"private networks\"
+    meta nfproto ipv6 counter reject comment \"no IPv6 egress: LAN devices have global IPv6 addresses\"
   }
 $inbound
 }"
