@@ -140,3 +140,75 @@ def test_listeners_skip_loopback_and_classify(tmp_path: Path) -> None:
 )
 def test_echo_class_fails_closed(given: str, expected: str) -> None:
     assert echo._class(SimpleNamespace(data_class=given)) == expected  # type: ignore[arg-type]
+
+
+# ---- secrets audit ------------------------------------------------------------------------
+FAKE_ANT = "sk-ant-api03-" + "Q7f" * 12  # assembled at runtime: no key-shaped literal in git
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        (f"key {FAKE_ANT}", ["anthropic_key"]),
+        ("ghp_" + "a1B2" * 9, ["github_token"]),
+        ("AKIA" + "ABCDEFGHIJKLMNOP", ["aws_access_key"]),
+        ("-----BEGIN OPENSSH PRIVATE KEY-----", ["private_key_block"]),
+        ("ANTHROPIC_API_KEY=" + "Zx9Qw4Er7Ty2Ui8Op5", ["key_assignment"]),
+        ("postgresql+psycopg://aiorg:" + "Pw7r" * 4 + "@127.0.0.1/aiorg", ["db_url_password"]),
+        ("ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}", []),
+        ("AIORG_SESSION_SECRET=" + "s" * 40, []),  # test filler, one repeated character
+        ("NOTION_TOKEN=your-notion-token-here-please", []),
+        ("postgresql://aiorg:${POSTGRES_PASSWORD}@db/aiorg", []),
+        ("sk-ant-... (redacted)", []),
+        ("plain log line about a task", []),
+    ],
+)
+def test_audit_patterns(text: str, names: list[str]) -> None:
+    from app.ops import secrets_audit
+
+    assert list(secrets_audit.scan_text(text)) == names
+
+
+def test_audit_git_parser_reports_location_never_the_value() -> None:
+    from app.ops import secrets_audit
+
+    log = [
+        "commit 0123456789abcdef0123",
+        "+++ b/app/x.py",
+        "@@ -0,0 +10,3 @@",
+        "+clean = 1",
+        f"+k = '{FAKE_ANT}'",
+        "-removed line is not scanned " + FAKE_ANT,
+        "+++ b/tests/unit/test_x.py",
+        "@@ -1 +5 @@",
+        f"+k = '{FAKE_ANT}'",
+    ]
+    found = list(secrets_audit.scan_git_log(log))
+    assert found == [
+        secrets_audit.Finding("git", "0123456789ab:app/x.py:11", "anthropic_key", False),
+        secrets_audit.Finding("git", "0123456789ab:tests/unit/test_x.py:5", "anthropic_key", True),
+    ]
+    lines, real, tests = secrets_audit.report(found)
+    assert (real, tests) == (1, 1)
+    assert not any("Q7f" in line for line in lines)
+
+
+def test_audit_scans_rotated_logs_and_prints_no_value(tmp_path: Path, capsys) -> None:
+    from app.ops import secrets_audit
+
+    (tmp_path / "a.log").write_text("ok\nAuthorization uses " + FAKE_ANT + "\n")
+    with gzip.open(tmp_path / "a.log.1.gz", "wt") as fh:
+        fh.write("ghp_" + "a1B2" * 9 + "\n")
+    found = list(secrets_audit.log_findings(tmp_path))
+    assert [(f.location, f.pattern) for f in found] == [
+        ("a.log:2", "anthropic_key"),
+        ("a.log.1.gz:1", "github_token"),
+    ]
+    from unittest import mock
+
+    with mock.patch.object(secrets_audit, "log_findings", return_value=iter(found)):
+        settings = SimpleNamespace(log_dir=str(tmp_path), database_url="")
+        with mock.patch.object(secrets_audit, "get_settings", return_value=settings):
+            assert secrets_audit.main(["--no-git", "--no-db"]) == 1
+    out = capsys.readouterr().out
+    assert "a.log:2\tanthropic_key" in out and "Q7f" not in out and "a1B2" not in out
