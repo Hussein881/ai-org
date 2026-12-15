@@ -1,5 +1,26 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
+## S09 IN PROGRESS (branch slice/S09-engineering-pipeline, WIP commit 25c42fd; plan in slices/S09.md)
+Built (untested beyond a manual probe): app/engineering/{sandbox,workspace,pipeline,fake_coder}.py, gateway
+`workspace=` (coder role only, ClaudeCli tools mode), migration 0008 (qa_reviews, tasks.parent_id), QA gate in
+tasks.transition (kind code), founder->engineering-director = kind `engineering`, echo.finish dispatch, governance
+rows, fixtures/toy_repo, settings (workspaces_dir, fake_coding, coder_*). Remaining, in order:
+1. MUST FIX (security hook, valid): sandbox binds ~/.claude rw -> coder could plant hooks/settings that build
+   sessions run unsandboxed. Use `--ro-bind ~/.claude` + throwaway writes (`bwrap --tmp-overlay` if supported, else
+   per-run temp config dir), a temp COPY of ~/.claude.json; keep hidden dirs. Coder sees CLI creds: document.
+   Try slirp4netns `--disable-host-loopback` for the coder's network (else residual risk, D-050). Cap tree size
+   (`git ls-tree -r -l` sum ≤50 MB) after fetch, before diff/archive.
+2. Add D-050 to DECISIONS (bwrap instead of aiorg-coder: no sudo; optional founder root step in slice record).
+3. Tests (tests/integration/test_engineering.py + tests/unit/test_sandbox.py): sandbox isolation (sibling ws,
+   outside file, /srv/aiorg, build repo, /run/user, ro /usr, no net in tests), ClaudeCli workspace argv allowlist,
+   WorkspaceRefused for non-coder role, fake coder: defective -> rejected -> repaired -> completed on branch;
+   3 fails -> failed_qa never completed; question -> awaiting_info -> answer task -> ready -> done; completion
+   without passing QA refused (transition + API); 0008 up/down. Fake provider scripts get `req.workspace`.
+4. API task detail `engineering` block (branch, rounds: verdict/defects/tests/diff/reviewer, Q&A, parent/child),
+   regen OpenAPI + `npm --prefix web run gen:api`, TaskDetailPage diff + verdict section, e2e spec
+   (e2e-stack.sh: AIORG_FAKE_CODING=true, AIORG_WORKSPACES_DIR=var/e2e/workspaces), screenshots.
+5. /review-slice, full suites once, merge, record. Founder: claude CLI sign-in expires 2026-12-18..21.
+
 ## Now
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md). Nothing pushed (no remote use yet)
 - Done: S00-S05 `[x]` (S06 in Project backlog), tag phase-b-done. S05 live: daily briefing 06:30 UTC to Notion Inbox
