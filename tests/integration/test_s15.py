@@ -409,6 +409,45 @@ def test_a_wrong_backup_time_is_rejected(cdb, cgw, cprovs):
     assert out.source == "fallback" and wrong not in out.text
 
 
+# review r1 class: an odd stored payload or snapshot must never break the chat, and the model must
+# be told about every source that could not be read
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"stamp": "s", "bytes": None, "rows": 3},
+        {"stamp": "s", "bytes": "lots", "rows": None},
+        {"bytes": [1], "rows": {"a": 1}},
+    ],
+)
+def test_an_odd_backup_payload_never_breaks_the_snapshot(cdb, payload):
+    ev = ops_event(cdb, "backup.completed", payload, timedelta(hours=2))
+    rt = ops_event(cdb, "restore_test.completed", payload, timedelta(hours=2))
+    snap = chat.snapshot(cdb, utcnow())
+    assert "last backup completed" in snap.by_key[f"event:{ev.id[: chat.REF_LEN]}"]
+    assert "restore test passed" in snap.by_key[f"event:{rt.id[: chat.REF_LEN]}"]
+
+
+def test_an_unreadable_health_snapshot_is_told_to_the_model(cdb, cgw, cprovs):
+    health.store(cdb, {"taken_at": "not a time", "disk": None})
+    cdb.commit()
+    snap = chat.snapshot(cdb, utcnow())
+    assert "health snapshot: unreadable" in snap.failed
+    assert any("could not be read" in x and "health snapshot" in x for x in snap.lines)
+    cprovs["claude_cli"].script = [reply_json("Here.", ["stats:window"])]
+    _, out = say(cdb, cgw, "When was the last backup taken?")
+    assert "health snapshot: unreadable" in out.text  # the answer never hides it either
+
+
+def test_without_a_model_the_fallback_still_shows_the_last_backup(cdb):
+    ev = ops_event(
+        cdb, "backup.completed", {"stamp": "s", "bytes": 2048, "rows": 9}, timedelta(days=3)
+    )
+    out = chat._fallback(chat.snapshot(cdb, utcnow()), "No model.")
+    assert "Last backup completed: Set s, 2 KB, 9 rows" in out.text
+    assert "Nothing was recorded" not in out.text
+    assert any(r["id"] == ev.id for r in out.refs)
+
+
 # ---- 3. stats-only claims ---------------------------------------------------------------------
 def _snap17():
     return chat.Snapshot(

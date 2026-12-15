@@ -173,12 +173,23 @@ def size_text(n: int) -> str:
     return f"{n / 1_048_576:.1f} MB" if n >= 1_048_576 else f"{max(n, 0) // 1024} KB"
 
 
+def _num(v: Any) -> int:
+    """A stored count as an int; anything odd (None, text, a list) reads as 0, never raises."""
+    if isinstance(v, bool):
+        return 0
+    try:
+        return int(v)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def event_detail(ev: Event) -> str:
-    """One line for a backup or restore-test event, as the System health page shows it."""
-    p: dict[str, Any] = ev.payload or {}
+    """One line for a backup or restore-test event, as the System health page shows it. Total:
+    an odd payload gives zeros and `?`, never an exception (the chat snapshot depends on it)."""
+    p: dict[str, Any] = ev.payload if isinstance(ev.payload, dict) else {}
     if ev.kind.endswith(".failed"):
         return str(p.get("reason", "failed"))[:300]
+    stamp = str(p.get("stamp", "?"))[:40]
     if ev.kind == "backup.completed":
-        size = size_text(int(p.get("bytes", 0)))
-        return f"Set {p.get('stamp', '?')}, {size}, {p.get('rows', 0)} rows"
-    return f"Set {p.get('stamp', '?')}: {p.get('tables', 0)} tables, {p.get('rows', 0)} rows match"
+        return f"Set {stamp}, {size_text(_num(p.get('bytes')))}, {_num(p.get('rows'))} rows"
+    return f"Set {stamp}: {_num(p.get('tables'))} tables, {_num(p.get('rows'))} rows match"

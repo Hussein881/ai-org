@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
 import { EngineeringSection } from './EngineeringSection'
 import { displayStatus, taskNote } from './note'
+import { TaskOutput } from './TaskOutput'
 import { statusLabel } from './TasksPage'
 
 export function TaskDetailPage() {
@@ -31,6 +32,7 @@ export function TaskDetailPage() {
             {taskNote(q.data) && <p className="mt-1 text-sm text-muted-foreground">{taskNote(q.data)}</p>}
             {q.data.description && <p className="mt-2 text-sm">{q.data.description}</p>}
           </div>
+          <TaskOutput events={q.data.events} />
           {q.data.engineering && <EngineeringSection eng={q.data.engineering} status={q.data.status} />}
           <section aria-label="Timeline">
             <h2 className="mb-2 text-sm font-medium">Timeline</h2>

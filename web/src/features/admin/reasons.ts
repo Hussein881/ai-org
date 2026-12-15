@@ -7,6 +7,7 @@ const REASONS: Record<string, string> = {
   AllRoutesFailed: 'Every model provider for this task failed.',
   DataClassRefused: 'No allowed model may receive this data.',
   PromptTooLarge: 'The task text is too long for the model.',
+  no_model_route: 'This role has no model route yet (config/model_policy.yaml), so nothing was sent.',
 }
 
 export const reasonText = (reason: string | null | undefined) =>

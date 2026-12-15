@@ -372,8 +372,7 @@ def snapshot(db: Session, now: datetime) -> Snapshot:
     # collect() caps each section and reports the rest separately: the true total includes it
     total = len(items) + sum(n for n in overflow.values() if n > 0)
     stat("stats:window", f"Records found in the last day: {total}.")
-    if failed:
-        lines.append("Some record sources could not be read: " + "; ".join(failed))
+    failed = list(failed)
     shown: dict[str, int] = {}
     for section, item in items:
         shown[section] = shown.get(section, 0) + 1
@@ -409,9 +408,14 @@ def snapshot(db: Session, now: datetime) -> Snapshot:
             f"Briefing {last.day}",
             f"latest briefing ({last.day}): {last.summary[:600]}",
         )
-    failed = list(failed)
-    _system_lines(db, now, add, stat, failed)
+    _system_lines(db, now, add, stat, digest, failed)
+    # last, so it also names a system source that could not be read
+    if failed:
+        lines.append("Some record sources could not be read: " + "; ".join(failed))
     return Snapshot(lines, refs, by_key, digest, counts_line, failed)
+
+
+_DATA_ERRORS = (KeyError, TypeError, ValueError, AttributeError, OverflowError)
 
 
 def _system_lines(
@@ -419,10 +423,12 @@ def _system_lines(
     now: datetime,
     add: Callable[[str, str, str, str], str],
     stat: Callable[[str, str], None],
+    digest: list[tuple[str, str]],
     failed: list[str],
 ) -> None:
     """S15: the last backup and restore test (event records, whatever their age), the latest host
-    health snapshot and the worker heartbeat, so system questions have a record to cite."""
+    health snapshot and the worker heartbeat, so system questions have a record to cite. A stored
+    value of an odd shape makes its line "could not be read"; it never breaks the chat."""
     for prefix, what, ok_word in (
         ("backup", "last backup", "completed"),
         ("restore_test", "last backup restore test", "passed"),
@@ -431,20 +437,21 @@ def _system_lines(
         if ev is None:
             stat(f"stats:{prefix}", f"No {what.removeprefix('last ')} has been recorded yet.")
             continue
-        state = ok_word if ev.kind.endswith(".completed") else "FAILED"
-        add(
-            "event",
-            ev.id,
-            what.capitalize(),
-            f"{_when(ev.created_at)} {what} {state}: {health.event_detail(ev)}",
-        )
+        try:
+            state = ok_word if ev.kind.endswith(".completed") else "FAILED"
+            text = f"{what} {state}: {health.event_detail(ev)}"
+            key = add("event", ev.id, what.capitalize(), f"{_when(ev.created_at)} {text}")
+        except _DATA_ERRORS:
+            failed.append(f"{what}: unreadable")
+            continue
+        digest.append(("system", f"{text[:1].upper()}{text[1:]} ({_when(ev.created_at)}) [{key}]"))
     raw = health.load(db)
     if raw is None:
         stat("stats:health", "No health snapshot has been recorded yet.")
     else:
         try:
             taken = datetime.fromisoformat(raw["taken_at"])
-            disk, mem = raw.get("disk", {}), raw.get("memory", {})
+            disk, mem = raw.get("disk") or {}, raw.get("memory") or {}
             stale = " (stale)" if now - taken > health.SNAPSHOT_STALE else ""
             stat(
                 "stats:health",
@@ -453,7 +460,7 @@ def _system_lines(
                 f"available {int(mem.get('MemAvailable', 0))} MB of "
                 f"{int(mem.get('MemTotal', 0))} MB.",
             )
-        except (KeyError, TypeError, ValueError, AttributeError):
+        except _DATA_ERRORS:
             failed.append("health snapshot: unreadable")
     row = db.get(WorkerStatus, 1, populate_existing=True)
     beat = row.heartbeat_at if row is not None else None
