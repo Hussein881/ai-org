@@ -202,16 +202,16 @@ Skills: K9 K11 K16 K19 (supply-chain) K20 (scanner) K22 · review K2 · finish K
 ---
 ## Phase E: Hardened and audited
 
-### S13: Hardening, backups, private access `[~]`
+### S13: Hardening, backups, private access `[x]`
 Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + restore test · Depends S12
 Also fixes the serious PRE-EXISTING defects that reviews logged in `plans/post-implementation-checks.md` (D-047).
 Founder gate: G7 (answered); G8 (root step, needed only to finish the firewall acceptance; everything else is merged)
 Read: ARCH §Security §Recovery, `docs/AUTONOMY.md`
 Skills: plan K4 · K17 K19 · review K2 K3 K19 · finish K18 (incl. TDD)  (IDs in SETUP §3)
 - [x] Nightly backups to the founder's destination; restore into a clean test stack; retention.
-- [ ] Port/firewall review (only SSH + Tailscale; review + founder script done, applying it = G8); secrets audit (git history, logs, DB); log retention; health monitoring with alerts; performance check on the Lenovo under a normal day's load.
+- [x] Port/firewall review (only SSH + Tailscale; review + founder script done, applying it = G8, applied 2026-12-15); secrets audit (git history, logs, DB); log retention; health monitoring with alerts; performance check on the Lenovo under a normal day's load.
 - [x] Operator runbook and rollback procedure, demonstrated once.
-- [ ] (G8: host nft rule on uid aiorg in `scripts/bootstrap/s13-root-hardening.sh`, founder runs it) (from S09, D-050 residual) Coder sandbox egress: block RFC1918, 100.64/10 (Tailscale), 169.254/16 and the host's addresses from the coder's slirp4netns network (reachable today, S09 review: host SMB 445, LAN ports 8090/5580, dashboard 100.66.205.39:8000). Needs root: on this host AppArmor (`apparmor_restrict_unprivileged_userns=1`) denies CAP_NET_ADMIN in the sandbox namespaces (verified 2026-12-15: nft/`ip link` EPERM via `nsenter --keep-caps` and via `bwrap --cap-add`; nested userns refused). Options: host nft rule matched on a dedicated cgroup for slirp4netns, or an AppArmor profile allowing it.
+- [x] (G8 applied 2026-12-15: host nft rule on uid aiorg in `scripts/bootstrap/s13-root-hardening.sh`, founder runs it) (from S09, D-050 residual) Coder sandbox egress: block RFC1918, 100.64/10 (Tailscale), 169.254/16 and the host's addresses from the coder's slirp4netns network (reachable today, S09 review: host SMB 445, LAN ports 8090/5580, dashboard 100.66.205.39:8000). Needs root: on this host AppArmor (`apparmor_restrict_unprivileged_userns=1`) denies CAP_NET_ADMIN in the sandbox namespaces (verified 2026-12-15: nft/`ip link` EPERM via `nsenter --keep-caps` and via `bwrap --cap-add`; nested userns refused). Options: host nft rule matched on a dedicated cgroup for slirp4netns, or an AppArmor profile allowing it.
 **Acceptance:** restore succeeds; no public listener besides SSH (or none, if SSH is Tailscale-only); full suite passes on the host; rollback demonstrated.
 **What you'll see:** a "System health" page and a weekly backup-OK line in the briefing.
 

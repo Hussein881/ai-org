@@ -68,8 +68,15 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - S04 M8 (item 3 above): FIXED in S13 (echo.finish fails a maybe-sent call after a quota block; router refusal no longer masks maybe_sent).
 - Log rotation (health.py `_rotate_one`): older copies are shifted after the log is truncated; if that unlink/rename fails, the
   chunk sits only in `x.log.1.gz.tmp` and the next rotation overwrites it. Rare (writable dir); the failure is alerted.
-- Backups share the data disk (G7) until the founder names an off-machine destination. Firewall/egress rules are a founder root
-  step (`scripts/bootstrap/s13-root-hardening.sh`, never run here; `nft -c` + self-test gate it).
+- Backups share the data disk (G7) until the founder names an off-machine destination. Firewall/egress rules: APPLIED by the
+  founder 2026-12-15 (G8, `--apply --inbound`, no `--lan-ports`; self-test PASS; aiorg-guard.service active + enabled).
+- LOW (found in the G8 check): the System health page's "Open ports" card reads sockets from /proc/net/tcp*, which can't see the
+  firewall. After G8 it still lists 139/445/5580/8090/9090 (wildcard binds) as "All networks" with "needs the founder's firewall
+  step", although `inet aiorg_guard` drops them. Fix: the snapshot reads `/etc/aiorg/guard.nft` (or the unit state) and marks ports
+  not allowed inbound as "Blocked by firewall". Display only; no alert depends on it.
+- Watch in S14: the egress guard rejects new connections by uid aiorg to the host's own LAN/Tailscale addresses, RFC1918 and all
+  IPv6 (except loopback). Tests and the e2e stack use 127.0.0.1; anything that dials 100.66.205.39 or a 172.x bridge address as
+  aiorg will now fail fast with "connection refused".
 - The engineering pipeline still requeues on `Queued` even after a maybe-sent attempt (pipeline.py `_gateway_outcome`, by design:
   local work, but the call itself may repeat on a subscription CLI).
 
