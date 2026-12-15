@@ -67,7 +67,9 @@ test('S07: talk to the organization from any page', async ({ page }, info) => {
     await panel.getByRole('button', { name: 'Close chat' }).click()
   }
   await nav(page, info, 'Tasks')
-  await expect(page.getByRole('main').getByRole('link', { name: new RegExp(what) })).toBeVisible()
+  // since S09 the Director also dispatches a coding task with the same title: check the request itself
+  const request = page.getByRole('main').getByRole('link', { name: new RegExp(what) }).filter({ hasText: 'engineering-director' })
+  await expect(request).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
   expect(problems).toEqual([])
 })
