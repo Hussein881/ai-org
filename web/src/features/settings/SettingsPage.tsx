@@ -127,7 +127,7 @@ function DeliveryForm({ initial }: { initial: NotifySettings }) {
     mutationFn: api.testAlert,
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }),
   })
-  const field = (key: 'briefing_time' | 'quiet_start' | 'quiet_end', label: string) => (
+  const field = (key: 'briefing_time' | 'quiet_start' | 'quiet_end' | 'weekly_review_time', label: string) => (
     <div className="grid gap-1.5">
       <Label htmlFor={key}>{label}</Label>
       <Input id={key} type="time" value={s[key] ?? ''} onChange={(e) => setS({ ...s, [key]: e.target.value })} />
@@ -151,6 +151,22 @@ function DeliveryForm({ initial }: { initial: NotifySettings }) {
           <Label htmlFor="timezone">Time zone</Label>
           <Input id="timezone" value={s.timezone ?? ''} onChange={(e) => setS({ ...s, timezone: e.target.value })} placeholder="Europe/Berlin" />
         </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="weekly_review_day">Weekly review on</Label>
+          <select
+            id="weekly_review_day"
+            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm max-md:h-10"
+            value={s.weekly_review_day ?? 6}
+            onChange={(e) => setS({ ...s, weekly_review_day: Number(e.target.value) })}
+          >
+            {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((d, i) => (
+              <option key={d} value={i}>
+                {d}
+              </option>
+            ))}
+          </select>
+        </div>
+        {field('weekly_review_time', 'Weekly review at')}
         {field('quiet_start', 'Quiet hours from')}
         {field('quiet_end', 'Quiet hours until')}
         <div className="flex items-center gap-2 sm:col-span-2">

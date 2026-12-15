@@ -67,6 +67,22 @@ def save(db: Session, text: str, actor: str) -> ConstitutionVersion:
     return row
 
 
+HEADING = "## Founder corrections"
+
+
+def append_line(db: Session, line: str, actor: str) -> ConstitutionVersion:
+    """A founder correction adds one bullet under "Founder corrections" (never rewrites the
+    rest). In the caller's transaction. Raises ConstitutionError (empty, too long)."""
+    latest = current(db)
+    text = latest.text.rstrip() if latest is not None else ""
+    if HEADING not in text:
+        text += f"\n\n{HEADING}"
+    row = _add(db, f"{text}\n- {line}", "correction", actor)
+    if latest is not None and row.id == latest.id:
+        raise ConstitutionError("the Constitution already says this")
+    return row
+
+
 def load_file(db: Session, path: str | Path) -> ConstitutionVersion | None:
     """Imports the file when it changed since the last file import (the founder edited it).
     A Settings-page edit stays current until the file itself changes again."""

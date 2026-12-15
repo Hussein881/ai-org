@@ -12,7 +12,7 @@ from app.api.auth import current_session
 from app.core.state import InvalidTransitionError
 from app.db.models import Approval, Plan
 from app.db.session import get_db
-from app.org import planning
+from app.org import planning, weekly
 
 router = APIRouter(
     prefix="/api/approvals", tags=["approvals"], dependencies=[Depends(current_session)]
@@ -56,7 +56,11 @@ class ApprovalOut(BaseModel):
     decided_by: str | None
     decided_at: datetime | None
     created_at: datetime
-    plan: PlanDetailOut
+    plan: PlanDetailOut | None  # None for a weekly-review proposal
+    review_id: str | None = None
+    policy: str | None = None  # a proposal's policy change: which policy ...
+    policy_body: str | None = None  # ... and its complete new content
+    constitution_line: str | None = None  # a drafted line to add to the Constitution
 
 
 class DecisionIn(BaseModel):
@@ -64,19 +68,23 @@ class DecisionIn(BaseModel):
     reason: str = Field(default="", max_length=1000)
 
 
-def _out(a: Approval, p: Plan) -> ApprovalOut:
-    plan = PlanDetailOut(
-        id=p.id,
-        request_task_id=p.request_task_id,
-        status=p.status,
-        change=p.change,
-        ceo_risk=p.ceo_risk,
-        risk=p.risk,
-        risk_reasons=p.risk_reasons,
-        board_verdict=p.board_verdict,
-        board_rationale=p.board_rationale,
-        board_alternative=p.board_alternative,
-        tasks=[PlanTaskOut(**t) for t in p.body.get("tasks", [])],
+def _out(a: Approval, p: Plan | None) -> ApprovalOut:
+    plan = (
+        None
+        if p is None
+        else PlanDetailOut(
+            id=p.id,
+            request_task_id=p.request_task_id,
+            status=p.status,
+            change=p.change,
+            ceo_risk=p.ceo_risk,
+            risk=p.risk,
+            risk_reasons=p.risk_reasons,
+            board_verdict=p.board_verdict,
+            board_rationale=p.board_rationale,
+            board_alternative=p.board_alternative,
+            tasks=[PlanTaskOut(**t) for t in p.body.get("tasks", [])],
+        )
     )
     return ApprovalOut(
         id=a.id,
@@ -91,6 +99,10 @@ def _out(a: Approval, p: Plan) -> ApprovalOut:
         decided_at=a.decided_at,
         created_at=a.created_at,
         plan=plan,
+        review_id=a.review_id,
+        policy=(a.proposal or {}).get("policy"),
+        policy_body=(a.proposal or {}).get("body"),
+        constitution_line=(a.proposal or {}).get("constitution_line"),
     )
 
 
@@ -99,7 +111,7 @@ def list_approvals(
     state: Literal["pending", "decided"] = "pending", db: Session = Depends(get_db)
 ) -> list[ApprovalOut]:
     wanted = Approval.status == "pending" if state == "pending" else Approval.status != "pending"
-    query = select(Approval, Plan).join(Plan, Plan.id == Approval.plan_id).where(wanted)
+    query = select(Approval, Plan).outerjoin(Plan, Plan.id == Approval.plan_id).where(wanted)
     if state == "decided":  # history is capped (the page says so); nothing undecided is ever hidden
         query = query.order_by(Approval.decided_at.desc()).limit(DECIDED_LIMIT)
     else:
@@ -115,7 +127,15 @@ def decide(
     db: Session = Depends(get_db),
 ) -> ApprovalOut:
     try:
+        found = db.get(Approval, approval_id)
+        if found is not None and found.kind == "proposal":  # S10: a weekly-review proposal
+            approval = weekly.decide_proposal(
+                db, approval_id, body.decision, body.reason, session["email"]
+            )
+            return _out(approval, None)
         approval = planning.decide(db, approval_id, body.decision, body.reason, session["email"])
+    except weekly.NotPending:
+        raise HTTPException(409, "This has already been decided") from None
     except LookupError:
         raise HTTPException(404, "Approval not found") from None
     except planning.NotPending:
@@ -129,7 +149,7 @@ def decide(
         raise HTTPException(409, str(e)) from None
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
-    plan = db.get(Plan, approval.plan_id)
+    plan = db.get(Plan, approval.plan_id) if approval.plan_id else None
     if plan is None:
         raise HTTPException(404, "Plan not found")
     return _out(approval, plan)

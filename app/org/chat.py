@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session
 
 from app.core import tasks
 from app.db.models import (
-    AuditLog,
     Briefing,
     ChatMessage,
     Correction,
@@ -31,7 +30,7 @@ from app.db.models import (
 from app.gateway.redact import redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, Halted, PromptPart, utcnow
-from app.org import briefing
+from app.org import briefing, corrections
 from app.policy import chain
 
 log = logging.getLogger("aiorg.chat")
@@ -280,21 +279,18 @@ def _correct(db: Session, ask: ChatMessage, what: str) -> Outcome:
         )
     row = db.scalar(select(Correction).where(Correction.message_id == ask.id))
     if row is None:
-        row = Correction(
-            text=what.strip(),
-            actor=ask.actor,
+        row = corrections.create(
+            db,
+            what,
+            ask.actor,
+            "chat",
+            previous.id if previous else None,
             message_id=ask.id,
-            target_id=previous.id if previous else None,
-            data_class="founder_private",
         )
-        db.add(row)
-        db.flush()
-        tasks.emit(db, "correction.recorded", ask.actor, payload={"correction_id": row.id})
-        db.add(AuditLog(actor=ask.actor, action="correction.record", detail={"id": row.id}))
-        db.commit()
     return Outcome(
-        f"Recorded your correction (#{row.id[:8]}). It is saved and visible to me; it does not "
-        "change any policy yet.",
+        f"Recorded your correction (#{row.id[:8]}). The Chief of Staff is drafting a policy "
+        "change from it; you will get an alert with the diff, and can revert it on the Policies "
+        "page.",
         actions=[{"kind": "correction_recorded", "id": row.id}],
     )
 

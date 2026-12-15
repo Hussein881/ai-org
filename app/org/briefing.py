@@ -29,7 +29,7 @@ from app.db.models import (
 )
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, PromptPart
-from app.org import alerts, notify
+from app.org import alerts, notify, policies
 from app.policy import chain
 
 log = logging.getLogger("aiorg.briefing")
@@ -195,9 +195,28 @@ def _blocked(db: Session, w: Window) -> list[Item]:
     ]
 
 
+def _provider_pct(db: Session, provider: str, now: datetime) -> float:
+    """How full the provider's fullest limit window is, in percent (0 when it has no limits)."""
+    from app.config import get_settings
+    from app.gateway import ledger
+    from app.policy.model_policy import cached_policy
+
+    policy = cached_policy(get_settings().model_policy_path)
+    pp = policy.providers.get(provider)
+    if pp is None or not pp.limits:
+        return 0.0
+    pcts = []
+    for lim in pp.limits:
+        use = ledger.window_usage(db, provider, lim, now, policy)
+        pcts.append(100.0 * use.used / use.limit if use.limit else 0.0)
+    return max(pcts)
+
+
 @register("quota", "Quota and spend", 50)
 def _quota(db: Session, w: Window) -> list[Item]:
     out: list[Item] = []
+    # founder policy "briefing": leave routine quota lines out unless a provider is this full
+    min_pct = policies.settings(db, "briefing").quota_min_pct
     rows = db.execute(
         select(
             ModelUsage.provider,
@@ -210,13 +229,19 @@ def _quota(db: Session, w: Window) -> list[Item]:
         .order_by(ModelUsage.provider)
     ).all()
     for provider, calls, cost, last in rows:
+        pct = _provider_pct(db, provider, w.end) if min_pct is not None else 0.0
+        if min_pct is not None and pct < min_pct:
+            continue
         latest = db.scalar(
             select(ModelUsage.id)
             .where(ModelUsage.provider == provider, ModelUsage.created_at == last)
             .limit(1)
         )
         spend = f", ${cost:.2f} spent" if cost else ""
-        out.append(Item(f"{provider}: {calls} call(s){spend}", "model_usage", str(latest), last))
+        fill = f", {pct:.0f}% of its limit" if min_pct is not None else ""
+        out.append(
+            Item(f"{provider}: {calls} call(s){spend}{fill}", "model_usage", str(latest), last)
+        )
     for q in db.scalars(select(ProviderQuota).where(ProviderQuota.blocked_until > w.end)):
         out.append(
             Item(
@@ -376,6 +401,7 @@ def build(
                 "overflow": overflow,
                 "summary_note": summary_note,
                 "items": len(good),
+                "policies": policies.cited(db),  # the founder policy versions this briefing used
             },
             data_class="founder_private",
         )

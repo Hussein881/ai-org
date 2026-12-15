@@ -18,8 +18,17 @@ class NotifySettings(BaseModel):
     quiet_end: str = "06:30"
     quiet_enabled: bool = True
     ntfy_action_items: bool = False  # also push action-needed items to ntfy (if configured)
+    weekly_review_day: int = 6  # S10: local weekday, 0 = Monday ... 6 = Sunday
+    weekly_review_time: str = "18:00"
 
-    @field_validator("briefing_time", "quiet_start", "quiet_end")
+    @field_validator("weekly_review_day")
+    @classmethod
+    def _weekday(cls, v: int) -> int:
+        if not 0 <= v <= 6:
+            raise ValueError("use 0 (Monday) to 6 (Sunday)")
+        return v
+
+    @field_validator("briefing_time", "quiet_start", "quiet_end", "weekly_review_time")
     @classmethod
     def _hhmm(cls, v: str) -> str:
         try:

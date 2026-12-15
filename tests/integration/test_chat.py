@@ -134,7 +134,7 @@ def test_correction_is_recorded_not_applied(db, gw, provs):
     _, reply = say(db, gw, "correct: briefings should lead with money, not tasks")
     row = db.scalar(select(Correction))
     assert row.text == "briefings should lead with money, not tasks"
-    assert row.target_id == first.id and row.status == "recorded"
+    assert row.target_id == first.id and row.status == "pending"
     assert reply.actions == [{"kind": "correction_recorded", "id": row.id}]
 
 

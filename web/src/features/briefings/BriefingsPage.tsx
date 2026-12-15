@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { CorrectButton } from '@/features/corrections/CorrectButton'
 import { api, evidenceHref, type Briefing } from '@/lib/api'
 
 const day = (iso: string) =>
@@ -130,6 +131,7 @@ export function BriefingDetailPage() {
                     <Link to={evidenceHref(i.evidence_kind, i.evidence_id)} className="text-xs text-muted-foreground underline hover:text-foreground">
                       evidence
                     </Link>
+                    <CorrectButton kind="briefing_item" targetId={i.id} subject={`the briefing item "${i.text}"`} />
                   </li>
                 ))}
               </ul>

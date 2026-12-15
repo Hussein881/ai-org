@@ -56,3 +56,10 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - The coder CLI's HOME and `~/.claude` tmp-overlay are not size-capped (host temp space/RAM); /tmp is 256 MB (D-050).
 - tests/unit/test_sandbox.py `test_output_is_capped_as_it_is_read`: the peak-RSS delta can pass vacuously after a memory-heavy earlier test (the exact-bytes check still guards the class).
 - D-050 residuals (decision, not defects): the coder reads the CLI sign-in and reaches LAN/Tailscale/host addresses; egress filter is an S13 task (needs root).
+
+## S10 accepted lows (D-043, 2026-12-15; Claude reviewer r1 + r2)
+- No "Correct this" button for agent-to-agent messages: the backend takes target kind `message` but no page lists role messages (the Org page shows them only as edges). Add one when a Messages view exists.
+- The weekly review runs inside `briefing_tick` (supervisor.py): it is skipped when `AIORG_BRIEFING_ENABLED` is off or when `briefing.tick` raises in that tick (it catches up the same local day).
+- A model-drafted `general`/`briefing` rule applies at once (ARCH §Governance, D-051) and can echo untrusted record text past the injection filter; bounded by the schema, shown with its diff, revertible in one click. The applied-correction alert is `info`, not action-needed.
+- Corrections and the weekly review need `AIORG_CEO_LIVE_REPLY=true` on the worker (founder-private text goes to a model); without it a correction ends `failed` with Retry and the review has numbers only. Check the live worker env at deploy.
+- Constitution lines have no one-click revert (the Settings page edit restores an older version by hand).

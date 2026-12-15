@@ -10,7 +10,7 @@ const wrap = (ui: React.ReactElement) => {
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
 }
 const constitution = { version: 2, text: '## Who I am\nfounder', source: 'founder', actor: 'f@x.io', created_at: '2026-12-01T06:30:00Z' }
-const settings = { briefing_time: '06:30', timezone: 'UTC', quiet_start: '22:00', quiet_end: '06:30', quiet_enabled: true, ntfy_action_items: false }
+const settings = { briefing_time: '06:30', timezone: 'UTC', quiet_start: '22:00', quiet_end: '06:30', quiet_enabled: true, ntfy_action_items: false, weekly_review_day: 6, weekly_review_time: '18:00' }
 afterEach(() => vi.restoreAllMocks())
 
 describe('SettingsPage', () => {
