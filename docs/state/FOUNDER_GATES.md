@@ -59,7 +59,7 @@ only SSH and Tailscale; add `--lan-ports 445,...` to keep LAN services such as S
 undoes it). The script self-tests and removes its rules if the test fails. Paste its last line into the answer.
 Options: `APPLIED --inbound [--lan-ports ...] (<date>)` · `APPLIED egress only (<date>)` · `SKIP (accept the risk)`.
 
-Answer:
+Answer: APPLIED --inbound (2026-12-15) (founder ran it over SSH; self-test PASS: loopback ok, public internet ok, own Tailscale and LAN addresses blocked; aiorg-guard.service enabled; no --lan-ports, so Samba 139/445, 5580, 8090, 9090 are closed)
 
 ---
 Not gates (your call any time, nothing waits on them): buying ~$10 of OpenRouter credit to raise its free limit; setting up ntfy for critical alerts.
