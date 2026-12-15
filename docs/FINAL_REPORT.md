@@ -93,8 +93,8 @@ Measured, from the slice records:
 - Hypotheses, not measured: that the live coder model will behave like the fake coder under QA. No live coding run has happened.
 
 ## Quality and reliability
-- Full pytest on the S14 commit: FULL_PYTEST_RESULT
-- Full Playwright on the S14 commit: FULL_E2E_RESULT
+- Full pytest on the S14 code (commit d9401e2; later commits change only docs): **1081 passed**, exit 0, 8m11s (`artifacts/test-logs/s14-full-pytest.txt`).
+- Full Playwright on the same code (`scripts/e2e-stack.sh up` and `test`): **47 passed, 1 skipped** (the known phone-only skip), exit 0, 8.6 min (`artifacts/test-logs/s14-full-e2e.txt`). It includes the new Final report spec at desktop and phone, light and dark, with axe and console checks.
 - S14 scenario file alone: 11 passed (`artifacts/test-logs/s14-scenario-4.txt`).
 - Crash, reboot and restore demonstrations: kill -9 at four points (S04); host reboot (S04, 2026-11-26); restore of a live backup and rollback to the previous release (S13, 2026-12-15).
 - Security: secrets audit over git history, logs and every database text column found no real secret (4 hits, all examples or fakes; `artifacts/test-logs/s13-secrets-audit.txt`). Sandbox and chain-of-command tests are in the suites above.
