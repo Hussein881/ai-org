@@ -28,6 +28,9 @@ const VERDICT: Record<string, string> = {
   unavailable: 'could not review this',
 }
 
+// a plan the Board never reviewed can only be rejected (the API refuses the approval too)
+const REVIEWED = ['agree', 'prefer_alternative', 'strong_disagreement']
+
 const RISK_TONE: Record<string, string> = {
   high: 'bg-status-blocked/15 text-foreground',
   medium: 'bg-status-waiting/20 text-foreground',
@@ -62,11 +65,14 @@ function Decide({ approval }: { approval: Approval }) {
   }
   const rejecting = choice === 'reject'
   const tasks = count(approval.plan.tasks.length)
+  const reviewed = REVIEWED.includes(approval.plan.board_verdict ?? '')
   return (
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" className="max-md:h-10" onClick={() => setChoice('approve')} aria-label={`Approve: ${approval.title}`}>
-        Approve
-      </Button>
+      {reviewed && (
+        <Button size="sm" className="max-md:h-10" onClick={() => setChoice('approve')} aria-label={`Approve: ${approval.title}`}>
+          Approve
+        </Button>
+      )}
       <Button size="sm" variant="outline" className="max-md:h-10" onClick={() => setChoice('reject')} aria-label={`Reject: ${approval.title}`}>
         Reject
       </Button>
@@ -156,7 +162,7 @@ function ApprovalCard({ approval }: { approval: Approval }) {
             >
               <h3 className="mb-1 text-sm font-medium">Board Advisor {VERDICT[plan.board_verdict] ?? plan.board_verdict}</h3>
               <p className="text-sm break-words whitespace-pre-line">
-                {plan.board_rationale ?? 'No verdict arrived, so the decision is yours alone.'}
+                {plan.board_rationale ?? 'No verdict arrived, so this plan cannot be approved. Reject it and ask the CEO again.'}
               </p>
               {plan.board_alternative && (
                 <p className="mt-2 text-sm break-words whitespace-pre-line">

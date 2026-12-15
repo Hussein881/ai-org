@@ -96,30 +96,27 @@ def test_the_risk_floor_cannot_be_argued_down():
     assert floor("tidy", change="major") == "medium"
     assert floor("tidy", count=6) == "medium"
     assert floor("tidy", risk="high") == "high"
-    assert governance.needs_board(gov, "low", "major")
-    assert governance.needs_founder(gov, "low", "major", "agree")
-    assert governance.needs_founder(gov, "medium", "minor", "unavailable")
-    # the threshold itself still works when set higher than D-044 sets it
-    higher = gov.planning.model_copy(update={"founder_min_risk": "high"})
-    looser = gov.model_copy(update={"planning": higher})
-    assert not governance.needs_founder(looser, "medium", "minor", "prefer_alternative")
 
 
-@pytest.mark.parametrize("risk", [*governance.RISKS, "unknown"])
-@pytest.mark.parametrize("change", ["minor", "major"])
-@pytest.mark.parametrize("verdict", [None, "agree", "prefer_alternative"])
-def test_the_shipped_policy_auto_approves_nothing(risk, change, verdict):
-    """D-044: every plan gets a Board review and the founder's decision, however it is rated."""
-    gov = governance.load("config/governance.yaml")
-    assert governance.needs_board(gov, risk, change)
-    assert governance.needs_founder(gov, risk, change, verdict)
-
-
-@pytest.mark.parametrize("name", ["board_review_min_risk", "founder_min_risk"])
-def test_a_misspelled_threshold_does_not_load(name):
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("board_review_min_risk", "high"),
+        ("founder_min_risk", "high"),
+        ("major_needs_founder", False),
+    ],
+)
+def test_no_setting_can_switch_an_approval_gate_off(name, value):
+    """D-044: the policy file has no threshold, and one that is added does not load."""
     with pytest.raises(ValidationError):
-        governance.Planning.model_validate({name: "Low"})
-    assert getattr(governance.Planning(), name) == "low"  # and leaving it out gates everything
+        governance.Planning.model_validate({name: value})
+
+
+def test_only_the_founders_decision_releases_a_plan():
+    source = (APP / "org/planning.py").read_text()
+    assert source.count("_approve(") == 2  # the definition and the call in `decide`
+    assert "released = _approve(db, plan, actor)" in source.split("def decide(")[1]
+    assert source.count('plan.status = "approved"') == 1
 
 
 @pytest.mark.parametrize(

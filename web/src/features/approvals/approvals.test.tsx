@@ -84,6 +84,16 @@ describe('ApprovalsPage', () => {
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
   })
 
+  it('offers only rejection for a plan the Board never reviewed', async () => {
+    const plan = { ...approval.plan, board_verdict: 'unavailable', board_rationale: null, board_alternative: null }
+    vi.spyOn(api, 'approvals').mockResolvedValue([{ ...approval, kind: 'plan', plan }])
+    wrap()
+    const card = await screen.findByRole('article', { name: 'Decide: Ship it' })
+    expect(card).toHaveTextContent('this plan cannot be approved')
+    expect(within(card).queryByRole('button', { name: /^Approve:/ })).not.toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: /^Reject:/ })).toBeEnabled()
+  })
+
   it('has empty states for both lists', async () => {
     vi.spyOn(api, 'approvals').mockResolvedValue([])
     wrap()

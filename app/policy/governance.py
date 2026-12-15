@@ -9,7 +9,6 @@ import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,11 +28,7 @@ class Rule(BaseModel):
 class Planning(BaseModel):
     model_config = ConfigDict(extra="forbid")
     max_tasks: int = 10
-    # the lowest risk each gate applies to; "low" gates every plan (D-044). A misspelling would
-    # rank above every risk and switch the gate off, so only the three names load.
-    board_review_min_risk: Literal["low", "medium", "high"] = "low"
-    founder_min_risk: Literal["low", "medium", "high"] = "low"
-    major_needs_founder: bool = True
+    # no approval thresholds: every plan needs the Board and the founder (D-044, org/planning.py)
     escalation_daily_limit: int = 3
     size_floor_tasks: int = 6
     high_keywords: list[str] = []
@@ -222,16 +217,3 @@ def floor_risk(
         risk = max_risk(risk, "medium")
         reasons.append("major change")
     return Floor(risk, reasons[:12])
-
-
-def needs_board(gov: Governance, risk: str, change: str) -> bool:
-    return risk_rank(risk) >= risk_rank(gov.planning.board_review_min_risk) or change == "major"
-
-
-def needs_founder(gov: Governance, risk: str, change: str, verdict: str | None) -> bool:
-    p = gov.planning
-    return (
-        risk_rank(risk) >= risk_rank(p.founder_min_risk)
-        or (change == "major" and p.major_needs_founder)
-        or verdict in ("strong_disagreement", "unavailable")
-    )

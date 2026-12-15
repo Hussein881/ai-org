@@ -72,6 +72,13 @@ class NotPending(Exception):
     """The approval was already decided."""
 
 
+class NotReviewed(Exception):
+    """No Board verdict arrived, so the plan can only be rejected (D-044)."""
+
+
+VERDICTS = ("agree", "prefer_alternative", "strong_disagreement")
+
+
 def assignees() -> set[str]:
     return governance.get().recipients("ceo", "work")
 
@@ -344,26 +351,23 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
             db.add(TaskDependency(task_id=children[item["key"]].id, depends_on_id=children[dep].id))
     db.flush()
     _audit(db, "ceo", "plan.created", task.id, plan=plan.id, risk=plan.risk, change=plan.change)
-    if governance.needs_board(gov, floor.risk, out.change):
-        review = tasks.create_task(
-            db,
-            title=f"Board review: {task.title}"[:200],
-            description="Review the CEO's plan.",
-            assignee="board-advisor",
-            actor="ceo",
-            sender="ceo",
-            purpose="review",
-            kind="board_review",
-            commit=False,
-            message_body=plan.summary,
-            data_class="founder_private",
-        )
-        plan.review_task_id = review.id
-        db.flush()
-    elif governance.needs_founder(gov, floor.risk, out.change, None):
-        _ask_founder(db, plan)
-    else:
-        _approve(db, plan, actor="ceo")
+    # D-044: every plan goes to the Board and then to the founder. No setting, rating or verdict
+    # skips either step: `decide` is the only place a plan's steps are released.
+    review = tasks.create_task(
+        db,
+        title=f"Board review: {task.title}"[:200],
+        description="Review the CEO's plan.",
+        assignee="board-advisor",
+        actor="ceo",
+        sender="ceo",
+        purpose="review",
+        kind="board_review",
+        commit=False,
+        message_body=plan.summary,
+        data_class="founder_private",
+    )
+    plan.review_task_id = review.id
+    db.flush()
     return plan
 
 
@@ -397,10 +401,16 @@ def _ask_founder(db: Session, plan: Plan) -> Approval:
     plan.status = "awaiting_founder"
     request = db.get(Task, plan.request_task_id)
     title = (request.title if request else "Plan")[:180]
+    reviewed = plan.board_verdict in VERDICTS
+    heading, prefix = "Plan needs your approval", "Approve plan"
+    if strong:
+        heading, prefix = "CEO and Board disagree", "Decide"
+    elif not reviewed:
+        heading, prefix = "Board review failed, reject the plan", "Unreviewed plan"
     approval = Approval(
         kind="decision" if strong else "plan",
         plan_id=plan.id,
-        title=f"Decide: {title}" if strong else f"Approve plan: {title}",
+        title=f"{prefix}: {title}",
         summary=plan.summary,
         risk=plan.risk or "high",
         requested_by="board-advisor" if strong else "ceo",
@@ -412,7 +422,7 @@ def _ask_founder(db: Session, plan: Plan) -> Approval:
         db,
         kind="decision_needed" if strong else "approval_needed",
         severity="critical" if strong else "warning",
-        title=("CEO and Board disagree: " if strong else "Plan needs your approval: ") + title,
+        title=f"{heading}: {title}",
         body=(plan.board_rationale if strong else plan.summary) or "",
         role=approval.requested_by,
         link="/approvals",
@@ -438,7 +448,6 @@ def apply_review(db: Session, review_task: Task, out: BoardOut, model: str) -> N
     if plan is None or plan.status != "in_review":  # late or repeated verdict: changes nothing
         _audit(db, "board-advisor", "review.ignored", review_task.id, verdict=out.verdict)
         return
-    gov = governance.get()
     plan.board_verdict = out.verdict
     plan.board_rationale = redact_text(out.rationale)
     plan.board_alternative = redact_text(out.alternative) or None
@@ -453,9 +462,6 @@ def apply_review(db: Session, review_task: Task, out: BoardOut, model: str) -> N
         plan_id=plan.id,
     )
     _audit(db, "board-advisor", "plan.reviewed", review_task.id, plan=plan.id, verdict=out.verdict)
-    if not governance.needs_founder(gov, plan.risk or "high", plan.change or "major", out.verdict):
-        _approve(db, plan, actor="board-advisor")
-        return
     _ask_founder(db, plan)  # written first: a rate-limited message must not undo the decision
     if out.verdict == "strong_disagreement":
         try:
@@ -512,8 +518,8 @@ def sweep_stranded(sessions: sessionmaker[Session]) -> int:
 def decide(
     db: Session, approval_id: str, decision: Literal["approve", "reject"], reason: str, actor: str
 ) -> Approval:
-    """Raises LookupError (no such approval), NotPending, ValueError (reject without a reason).
-    Commits."""
+    """Raises LookupError (no such approval), NotPending, NotReviewed (approving a plan the Board
+    never reviewed), ValueError (reject without a reason). Commits."""
     reason = redact_text(reason.strip())[:1000]
     if decision == "reject" and not reason:
         raise ValueError("a rejection needs a reason")
@@ -528,6 +534,9 @@ def decide(
     if approval.status != "pending" or plan.status != "awaiting_founder":
         db.rollback()
         raise NotPending(approval_id)
+    if decision == "approve" and plan.board_verdict not in VERDICTS:
+        db.rollback()
+        raise NotReviewed(approval_id)
     total = len(_children(db, plan.id))
     if decision == "approve":
         released = _approve(db, plan, actor)

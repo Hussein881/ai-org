@@ -2,7 +2,8 @@
 
 > **D-044 (founder, 2026-12-15) supersedes every auto-approval statement below.** Both thresholds are `low`: every
 > CEO plan gets a Board review and then waits for the founder, whatever its risk or the Board's verdict. The risk
-> rating and topic list only label the card now; no approval gate depends on them.
+> rating and topic list only label the card now; no approval gate depends on them. There are no threshold settings
+> (`needs_board`/`needs_founder` are gone), and a plan whose review produced no verdict can only be rejected.
 Produced by feature-dev code-explorer + code-architect (opus). Status: Codex plan review r1 FAIL, r2 FAIL (revisions 1-2 below); r3 FAIL, r4 FAIL (Revision 4), r5 FAIL (Revision 5), r6 FAIL (Revision 6, fable), r7 pending.
 
 ## Decisions

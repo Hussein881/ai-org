@@ -32,9 +32,8 @@ comm_matrix:
 
 planning:
   max_tasks: 10
-  board_review_min_risk: low      # D-044: every CEO plan goes to the Board Advisor
-  founder_min_risk: low           # D-044: every CEO plan needs the founder (no auto-approval)
-  major_needs_founder: true
+  # There is no approval threshold to set: every CEO plan gets a Board review and then needs the
+  # founder's approval (D-044). The risk rating below only labels the card.
   escalation_daily_limit: 3
   size_floor_tasks: 6             # this many tasks or more is at least medium risk
   # phrases also match with a few words in between ("delete the production database")

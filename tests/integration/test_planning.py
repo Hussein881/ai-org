@@ -444,6 +444,15 @@ def test_high_risk_and_major_plans_need_the_founder_even_if_the_board_agrees(org
     assert claimable_ids() == []
 
 
+@pytest.mark.parametrize("verdict", planning.VERDICTS)
+def test_every_board_verdict_leaves_a_low_risk_plan_to_the_founder(org, verdict):
+    awaiting_founder(verdict, title="Tidy up")
+    assert (the_plan().status, the_plan().risk) == ("awaiting_founder", "low")
+    assert [c.status for c in children()] == ["draft", "draft"] and claimable_ids() == []
+    assert decide(org, "approve").status_code == 200
+    assert the_plan().status == "approved"
+
+
 def test_an_unapproved_plan_cannot_be_forced_to_run(org):
     awaiting_founder()
     h = _csrf(org)
@@ -828,12 +837,18 @@ def in_review():
     return the_plan().review_task_id, g, provs
 
 
-def assert_fails_closed():
+def assert_fails_closed(client):
+    """No verdict: it reaches the founder, who can reject it but not approve it (D-044)."""
     plan = the_plan()
     assert (plan.status, plan.board_verdict) == ("awaiting_founder", "unavailable")
     (approval,) = rows(Approval)
-    assert approval.status == "pending"
-    assert claimable_ids() == []
+    assert approval.status == "pending" and approval.title.startswith("Unreviewed plan: ")
+    refused = decide(client, "approve")
+    assert refused.status_code == 409 and "not reviewed" in refused.json()["detail"]
+    assert the_plan().status == "awaiting_founder" and rows(Approval)[0].status == "pending"
+    assert [c.status for c in children()] == ["draft", "draft"] and claimable_ids() == []
+    assert decide(client, "reject", "ask again").status_code == 200
+    assert the_plan().status == "rejected"
 
 
 @pytest.mark.parametrize(
@@ -845,7 +860,7 @@ def test_a_failed_review_goes_to_the_founder_and_cannot_be_retried(org, reply):
         reply if isinstance(reply, Exception) else ProviderResponse(text=reply)
     )
     run_next(g, review)
-    assert_fails_closed()
+    assert_fails_closed(org)
     h = _csrf(org)
     r = org.post(f"/api/tasks/{review}/transition", json={"to": "ready"}, headers=h)
     assert r.status_code == 409
@@ -856,14 +871,14 @@ def test_a_failed_review_goes_to_the_founder_and_cannot_be_retried(org, reply):
 def test_a_review_without_a_gateway_goes_to_the_founder(org):
     review, _, _ = in_review()
     run_next(None, review)
-    assert_fails_closed()
+    assert_fails_closed(org)
 
 
 def test_a_cancelled_review_goes_to_the_founder(org):
     review, _, _ = in_review()
     with Session(engine()) as db:
         control.cancel_task(db, db.get(Task, review), "f@x.io")
-    assert_fails_closed()
+    assert_fails_closed(org)
 
 
 def test_an_emergency_stop_during_review_goes_to_the_founder(org):
@@ -873,7 +888,7 @@ def test_an_emergency_stop_during_review_goes_to_the_founder(org):
     with Session(engine()) as db:
         control.request_stop(db, "f@x.io", "stop")
         control.resume(db, "f@x.io")
-    assert_fails_closed()
+    assert_fails_closed(org)
 
 
 def test_the_sweep_closes_a_stranded_review(org):
@@ -883,7 +898,7 @@ def test_the_sweep_closes_a_stranded_review(org):
         db.commit()
     assert planning.sweep_stranded(sessionmaker(engine())) == 1
     assert planning.sweep_stranded(sessionmaker(engine())) == 0
-    assert_fails_closed()
+    assert_fails_closed(org)
 
 
 def test_a_late_verdict_changes_nothing(org):

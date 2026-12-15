@@ -120,6 +120,10 @@ def decide(
         raise HTTPException(404, "Approval not found") from None
     except planning.NotPending:
         raise HTTPException(409, "This has already been decided") from None
+    except planning.NotReviewed:
+        raise HTTPException(
+            409, "The Board has not reviewed this plan. Reject it and ask the CEO again."
+        ) from None
     except InvalidTransitionError as e:
         db.rollback()
         raise HTTPException(409, str(e)) from None
