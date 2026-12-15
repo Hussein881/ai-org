@@ -15,8 +15,8 @@
 ## Now
 - Bootstrap: PARTIAL (2 items; see docs/state/bootstrap.md). Nothing pushed (no remote use yet)
 - Done: S00-S05 `[x]` (S06 in Project backlog), tag phase-b-done. S05 live: daily briefing 06:30 UTC to Notion Inbox
-- S05b, S07, S08, S09, S10, S12 `[x]`. Merged; S07-S12 not live (migrations 0006-0010 wait for the deploy). Phase D milestone
-  (tag `phase-d-done`, Notion milestone page) is due now that S12 is done
+- S05b, S07, S08, S09, S10, S12 `[x]`. Merged; S07-S12 not live (migrations 0006-0010 wait for the deploy). Tag `phase-d-done` set
+  locally on main (nothing pushed). The Notion milestone page is NOT written (outward-facing; founder or a later session)
 - **Process (D-047/D-049, read CLAUDE.md):** full suites once per slice before merge; verify rounds review only the repair
   diff; pre-existing defects go to post-implementation-checks / S13; max 3 review rounds.
 - Full pytest: `bash scripts/test-db.sh -q -n 4` ~8 min, e2e ~8 min. Standing rule D-045. The test-runner subagent may be
