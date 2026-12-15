@@ -145,6 +145,7 @@ def export_head(s: Settings, task_id: str) -> str:
         ["git", "bundle", "create", "-", "HEAD"],
         timeout_s=GIT_TIMEOUT_S,
         writable=False,
+        max_output=MAX_BUNDLE,  # capped as it is read: reaching the cap means too large
     )
     if code != 0 or not out or len(out) >= MAX_BUNDLE:
         raise WorkspaceError("the work could not be exported (is anything committed?)")

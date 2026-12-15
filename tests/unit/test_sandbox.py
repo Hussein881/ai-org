@@ -1,6 +1,7 @@
 """S09 sandbox escape tests (D-050): what a coding worker can and cannot reach from its clone."""
 
 import json
+import resource
 import socket
 import time
 from pathlib import Path
@@ -136,6 +137,53 @@ def test_timeout_kills_the_whole_sandbox(two):
     with pytest.raises(ProviderError) as e:
         sandbox.run(a, ["sh", "-c", "sleep 60 & sleep 60"], timeout_s=1)
     assert e.value.kind == "timeout" and time.monotonic() - t0 < 15
+
+
+def _peak_rss_mb() -> float:
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+
+
+def test_output_is_capped_as_it_is_read(two):
+    """Class: unbounded buffering of an untrusted program's output (review S09 r1 #1)."""
+    a, _, _ = two
+    before = _peak_rss_mb()
+    flood = "head -c 400000000 /dev/zero; head -c 400000000 /dev/zero >&2"
+    code, out, err = sandbox.run(a, ["sh", "-c", flood], timeout_s=60, max_output=1000)
+    assert code == 0 and out == err == b"\0" * 1000
+    assert _peak_rss_mb() - before < 150  # 800 MB went through, almost none of it was kept
+
+
+def test_stdin_still_reaches_the_program(two):
+    a, _, _ = two
+    data = b"x" * 300_000  # larger than a pipe buffer
+    code, out, _ = sandbox.run(a, ["wc", "-c"], timeout_s=30, stdin=data)
+    assert code == 0 and out.strip() == b"300000"
+
+
+def test_fork_bomb_is_capped(two):
+    """Class: no process or memory limits in the sandbox (review S09 r1 #2)."""
+    a, _, _ = two
+    probe = (
+        "import subprocess\nps=[]\ntry:\n"
+        "    for _ in range(sandbox_max + 50): ps.append(subprocess.Popen(['sleep','5']))\n"
+        "except OSError: print('capped', len(ps))\n"
+    ).replace("sandbox_max", str(sandbox.MAX_PROCS))
+    code, out, _ = sandbox.run(a, ["python3", "-c", probe], timeout_s=60)
+    assert code == 0 and out.startswith(b"capped"), out
+
+
+def test_memory_and_tmpfs_are_capped(two):
+    a, _, _ = two
+    hog = f"bytearray({sandbox.MAX_ADDRESS_SPACE + 500_000_000})"
+    code, _, err = sandbox.run(a, ["python3", "-c", hog], timeout_s=60)
+    assert code != 0 and b"MemoryError" in err
+    fill = f"head -c {sandbox.TMPFS_BYTES + 50_000_000} /dev/zero > /tmp/fill"
+    code, _, err = sh(a, fill)
+    assert code != 0 and "No space left" in err
+    # the coder's CLI keeps the process cap but not the address-space cap (Node reserves a lot)
+    claude = sandbox.argv(a, ["claude"], network=True, claude_runtime=True)
+    assert f"--nproc={sandbox.MAX_PROCS}" in claude
+    assert not any(x.startswith("--as=") for x in claude)
 
 
 def test_refuses_a_system_directory_as_workdir():

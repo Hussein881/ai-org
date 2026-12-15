@@ -20,9 +20,11 @@ import select
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import IO
 
 from app.gateway.procs import REGISTRY
 from app.gateway.subproc import TIMEOUT_KILL_GRACE_S, scrubbed_env
@@ -50,6 +52,14 @@ _CLAUDE_HIDDEN_DIRS = (
 )
 _CLAUDE_HIDDEN_FILES = ("history.jsonl",)
 _MAX_OUTPUT = 5_000_000
+# Resource caps (a fork bomb or memory hog in the coder's tests must not take the host down).
+# The process cap counts only this sandbox's processes (its own user namespace). The memory cap
+# can't apply to the Claude CLI (Node reserves far more address space than it uses).
+PRLIMIT = "/usr/bin/prlimit"
+MAX_PROCS = 256
+MAX_ADDRESS_SPACE = 2_000_000_000
+TMPFS_BYTES = 256_000_000  # /tmp and HOME are tmpfs: host RAM
+_DRAIN_S = 5.0  # after the program ends, how long to wait for the rest of its output
 
 
 class SandboxUnavailable(ProviderError):
@@ -61,7 +71,8 @@ class SandboxUnavailable(ProviderError):
 
 
 def available(network: bool = False) -> bool:
-    return os.access(BWRAP, os.X_OK) and (not network or shutil.which(SLIRP) is not None)
+    tools = os.access(BWRAP, os.X_OK) and os.access(PRLIMIT, os.X_OK)
+    return tools and (not network or shutil.which(SLIRP) is not None)
 
 
 def _workdir(path: str | Path) -> Path:
@@ -134,14 +145,15 @@ def argv(
             a += ["--symlink", target, link]
         elif os.path.isdir(link):
             a += ["--ro-bind", link, link]
-    a += ["--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev", "--tmpfs", SANDBOX_TMP]
+    a += ["--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev"]
+    a += ["--size", str(TMPFS_BYTES), "--tmpfs", SANDBOX_TMP]
     if network and run_dir is not None:
         # /etc/resolv.conf usually points into /run (not mounted): give it slirp's resolver
         a += ["--ro-bind", str(run_dir / "resolv.conf"), os.path.realpath("/etc/resolv.conf")]
     if claude_runtime and run_dir is not None:
         a += ["--bind", str(run_dir / "home"), str(home)]
     else:
-        a += ["--tmpfs", str(home)]
+        a += ["--size", str(TMPFS_BYTES), "--tmpfs", str(home)]
     if claude_runtime:
         a += _claude_runtime(home)
     a += ["--bind" if writable else "--ro-bind", str(wd), str(wd)]
@@ -161,9 +173,17 @@ def argv(
         "GIT_CONFIG_NOSYSTEM",
         "1",
         "--",
+        *_limits(claude_runtime),
         *inner,
     ]
     return a
+
+
+def _limits(claude_runtime: bool) -> list[str]:
+    caps = [f"--nproc={MAX_PROCS}"]
+    if not claude_runtime:
+        caps.append(f"--as={MAX_ADDRESS_SPACE}")
+    return [PRLIMIT, *caps, "--"]
 
 
 @contextmanager
@@ -243,6 +263,49 @@ def _start_net(pid: int) -> tuple[subprocess.Popen[bytes], int]:
     return slirp, exit_w
 
 
+def _keep(stream: IO[bytes], buf: bytearray, limit: int) -> None:
+    """Read `stream` to EOF, keeping its first `limit` bytes and dropping the rest."""
+    fd = stream.fileno()
+    try:
+        while chunk := os.read(fd, 65536):
+            if (room := limit - len(buf)) > 0:
+                buf += chunk[:room]
+    except OSError:
+        pass
+    finally:
+        stream.close()
+
+
+def _feed(stream: IO[bytes], data: bytes) -> None:
+    try:
+        stream.write(data)
+    except OSError:  # the program exited without reading it all
+        pass
+    finally:
+        with suppress(OSError):
+            stream.close()
+
+
+class _Capture:
+    """The program's output, read as it comes and capped in memory: an untrusted program that
+    prints without end can't fill the worker's memory (`communicate` would buffer it all)."""
+
+    def __init__(self, proc: subprocess.Popen[bytes], stdin: bytes, limit: int) -> None:
+        assert proc.stdin and proc.stdout and proc.stderr  # noqa: S101 (all three are pipes)
+        self.out, self.err = bytearray(), bytearray()
+        self._threads = [
+            threading.Thread(target=_keep, args=(proc.stdout, self.out, limit), daemon=True),
+            threading.Thread(target=_keep, args=(proc.stderr, self.err, limit), daemon=True),
+            threading.Thread(target=_feed, args=(proc.stdin, stdin), daemon=True),
+        ]
+        for t in self._threads:
+            t.start()
+
+    def join(self) -> None:
+        for t in self._threads:
+            t.join(_DRAIN_S)
+
+
 def run(
     workdir: str | Path,
     inner: list[str],
@@ -253,9 +316,11 @@ def run(
     claude_runtime: bool = False,
     stdin: bytes = b"",
     home: Path | None = None,
+    max_output: int = _MAX_OUTPUT,
 ) -> tuple[int, bytes, bytes]:
     """Run `inner` in the sandbox; killed (whole process group) on timeout or a stop. With
-    `network`, the program starts only after its user-mode network is up (fails closed)."""
+    `network`, the program starts only after its user-mode network is up (fails closed). Each
+    output stream keeps at most `max_output` bytes (the rest is dropped as it arrives)."""
     if not available(network):
         raise SandboxUnavailable()
     home = home or Path.home()
@@ -292,6 +357,7 @@ def run(
                 )
             except FileNotFoundError:
                 raise SandboxUnavailable() from None
+            cap = _Capture(proc, stdin, max_output)  # bwrap waits on block-fd until the net is up
             try:
                 if network:
                     fds = [info_r, blk_w]
@@ -301,15 +367,16 @@ def run(
                     os.write(blk_w, b"1")
                     fds = [info_r]
                     os.close(blk_w)
-                out, err = proc.communicate(stdin, timeout=timeout_s)
+                proc.wait(timeout=timeout_s)
+                cap.join()
             except subprocess.TimeoutExpired:
                 REGISTRY.terminate([proc], TIMEOUT_KILL_GRACE_S).join()  # type: ignore[list-item]
-                proc.communicate()
+                cap.join()
                 REGISTRY.forget(proc)  # type: ignore[arg-type]
                 raise ProviderError("timeout") from None
             except BaseException:
                 REGISTRY.terminate([proc], 0).join()  # type: ignore[list-item]
-                proc.communicate()
+                cap.join()
                 REGISTRY.forget(proc)  # type: ignore[arg-type]
                 raise
         finally:
@@ -325,4 +392,4 @@ def run(
                     slirp.wait()
     if REGISTRY.forget(proc):  # type: ignore[arg-type]
         raise ProviderError("killed")
-    return proc.returncode, out[:_MAX_OUTPUT], err[:_MAX_OUTPUT]
+    return proc.returncode, bytes(cap.out), bytes(cap.err)
