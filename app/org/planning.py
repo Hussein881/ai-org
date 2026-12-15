@@ -187,7 +187,7 @@ def reply_text(output: dict[str, str]) -> str:
     mark is missing."""
     if output.get("storable") != "yes":
         raise MalformedPlan("reply has characters that cannot be stored")
-    if output.get("secrets") != "no":
+    if output.get("screen_hit") != "no":
         raise MalformedPlan("reply contains secret-looking text")
     return output["text"]
 
@@ -325,7 +325,7 @@ def call(
         "model": res.model,
         # judged on the raw reply: the cleaned copy is kept, never parsed (reply_text)
         "storable": "yes" if text == res.text else "no",
-        "secrets": screen(text, res.redactions),
+        "screen_hit": screen(text, res.redactions),
     }
 
 

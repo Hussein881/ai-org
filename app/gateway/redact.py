@@ -88,41 +88,63 @@ _SECRET_WORDS = frozenset(
         "password",
         "passwd",
         "pwd",
+        "pw",
+        "pass",
         "passphrase",
+        "passcode",
         "secret",
         "token",
         "apikey",
         "credential",
-        "credentials",
+        "cred",
         "privatekey",
         "authorization",
         "cookie",
         "dsn",
+        "jwt",
+        "otp",
+        "pin",
+        "bearer",
+        "signature",
+        "salt",
+        "seed",
+        "mnemonic",
     }
 )
-_PAIRS = frozenset(
-    {
-        ("api", "key"),
-        ("private", "key"),
-        ("access", "key"),
-        ("secret", "key"),
-        ("auth", "key"),
-        ("client", "secret"),
-        ("session", "id"),
-    }
+# a compound name ending in "key" is a credential unless it is one of these (deny by default)
+_PLAIN_KEYS = frozenset(
+    {"idempotency", "dedupe", "sort", "primary", "foreign", "cache", "task", "row"}
 )
+# usage counters, not credentials
+_COUNTERS = frozenset(
+    {"input", "output", "max", "prompt", "completion", "total", "cache", "reasoning"}
+)
+_COUNT_SUFFIX = frozenset({"count", "counts", "budget", "limit", "used", "total", "len", "length"})
+
+
+def _singular(word: str) -> str:
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        return word[:-1]
+    return word
 
 
 def is_secret_key(key: str) -> bool:
-    """True if a field NAME says its value is a credential ({"password": ...}, "apiKey",
-    "db-token", "Client_Secret"). Words, not substrings: "tokens" and "author" are not secret."""
-    words = [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", key)]
-    if any(w in _SECRET_WORDS for w in words):
+    """True if a field NAME says its value is a credential: {"password": ...}, "passwords",
+    "apiKeys", "db-token", "Client_Secret", "encryption_key". Words, not substrings, so "author"
+    and "keyboard" are not secret; usage counters ("input_tokens", "token_count") are not either."""
+    words = [_singular(w.lower()) for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", key)]
+    words = [w for w in words if not w.isdigit()]
+    if not words:
+        return False
+    if words[-1] in _COUNT_SUFFIX or (
+        words[-1] == "token" and len(words) > 1 and words[0] in _COUNTERS
+    ):
+        return False
+    if any(w in _SECRET_WORDS for w in words) or "".join(words) in _SECRET_WORDS:
         return True
-    joined = "".join(words)
-    if joined in _SECRET_WORDS:
-        return True
-    return any(p in _PAIRS for p in zip(words, words[1:], strict=False))
+    return len(words) > 1 and words[-1] == "key" and words[-2] not in _PLAIN_KEYS
 
 
 def redact_json(value: object) -> object:

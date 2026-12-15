@@ -35,7 +35,29 @@ pytestmark = pytest.mark.usefixtures("org")
 
 # ---- 3. structured secrets ------------------------------------------------------------
 @pytest.mark.parametrize(
-    "key", ["password", "apiKey", "api_key", "db-token", "Client_Secret", "PASSWORD2", "pwd"]
+    "key",
+    [
+        "password",
+        "apiKey",
+        "api_key",
+        "db-token",
+        "Client_Secret",
+        "PASSWORD2",
+        "pwd",
+        # r14: plurals, short forms and any compound "...key" (deny by default)
+        "passwords",
+        "secrets",
+        "api_keys",
+        "pass",
+        "encryption_key",
+        "jwt",
+        "pw",
+        "ssh_key",
+        "signing_key",
+        "master_key",
+        "credentials",
+        "privateKeys",
+    ],
 )
 @pytest.mark.parametrize("value", ["unrecognizedCredential123", 12345678, ["a", "b"], {"x": "y"}])
 def test_a_credential_named_field_loses_its_value(key, value):
@@ -43,14 +65,18 @@ def test_a_credential_named_field_loses_its_value(key, value):
     assert out == {"outer": {key: "[REDACTED:field]"}, "title": "fine"}
 
 
-@pytest.mark.parametrize("key", ["tokens", "input_tokens", "author", "title", "key", "risk"])
+@pytest.mark.parametrize(
+    "key",
+    ["input_tokens", "max_tokens", "token_count", "author", "title", "key", "risk", "dedupe_key"],
+)
 def test_ordinary_field_names_are_not_credentials(key):
     assert not is_secret_key(key)
 
 
-def test_a_reply_with_a_credential_field_is_refused_and_never_stored_raw():
+@pytest.mark.parametrize("field", ["password", "passwords", "api_keys", "encryption_key"])
+def test_a_reply_with_a_credential_field_is_refused_and_never_stored_raw(field):
     tid = request_task()
-    reply = plan_json(password="unrecognizedCredential123")  # noqa: S106
+    reply = plan_json(**{field: ["unrecognizedCredential123"]})
     g, _ = scripted(plan=reply)
     run_next(g, tid)
     with Session(engine()) as db:

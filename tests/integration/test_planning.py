@@ -603,7 +603,7 @@ def test_a_saved_reply_is_applied_once_without_a_second_call(org, secrets, stora
         task, run = echo.claim_one(db)
         row = effects.begin(db, task.id, run.id, effects.MODEL_ACK)
         saved = {"text": plan_json(), "provider": "codex_cli", "model": "default"}
-        for key, mark in (("secrets", secrets), ("storable", storable)):
+        for key, mark in (("screen_hit", secrets), ("storable", storable)):
             if mark is not None:
                 saved[key] = mark
         effects.resolve(db, row.id, "done", saved)
@@ -1237,11 +1237,11 @@ def test_r11_the_screen_sees_raw_and_decoded_secrets():
     assert planning.screen("not json", 0) == "no"  # the parser refuses it anyway
     for output in (
         {"text": plan_json(), "storable": "yes"},
-        {"text": plan_json(), "storable": "yes", "secrets": "yes"},
+        {"text": plan_json(), "storable": "yes", "screen_hit": "yes"},
     ):
         with pytest.raises(planning.MalformedPlan):
             planning.reply_text(output)
-    assert planning.reply_text({"text": "t", "storable": "yes", "secrets": "no"}) == "t"
+    assert planning.reply_text({"text": "t", "storable": "yes", "screen_hit": "no"}) == "t"
 
 
 @pytest.mark.parametrize("field", ["sender", "recipient", "purpose", "evidence"])

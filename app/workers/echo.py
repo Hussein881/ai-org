@@ -165,7 +165,7 @@ def live_reply(db: Session, task: Task, run: Run, gateway: Gateway) -> dict[str,
     line = next((x.strip() for x in res.text.splitlines() if x.strip()), "")[:300]
     if not line:
         return {
-            "reply": f"Received: {task.title}",
+            "reply": f"Received: {tasks.shown_title(task)}",
             "provider": res.provider,
             "model": res.model,
             "source": "fallback",
