@@ -2,7 +2,8 @@
 test (from events) and unread operations alerts. Read-only; the API never measures the host itself
 (it runs in a container), so a missing or stale snapshot is shown as such."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.admin import HEARTBEAT_FRESH
 from app.api.auth import current_session
+from app.config import get_settings
 from app.db.models import Alert, Event, WorkerStatus
 from app.db.session import get_db
 from app.gateway.types import utcnow
@@ -137,6 +139,27 @@ def _snapshot(raw: dict[str, Any] | None) -> Snapshot | None:
         listeners=[Listener(**x) for x in raw.get("listeners", [])],
         backups=BackupStats(**raw["backups"]),
     )
+
+
+class Report(BaseModel):
+    available: bool
+    text: str
+    updated_at: datetime | None
+
+
+REPORT_MAX_BYTES = 300_000
+
+
+@router.get("/report", response_model=Report)
+def final_report() -> Report:
+    """The final engineering report (S14): a file shipped with the build, shown as written."""
+    path = Path(get_settings().report_path)
+    try:
+        raw = path.read_bytes()[:REPORT_MAX_BYTES]
+        updated = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+    except OSError:
+        return Report(available=False, text="", updated_at=None)
+    return Report(available=True, text=raw.decode("utf-8", errors="replace"), updated_at=updated)
 
 
 @router.get("/health", response_model=SystemHealth)

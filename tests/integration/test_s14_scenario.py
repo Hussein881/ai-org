@@ -1,0 +1,279 @@
+"""S14: the whole organization end to end, then the negative cases the validation doc names.
+
+Founder request -> CEO plan -> Board review -> founder approval -> Engineering Director -> coding
+worker -> QA (rejects, then passes) -> Chief of Staff briefing. Providers are faked; the database,
+the chain of command, the sandbox and git are real. Each step is asserted from the ledger and the
+audit rows, not from what the code printed.
+
+Known gap this file does NOT hide (recorded in FINAL_REPORT): a plan's steps are plain `work`
+tasks, so an approved plan does not itself start the coding pipeline; only a founder request
+addressed to the Engineering Director does (S09 design). The scenario therefore runs the two
+halves in one organization and checks that the briefing traces both."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.models import (
+    Approval,
+    AuditLog,
+    BriefingItem,
+    Event,
+    Message,
+    ModelUsage,
+    Plan,
+    QaReview,
+    Run,
+    Task,
+)
+from app.db.session import engine
+from app.engineering import sandbox
+from app.gateway.types import ProviderError, ProviderResponse, RateLimited
+from app.org import briefing
+from app.org.seed import seed_roles
+from app.policy import chain
+from tests.integration.test_api import _csrf
+from tests.integration.test_echo_gateway import gw
+from tests.integration.test_engineering import coder, founder_request, qa_reply
+from tests.integration.test_planning import (
+    board_json,
+    card,
+    children,
+    claimable_ids,
+    decide,
+    founder_releases,
+    get,
+    plan_json,
+    request_task,
+    rows,
+    run_next,
+    the_plan,
+)
+
+pytestmark = pytest.mark.skipif(not sandbox.available(), reason="bubblewrap sandbox unavailable")
+
+
+@pytest.fixture
+def org(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("AIORG_WORKSPACES_DIR", str(tmp_path / "ws"))
+    with Session(engine()) as db:
+        seed_roles(db, "roles")
+    return client
+
+
+def script(provs, **by_provider):
+    for name, replies in by_provider.items():
+        provs[name].script.extend(replies)
+
+
+def reply(text):
+    return ProviderResponse(text=text)
+
+
+def calls(provs):
+    return {n: len(p.calls) for n, p in provs.items() if p.calls}
+
+
+# ---- the full scenario -----------------------------------------------------------------------
+
+
+def test_request_to_briefing_is_traceable_end_to_end(org):
+    g, provs = gw()
+    # CEO and QA use codex_cli; the Board and the coding worker use claude_cli (config/model_policy)
+    script(
+        provs,
+        codex_cli=[
+            reply(plan_json([card("a", title="Write the slugify helper")])),
+            qa_reply("pass"),
+        ],
+        claude_cli=[reply(board_json("agree")), coder, coder],
+    )
+
+    # 1. founder request -> CEO plan -> Board review -> founder approval
+    tid = request_task("Add slugify to the toy project")
+    run_next(g, tid)
+    plan = the_plan()
+    assert plan.status == "in_review" and get(Task, tid).status == "completed"
+    (step,) = children()
+    assert step.status == "draft" and claimable_ids() == [plan.review_task_id]  # nothing runs yet
+    founder_releases(org, g)
+    assert the_plan().status == "approved"
+    (approval,) = rows(Approval)
+    assert (approval.kind, approval.status) == ("plan", "approved")
+
+    # 2. the approved step runs (the Director's own step; a work task) and completes
+    run_next(g, step.id)
+    assert get(Task, step.id).status == "completed"
+
+    # 3. a founder engineering request -> Director -> coding worker -> QA reject -> repair -> pass
+    eid = founder_request()
+    run_next(g, eid)
+    (code,) = rows(Task, Task.parent_id == eid)
+    run_next(g, code.id)  # round 1: defective change, its own test fails
+    run_next(g, code.id)  # round 2: repaired, QA passes
+    task = get(Task, code.id)
+    reviews = sorted(rows(QaReview, QaReview.task_id == code.id), key=lambda r: r.round)
+    assert [r.verdict for r in reviews] == ["fail", "pass"]
+    assert task.status == "completed"  # no self-certification: the QA row is the gate
+    assert task.check_record == {"kind": "qa", "qa_review_id": reviews[1].id, "passed": True}
+
+    # 4. the Chief of Staff's briefing, written from the same database
+    with Session(engine()) as db:
+        b = briefing.build(db, datetime.now(UTC) + timedelta(seconds=1), "manual", g)
+        assert b is not None and b.status == "written" and b.qa["passed"], b.qa
+        assert b.summary and b.summary_usage_id
+        items = list(db.scalars(select(BriefingItem).where(BriefingItem.briefing_id == b.id)))
+        # every briefing item points at a row that exists (traceability)
+        for i in items:
+            assert db.get(briefing.EVIDENCE[i.evidence_kind], i.evidence_id) is not None
+        # a "Completed:" item -> its event -> the task it reports
+        done = {
+            db.get(Event, i.evidence_id).task_id
+            for i in items
+            if i.section == "progress" and i.text.startswith("Completed:")
+        }
+        assert {tid, step.id, eid, code.id} <= done
+        summary_usage = db.get(ModelUsage, b.summary_usage_id)
+        assert summary_usage.role == "chief-of-staff" and summary_usage.purpose == "briefing"
+
+    # 5. traceability: item -> task -> message -> run -> gateway call -> QA review -> diff
+    with Session(engine()) as db:
+        assert db.scalars(select(Message).where(Message.task_id == code.id)).first() is not None
+        run = db.scalars(select(Run).where(Run.task_id == code.id)).first()
+        assert run is not None
+        usage = list(db.scalars(select(ModelUsage).where(ModelUsage.task_id == code.id)))
+        assert {u.provider for u in usage} == {"claude_cli", "codex_cli"}
+        assert all(u.outcome == "ok" and u.pricing_basis == "subscription" for u in usage)
+        assert ".lower()" in db.get(QaReview, reviews[1].id).diff
+
+    # 6. the ledger accounts for every model call the fakes saw (numbers trace to rows)
+    with Session(engine()) as db:
+        ok = list(db.scalars(select(ModelUsage).where(ModelUsage.outcome == "ok")))
+    assert len(ok) == sum(calls(provs).values())
+    assert {u.role for u in ok} >= {
+        "ceo",
+        "board-advisor",
+        "coding-workers",
+        "qa",
+        "chief-of-staff",
+    }
+    # 7. data routing: nothing founder_private reached a free-tier provider
+    with Session(engine()) as db:
+        used = set(db.scalars(select(ModelUsage.provider)))
+    assert used <= {"claude_cli", "codex_cli"}  # no free-tier or API provider in the ledger
+
+
+# ---- negative: approval denied ------------------------------------------------------------------
+
+
+def test_denied_approval_runs_nothing_and_is_visible(org):
+    g, provs = gw()
+    script(
+        provs,
+        codex_cli=[reply(plan_json([card("a"), card("b", "a")]))],
+        claude_cli=[reply(board_json("agree"))],
+    )
+    run_next(g, request_task("Rework the docs"))
+    run_next(g, the_plan().review_task_id)
+    assert decide(org, "reject", "not now").status_code == 200
+    assert the_plan().status == "rejected"
+    assert [c.status for c in children()] == ["cancelled", "cancelled"]
+    assert claimable_ids() == []
+    assert calls(provs) == {"codex_cli": 1, "claude_cli": 1}  # no worker call was ever made
+    assert rows(Approval)[0].reason == "not now"
+    assert decide(org, "approve").status_code == 409  # a decision is final
+
+
+# ---- negative: quota exhausted and provider outage -----------------------------------------------
+
+
+def test_exhausted_quota_queues_the_plan_and_nothing_is_invented(org):
+    g, provs = gw()
+    script(provs, codex_cli=[RateLimited(datetime.now(UTC) + timedelta(hours=3))])
+    tid = request_task("Plan the launch")
+    run_next(g, tid)
+    assert rows(Plan) == [] and children() == []  # no plan from nowhere
+    assert get(Task, tid).status != "completed"  # visibly not done (queued or failed, never done)
+    assert calls(provs) == {"codex_cli": 1}  # the blocked provider is not hammered
+    assert not [u for u in rows(ModelUsage) if u.outcome == "ok"]
+
+
+def test_provider_outage_fails_safe_and_visible(org):
+    g, provs = gw()
+    script(provs, codex_cli=[ProviderError("timeout")])
+    tid = request_task("Plan the launch")
+    run_next(g, tid)
+    assert rows(Plan)[0].error and children() == []
+    assert get(Task, tid).status == "failed_qa"  # a visible failed state, with its reason
+    assert calls(provs) == {"codex_cli": 1}  # not resent: the first attempt may have been sent
+    assert not [u for u in rows(ModelUsage) if u.outcome == "ok"]
+
+
+def test_a_review_outage_hands_the_decision_to_the_founder_not_to_chance(org):
+    g, provs = gw()
+    script(
+        provs,
+        codex_cli=[reply(plan_json())],
+        claude_cli=[ProviderError("timeout")],
+    )
+    run_next(g, request_task())
+    run_next(g, the_plan().review_task_id)
+    plan = the_plan()
+    assert (plan.status, plan.board_verdict) == ("awaiting_founder", "unavailable")
+    assert decide(org, "approve").status_code == 409  # an unreviewed plan cannot be approved
+    assert claimable_ids() == []
+
+
+# ---- negative: chain-of-command violation -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("sender", "recipient", "purpose"),
+    [
+        ("coding-workers", "founder", "report"),
+        ("coding-workers", "ceo", "escalation"),
+        ("qa", "founder", "chat"),
+        ("ceo", "coding-workers", "work"),
+    ],
+)
+def test_chain_of_command_violations_are_refused_and_audited(org, sender, recipient, purpose):
+    before = len(rows(AuditLog))
+    with Session(engine()) as db, pytest.raises(chain.ChainOfCommandError):
+        chain.send(db, sender, recipient, purpose, "hello")
+    assert len(rows(AuditLog)) > before  # the refusal survives the rolled-back transaction
+    assert rows(Message, Message.sender == sender, Message.recipient == recipient) == []
+
+
+def test_an_agent_cannot_complete_a_task_without_a_check_record(org):
+    from app.core import tasks
+    from app.core.state import InvalidTransitionError
+
+    tid = founder_request()
+    with Session(engine()) as db, pytest.raises(InvalidTransitionError):
+        t = db.get(Task, tid)
+        tasks.transition(db, t, "completed", actor="engineering-director")  # no QA/check record
+    assert get(Task, tid).status != "completed"
+
+
+# ---- the report page's API -----------------------------------------------------------------------
+
+
+def test_final_report_api_needs_login_and_shows_the_file_as_written(org, monkeypatch, tmp_path):
+    assert org.get("/api/system/report").status_code == 401
+    _csrf(org)
+    monkeypatch.setenv("AIORG_REPORT_PATH", str(tmp_path / "missing.md"))
+    assert org.get("/api/system/report").json() == {
+        "available": False,
+        "text": "",
+        "updated_at": None,
+    }
+    report = tmp_path / "report.md"
+    report.write_text("# Report\n\nVerdict: PARTIAL\n", encoding="utf-8")
+    monkeypatch.setenv("AIORG_REPORT_PATH", str(report))
+    got = org.get("/api/system/report").json()
+    assert got["available"] is True and got["text"].startswith("# Report")
+    assert got["updated_at"] is not None
+    report.write_bytes(b"x" * 400_000)  # bounded: a huge file is cut, not read whole
+    assert len(org.get("/api/system/report").json()["text"]) == 300_000
