@@ -36,8 +36,9 @@ class OpsState:
     rotated: list[str] = field(default_factory=list)
 
 
-def _event(db: Session, kind: str, payload: dict[str, Any]) -> Event:
-    ev = Event(kind=kind, actor=ACTOR, payload=payload)
+def _event(db: Session, kind: str, payload: dict[str, Any], at: datetime) -> Event:
+    """Stamped with the tick's time, so scheduling decisions and the record agree."""
+    ev = Event(kind=kind, actor=ACTOR, payload=payload, created_at=at)
     db.add(ev)
     db.flush()
     return ev
@@ -116,7 +117,7 @@ def nightly(
         s = take(engine, settings, now)
     except Exception as e:  # noqa: BLE001 (any failure is recorded and alerted, never raised)
         reason = str(e) if isinstance(e, backup.BackupError) else type(e).__name__
-        ev = _event(db, "backup.failed", {"reason": reason[:300]})
+        ev = _event(db, "backup.failed", {"reason": reason[:300]}, now)
         _alert(
             db,
             ev,
@@ -137,6 +138,7 @@ def nightly(
             "rows": sum(s.manifest["tables"].values()),
             "revision": s.manifest.get("revision"),
         },
+        now,
     )
     db.commit()
     try:
@@ -152,7 +154,7 @@ def nightly(
         result = verify(s, settings)
     except Exception as e:  # noqa: BLE001
         reason = str(e) if isinstance(e, backup.BackupError) else type(e).__name__
-        ev = _event(db, "restore_test.failed", {"stamp": s.stamp, "reason": reason[:300]})
+        ev = _event(db, "restore_test.failed", {"stamp": s.stamp, "reason": reason[:300]}, now)
         _alert(
             db,
             ev,
@@ -163,7 +165,7 @@ def nightly(
         )
         db.commit()
         return "backup, restore test failed"
-    _event(db, "restore_test.completed", result)
+    _event(db, "restore_test.completed", result, now)
     db.commit()
     return "backup, restore test"
 
@@ -172,29 +174,30 @@ def _alert_once(
     db: Session,
     *,
     kind: str,
-    day: str,
+    now: datetime,
     event_kind: str,
     payload: dict[str, Any],
     title: str,
     body: str,
 ) -> None:
     """Condition alerts: the event and the alert are written only once per kind per day."""
+    day = now.date().isoformat()
     if db.scalar(select(Alert.id).where(Alert.dedupe_key == f"{kind}:{day}")):
         return
-    _alert(db, _event(db, event_kind, payload), kind=kind, title=title, body=body, day=day)
+    ev = _event(db, event_kind, payload, now)
+    _alert(db, ev, kind=kind, title=title, body=body, day=day)
 
 
 def check(
     db: Session, snap: dict[str, Any], state: OpsState, settings: Settings, now: datetime
 ) -> None:
     """Alerts from a snapshot, at most one per kind per day."""
-    day = now.date().isoformat()
     disk = snap["disk"]
     if disk["total_mb"] and disk["free_mb"] / disk["total_mb"] < DISK_LOW_FRACTION:
         _alert_once(
             db,
             kind="ops.disk_low",
-            day=day,
+            now=now,
             event_kind="health.disk_low",
             payload=disk,
             title="Disk almost full",
@@ -206,7 +209,7 @@ def check(
         _alert_once(
             db,
             kind="ops.ram_low",
-            day=day,
+            now=now,
             event_kind="health.ram_low",
             payload={"available_mb": avail},
             title="Memory low for 10 minutes",
@@ -219,7 +222,7 @@ def check(
             _alert_once(
                 db,
                 kind="ops.backup_stale",
-                day=day,
+                now=now,
                 event_kind="health.backup_stale",
                 payload={"newest": newest},
                 title="No backup for over 36 hours",

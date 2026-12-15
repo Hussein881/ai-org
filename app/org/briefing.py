@@ -254,6 +254,72 @@ def _quota(db: Session, w: Window) -> list[Item]:
     return out
 
 
+OPS_FAILED = ("backup.failed", "restore_test.failed")
+
+
+@register("system", "System", 60)
+def _system(db: Session, w: Window) -> list[Item]:
+    """S13: a failed backup or restore test in the window, always; on the weekly review day one
+    "Backups: n/7 nights OK" line (evidence: the latest backup in the window)."""
+    out = [
+        Item(
+            f"{'Backup' if e.kind.startswith('backup') else 'Backup restore test'} failed: "
+            f"{str((e.payload or {}).get('reason', ''))[:160]}",
+            "event",
+            e.id,
+            e.created_at,
+        )
+        for e in db.scalars(
+            select(Event)
+            .where(_in(Event.created_at, w), Event.kind.in_(OPS_FAILED))
+            .order_by(Event.seq)
+        )
+    ]
+    s = notify.get(db)
+    if s.local(w.end).weekday() != s.weekly_review_day:
+        return out
+    week = list(
+        db.scalars(
+            select(Event)
+            .where(
+                Event.kind == "backup.completed",
+                Event.created_at >= w.end - timedelta(days=7),
+                Event.created_at < w.end,
+            )
+            .order_by(Event.created_at)
+        )
+    )
+    latest = week[-1] if week else None
+    if latest is None or not _in_window(latest.created_at, w) or latest.created_at >= w.end:
+        return out  # no backup since the last briefing: the stale/failed alerts say so
+    nights = len({e.created_at.date() for e in week})
+    p = latest.payload or {}
+    size = int(p.get("bytes", 0))
+    shown = f"{size / 1_048_576:.1f} MB" if size >= 1_048_576 else f"{size // 1024} KB"
+    restore = db.scalar(
+        select(Event)
+        .where(Event.kind.in_(("restore_test.completed", "restore_test.failed")))
+        .order_by(Event.created_at.desc())
+        .limit(1)
+    )
+    tail = (
+        f"; last restore test {restore.created_at:%Y-%m-%d} "
+        f"{'OK' if restore.kind.endswith('completed') else 'FAILED'}"
+        if restore
+        else "; no restore test yet"
+    )
+    out.append(
+        Item(
+            f"Backups: {min(nights, 7)}/7 nights OK, latest {latest.created_at:%Y-%m-%d %H:%M} UTC "
+            f"{shown}{tail}",
+            "event",
+            latest.id,
+            latest.created_at,
+        )
+    )
+    return out
+
+
 # ---- assembly and QA ----------------------------------------------------------------------
 TIMELINE = ("event", "model_usage", "alert")  # records that happened at one moment
 
