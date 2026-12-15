@@ -52,5 +52,14 @@ SETUP §6: external disk, NAS, or encrypted cloud bucket, plus retention. Option
 
 Answer: /srv/aiorg/backups, keep 14 days (founder 2026-12-13: "remove all these gates that need my approval and run headlessly"; Claude chose the minimal default; same disk as the data, so S13 records "no off-machine copy" as a residual risk until the founder names an external destination)
 
+### G8. S13 root step: network hardening (needed to finish S13; a root command, not a decision Claude can take)
+Read `scripts/bootstrap/s13-root-hardening.sh`, then over SSH: `sudo bash scripts/bootstrap/s13-root-hardening.sh` (dry run,
+prints the rules) and `sudo bash scripts/bootstrap/s13-root-hardening.sh --apply --inbound` (coder egress guard + inbound
+only SSH and Tailscale; add `--lan-ports 445,...` to keep LAN services such as Samba reachable from the LAN; `--remove`
+undoes it). The script self-tests and removes its rules if the test fails. Paste its last line into the answer.
+Options: `APPLIED --inbound [--lan-ports ...] (<date>)` · `APPLIED egress only (<date>)` · `SKIP (accept the risk)`.
+
+Answer:
+
 ---
 Not gates (your call any time, nothing waits on them): buying ~$10 of OpenRouter credit to raise its free limit; setting up ntfy for critical alerts.

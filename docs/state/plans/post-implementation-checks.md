@@ -63,4 +63,15 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - A model-drafted `general`/`briefing` rule applies at once (ARCH §Governance, D-051) and can echo untrusted record text past the injection filter; bounded by the schema, shown with its diff, revertible in one click. The applied-correction alert is `info`, not action-needed.
 - Corrections and the weekly review need `AIORG_CEO_LIVE_REPLY=true` on the worker (founder-private text goes to a model); without it a correction ends `failed` with Retry and the review has numbers only. Check the live worker env at deploy.
 - Constitution lines have no one-click revert (the Settings page edit restores an older version by hand).
+
+## S13 status and accepted lows (D-043, 2026-12-15; Claude reviewer r1 FAIL -> r2 PASS_WITH_NOTES)
+- S04 M8 (item 3 above): FIXED in S13 (echo.finish fails a maybe-sent call after a quota block; router refusal no longer masks maybe_sent).
+- Log rotation (health.py `_rotate_one`): older copies are shifted after the log is truncated; if that unlink/rename fails, the
+  chunk sits only in `x.log.1.gz.tmp` and the next rotation overwrites it. Rare (writable dir); the failure is alerted.
+- Backups share the data disk (G7) until the founder names an off-machine destination. Firewall/egress rules are a founder root
+  step (`scripts/bootstrap/s13-root-hardening.sh`, never run here; `nft -c` + self-test gate it).
+- The engineering pipeline still requeues on `Queued` even after a maybe-sent attempt (pipeline.py `_gateway_outcome`, by design:
+  local work, but the call itself may repeat on a subscription CLI).
+
+## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.

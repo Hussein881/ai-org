@@ -40,8 +40,9 @@ TRANSIENT_BACKOFF = (timedelta(seconds=10), timedelta(seconds=60))
 def _class(task: Task) -> str:
     """The data class of everything a run records about its task: the echoed title, a model's
     reply, a refusal that quotes it. A task holds the founder's words or text derived from them,
-    so these records are never public, whatever an older task row says."""
-    return "secret" if task.data_class == "secret" else "founder_private"
+    so these records are never public, whatever an older task row says. Fail-closed (S13): any
+    class other than the two known lower ones (unknown, misspelt) is treated as secret."""
+    return "founder_private" if task.data_class in ("public", "founder_private") else "secret"
 
 
 def _emit(
@@ -442,13 +443,13 @@ def finish(
 
     queued_until: datetime | None = None
     failure: str | None = None
-    retryable = maybe_sent = False
+    retryable = maybe_sent = queued_sent = False
     halted: Halted | None = None
     if live and gateway is not None:
         try:
             output = {k: redact_text(v) for k, v in live_reply(db, task, run, gateway).items()}
         except Queued as q:
-            queued_until = q.resets_at
+            queued_until, queued_sent = q.resets_at, q.maybe_sent
         except Halted as h:
             halted = h
         except AllRoutesFailed as e:
@@ -464,7 +465,11 @@ def finish(
     if not _lock_owned(db, task, run):
         return
     if effect_id and (halted or queued_until or failure):
-        unknown = (halted is not None and halted.sent) or (failure is not None and maybe_sent)
+        unknown = (
+            (halted is not None and halted.sent)
+            or (failure is not None and maybe_sent)
+            or (queued_until is not None and queued_sent)
+        )
         effects.resolve(db, effect_id, "unknown" if unknown else "failed")
     stop = control.stop_reason(db)
     if stop is not None:  # never complete, requeue or dead-letter work a stop has not cancelled
@@ -477,7 +482,10 @@ def finish(
             _requeue(db, task, run, utcnow())
         return
     if queued_until is not None:
-        _requeue(db, task, run, queued_until, reason="waiting_quota")
+        if queued_sent:  # an earlier route may have received it (S13, M8): a human decides
+            _fail(db, task, run, "call_maybe_sent")
+        else:
+            _requeue(db, task, run, queued_until, reason="waiting_quota")
         return
     if failure is not None:
         delay = _retry_delay(db, task) if retryable else None

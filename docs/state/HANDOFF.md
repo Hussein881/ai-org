@@ -1,12 +1,17 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## S13 IN PROGRESS (branch slice/S13-hardening, checkpoint 2). Read slices/S13.md (plan + both progress parts)
-- Done: backups + live restore test, ops tick, System health API + page + e2e, briefing System section, secrets
-  audit (clean), founder root script `scripts/bootstrap/s13-root-hardening.sh` (written, not run).
-- Next (session 3): steps 9-11 (M8 check, RUNBOOK + rollback demo, performance numbers), then /review-slice, full
-  suites, merge, then exit NEEDS_FOUNDER S13 root step. Bash allowlist: no `bash x.sh`/`bash -n`/shellcheck, no
-  chained commands; run Python via `uv run python -m ...`. The e2e stack is still up (run `up` again after changes).
-- Founder: the host has global IPv6; SSH/Samba/5580/9090 listen on `::` (maybe internet-reachable). See S13 record.
+## S13 `[?]` MERGED to main 2026-12-15, waits for founder gate G8 (root step). Record slices/S13.md
+- Built + reviewed (Claude r1 FAIL -> r2 PASS_WITH_NOTES) + full pytest 1070 passed + Playwright (see record):
+  nightly backups 03:30 UTC to /srv/aiorg/backups (14 days) + weekly restore test, System health page (`/health`),
+  briefing "System" section + weekly backup line, ops alerts, log rotation, secrets audit (clean), docs/RUNBOOK.md,
+  deploy rehearsal/rollback (`app.ops.rehearse`; demonstrated on live data: 0005 -> 0010 -> back to 0005, 904/904 rows),
+  S04 M8 fixed. Decision: keep 2 concurrent agents.
+- **Founder (G8):** run `sudo bash scripts/bootstrap/s13-root-hardening.sh` (dry run) then `--apply --inbound
+  [--lan-ports 445,...]`; write the result into FOUNDER_GATES G8. The host has global IPv6 and SSH/Samba/5580/9090 listen
+  on `::` (maybe internet-reachable) until then. Next session on S13: check G8, verify listeners (`/health` page
+  "public listeners"), set S13 `[x]` if only SSH + Tailscale remain, else record. Then S14.
+- Backups/ops need the deploy below (the live worker runs main; ops starts with the next worker restart after deploy).
+  The rehearsal proved the pending 0006-0010 migrations work on a copy of the live data. RUNBOOK §4 is the deploy recipe.
 
 ## S12 DONE 2026-12-15 (merged to main; record slices/S12.md). Next slice: S13 (Hardening, backups, private access; T2, opus)
 - "Add department or project" form (Departments page) -> proposal waits in Approvals -> on approval: role cards on the org chart

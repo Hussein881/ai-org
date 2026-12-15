@@ -78,6 +78,9 @@ class Supervisor:
         self._low_ram_logged = False
         self._channels: dict[str, Any] | None = None
         self._chat: asyncio.Task[None] | None = None
+        from app.ops.tick import OpsState
+
+        self._ops = OpsState()  # S13: in-memory streaks for health alerts
 
     def _ram_ok(self) -> bool:
         ok = self.free_mb() >= self.settings.min_free_ram_mb
@@ -138,6 +141,14 @@ class Supervisor:
                     log.info("weekly review %s written", r.id)
 
         await asyncio.to_thread(run)
+
+    async def ops_tick(self) -> None:
+        """S13: health snapshot, log rotation, nightly backup, weekly restore test."""
+        from app.ops import tick
+
+        if not self.settings.ops_enabled:
+            return
+        await asyncio.to_thread(tick.tick, self.engine, self.settings, self._ops)
 
     def poll_chat(self) -> None:
         """Answer pending founder chat messages in a background task, so a slow model call never

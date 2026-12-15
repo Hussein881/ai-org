@@ -228,7 +228,8 @@ class Gateway:
                 skipped += 1
                 if reset:
                     resets.append(reset)
-        if refused and not skipped and not resets:
+        # only when no route was tried: a refusal must never hide an attempt that may have been sent
+        if refused and not skipped and not resets and not failures:
             raise DataClassRefused(f"no route for role {role!r} may receive {effective} data")
         if resets:
             raise Queued(min(resets), maybe_sent=maybe_sent)

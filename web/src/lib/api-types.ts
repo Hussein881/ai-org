@@ -678,6 +678,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** System Health */
+        get: operations["system_health_api_system_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -841,6 +858,17 @@ export interface components {
             summary: string;
             /** Title */
             title: string;
+        };
+        /** BackupStats */
+        BackupStats: {
+            /** Count */
+            count: number;
+            /** Newest */
+            newest: string | null;
+            /** Newest Bytes */
+            newest_bytes: number;
+            /** Total Bytes */
+            total_bytes: number;
         };
         /** BriefingDetail */
         BriefingDetail: {
@@ -1180,6 +1208,13 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** Disk */
+        Disk: {
+            /** Free Mb */
+            free_mb: number;
+            /** Total Mb */
+            total_mb: number;
+        };
         /**
          * EngineeringOut
          * @description S09: the coding pipeline's evidence for an engineering, code or answer task.
@@ -1263,12 +1298,39 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** Listener */
+        Listener: {
+            /** Address */
+            address: string;
+            /** Port */
+            port: number;
+            /** Scope */
+            scope: string;
+        };
+        /** LogFile */
+        LogFile: {
+            /** Bytes */
+            bytes: number;
+            /** Name */
+            name: string;
+        };
         /** LoginIn */
         LoginIn: {
             /** Email */
             email: string;
             /** Password */
             password: string;
+        };
+        /** Memory */
+        Memory: {
+            /** Available Mb */
+            available_mb: number;
+            /** Swap Free Mb */
+            swap_free_mb: number;
+            /** Swap Total Mb */
+            swap_total_mb: number;
+            /** Total Mb */
+            total_mb: number;
         };
         /** MessageIn */
         MessageIn: {
@@ -1332,6 +1394,34 @@ export interface components {
              * @default 18:00
              */
             weekly_review_time: string;
+        };
+        /** OpsAlert */
+        OpsAlert: {
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /** OpsEvent */
+        OpsEvent: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Detail */
+            detail: string;
+            /** Kind */
+            kind: string;
+            /** Ok */
+            ok: boolean;
         };
         /** PlanDetailOut */
         PlanDetailOut: {
@@ -1616,6 +1706,27 @@ export interface components {
             /** Review */
             review: string;
         };
+        /** Snapshot */
+        Snapshot: {
+            backups: components["schemas"]["BackupStats"];
+            /** Cpus */
+            cpus: number;
+            disk: components["schemas"]["Disk"];
+            /** Listeners */
+            listeners: components["schemas"]["Listener"][];
+            /** Load */
+            load: number[];
+            /** Logs */
+            logs: components["schemas"]["LogFile"][];
+            memory: components["schemas"]["Memory"];
+            /** Stale */
+            stale: boolean;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+        };
         /** StopIn */
         StopIn: {
             /**
@@ -1623,6 +1734,18 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** SystemHealth */
+        SystemHealth: {
+            /** Alerts */
+            alerts: components["schemas"]["OpsAlert"][];
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            last_backup: components["schemas"]["OpsEvent"] | null;
+            last_restore_test: components["schemas"]["OpsEvent"] | null;
+            snapshot: components["schemas"]["Snapshot"] | null;
+            /** Worker Alive */
+            worker_alive: boolean;
         };
         /** TaskDetail */
         TaskDetail: {
@@ -2925,6 +3048,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    system_health_api_system_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemHealth"];
                 };
             };
         };

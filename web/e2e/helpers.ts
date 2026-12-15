@@ -19,6 +19,33 @@ export const forgetDepartments = () =>
       "delete from approvals where kind = 'department';",
   )
 
+/** S13: the e2e worker never measures the host (operations are off), so the spec writes what the
+ *  live worker would: a fresh health snapshot and one completed backup + restore test. */
+export const seedHealth = () => {
+  const snap = {
+    taken_at: new Date().toISOString(),
+    disk: { total_mb: 236_000, free_mb: 180_000 },
+    memory: { MemTotal: 15_800, MemAvailable: 9_200, SwapTotal: 4_000, SwapFree: 3_900 },
+    load: [0.42, 0.35, 0.3],
+    cpus: 4,
+    logs: [{ name: 'aiorg-worker.log', bytes: 1_250_000 }],
+    listeners: [
+      { address: '0.0.0.0', port: 22, scope: 'any' },
+      { address: '100.66.205.39', port: 8000, scope: 'tailnet' },
+    ],
+    backups: { count: 1, newest: '20261215T033000Z', newest_bytes: 139_264, total_bytes: 139_264 },
+  }
+  const ev = (kind: string, payload: object) =>
+    `insert into events (id, created_at, schema_version, data_class, kind, actor, payload) values ` +
+    `(gen_random_uuid()::text, now(), 1, 'public', '${kind}', 'operations', '${JSON.stringify(payload)}');`
+  sql(
+    `delete from app_settings where key = 'system_health';` +
+      `insert into app_settings (key, value, actor, updated_at) values ('system_health', '${JSON.stringify(snap)}', 'worker', now());` +
+      ev('backup.completed', { stamp: '20261215T033000Z', bytes: 139_264, rows: 904, revision: '0010' }) +
+      ev('restore_test.completed', { stamp: '20261215T033000Z', tables: 24, rows: 904, artifact_files: 6, seconds: 3.6 }),
+  )
+}
+
 const sql = (statement: string) => {
   execFileSync('docker', ['exec', 'aiorg-e2e-postgres-1', 'psql', '-U', 'aiorg', '-d', 'aiorg', '-qc', statement])
 }

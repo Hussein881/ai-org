@@ -14,6 +14,7 @@ fi
 . scripts/host-env.sh
 export AIORG_GATEWAY_MODE="${AIORG_GATEWAY_MODE:-live}"
 export AIORG_CEO_LIVE_REPLY="${AIORG_CEO_LIVE_REPLY:-true}"
+export AIORG_OPS_ENABLED="${AIORG_OPS_ENABLED:-true}"  # S13: backups, health, log rotation
 export PYTHONUNBUFFERED=1
 echo "$(date -u +%FT%TZ) aiorg-worker: starting durable worker"
 exec .venv/bin/python -m app.workers.host
