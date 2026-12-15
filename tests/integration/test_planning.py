@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import os
 import subprocess
 import threading
 import time
@@ -240,26 +241,61 @@ def test_founder_request_to_ceo_is_a_plan_request(org):
     assert get(Task, tid).kind == "plan_request"
 
 
-def test_low_risk_plan_is_approved_and_runs_in_dependency_order(org):
+def founder_releases(client, planner):
+    """D-044: the Board reviews every plan, then the founder approves it."""
+    run_next(planner, the_plan().review_task_id)
+    assert the_plan().status == "awaiting_founder" and claimable_ids() == []
+    assert decide(client, "approve").status_code == 200
+
+
+def test_low_risk_plan_needs_board_and_founder_then_runs_in_dependency_order(org):
     tid = request_task()
-    g, provs = scripted(plan=plan_json())
+    g, provs = scripted(plan=plan_json(), board=board_json("agree"))
     run_next(g, tid)
     plan = the_plan()
-    assert (plan.status, plan.risk, plan.ceo_model) == ("approved", "low", "codex_cli:default")
+    assert (plan.status, plan.risk, plan.ceo_model) == ("in_review", "low", "codex_cli:default")
     assert get(Task, tid).status == "completed" and calls(provs) == 1
+    assert [c.status for c in children()] == ["draft", "draft"]
+    assert claimable_ids() == [plan.review_task_id] and rows(Approval) == []
+    founder_releases(org, g)
+    assert the_plan().status == "approved" and calls(provs) == 2
     a, b = children()
     assert (a.status, b.status) == ("ready", "ready")
     assert claimable_ids() == [a.id]
     run_next(g, a.id)
     assert claimable_ids() == [b.id]
-    assert rows(Approval) == []
+    assert [(x.kind, x.status) for x in rows(Approval)] == [("plan", "approved")]
+
+
+@pytest.mark.parametrize(
+    "title",
+    [  # controls the topic list misses (Codex round 6): approval must not depend on the list
+        "Disable 2-FA",
+        "Disable 2 FA",
+        "Disable X.509 validation",
+        "Disable U2F",
+        "Disable RLS",
+        "Disable HMAC verification",
+    ],
+)
+def test_a_plan_the_topic_list_misses_is_still_not_auto_approved(org, title):
+    g, _ = scripted(
+        plan=plan_json(cards=[card("a", title=title)], summary=title), board=board_json("agree")
+    )
+    run_next(g, request_task(title))
+    assert the_plan().status == "in_review" and children()[0].status == "draft"
+    run_next(g, the_plan().review_task_id)
+    assert the_plan().status == "awaiting_founder" and children()[0].status == "draft"
+    assert [a.status for a in rows(Approval)] == ["pending"]
+    assert claimable_ids() == []
 
 
 def test_steps_behind_a_cancelled_step_are_listed_as_blocked(org):
     tid = request_task()
-    g, _ = scripted(plan=plan_json(cards=[card("a"), card("b", "a"), card("c", "b")]))
+    cards = [card("a"), card("b", "a"), card("c", "b")]
+    g, _ = scripted(plan=plan_json(cards=cards), board=board_json("agree"))
     run_next(g, tid)
-    _csrf(org)
+    founder_releases(org, g)
 
     def listed():
         steps = [t for t in org.get("/api/tasks").json() if t["title"].startswith("Step ")]
@@ -328,7 +364,7 @@ def test_the_history_cap_never_hides_a_pending_approval(org, monkeypatch):
     assert len(org.get("/api/approvals").json()) == 2
 
 
-def test_medium_risk_waits_for_the_board_then_agreement_releases_it(org):
+def test_medium_risk_waits_for_the_board_and_agreement_hands_it_to_the_founder(org):
     tid = request_task("Deploy the new page")
     g, provs = scripted(plan=plan_json(), board=board_json("agree"))
     run_next(g, tid)
@@ -339,16 +375,19 @@ def test_medium_risk_waits_for_the_board_then_agreement_releases_it(org):
     run_next(g, plan.review_task_id)
     plan = the_plan()
     assert (plan.status, plan.board_verdict, plan.board_model) == (
-        "approved",
+        "awaiting_founder",
         "agree",
         "claude_cli:opus",
     )
-    assert [c.status for c in children()] == ["ready", "ready"]
+    assert [c.status for c in children()] == ["draft", "draft"]
     assert {(m.sender, m.recipient) for m in rows(Message)} == {
         ("ceo", "board-advisor"),
         ("board-advisor", "ceo"),
     }
     assert calls(provs) == 2
+    assert decide(org, "approve").status_code == 200
+    assert the_plan().status == "approved"
+    assert [c.status for c in children()] == ["ready", "ready"]
 
 
 def awaiting_founder(verdict="strong_disagreement", title="Deploy the new page", **plan):
@@ -511,7 +550,7 @@ def test_a_verdict_given_twice_is_refused():
 def test_a_fenced_json_reply_is_accepted(org):
     g, _ = scripted(plan=f"```json\n{plan_json()}\n```")
     run_next(g, request_task())
-    assert the_plan().status == "approved"
+    assert the_plan().status == "in_review"  # accepted: it moves on to the Board
 
 
 @pytest.mark.parametrize(
@@ -554,7 +593,7 @@ def test_a_saved_reply_is_applied_once_without_a_second_call(org):
         echo.reconcile(db)
     g, provs = scripted()
     run_next(g, tid)
-    assert the_plan().status == "approved" and calls(provs) == 0 and len(children()) == 2
+    assert the_plan().status == "in_review" and calls(provs) == 0 and len(children()) == 2
 
 
 def test_a_failure_while_applying_rolls_everything_back_and_replays(org, monkeypatch):
@@ -576,7 +615,7 @@ def test_a_failure_while_applying_rolls_everything_back_and_replays(org, monkeyp
     with Session(engine()) as db:
         echo.reconcile(db)
     run_next(g, tid)
-    assert the_plan().status == "approved" and len(children()) == 2 and calls(provs) == 1
+    assert the_plan().status == "in_review" and len(children()) == 2 and calls(provs) == 1
 
 
 def test_only_the_pinned_provider_is_trusted(org):
@@ -626,7 +665,7 @@ def test_a_secret_echoed_by_the_model_is_not_stored_anywhere(org):
     run_next(g, tid)
     (effect,) = rows(ExternalEffect)
     assert secret not in str(effect.result) and secret not in str(the_plan().body)
-    assert the_plan().status == "approved"
+    assert the_plan().status == "in_review"
 
 
 def test_text_derived_from_the_request_is_classed_private(org):
@@ -672,6 +711,9 @@ def test_nothing_public_quotes_the_request_the_plan_or_the_review(org):
     )
     run_next(g, tid)
     run_next(g, the_plan().review_task_id)
+    (approval,) = rows(Approval)
+    with Session(engine()) as db:
+        planning.decide(db, approval.id, "approve", "", "f@x.io")
     assert the_plan().status == "approved"
     child = run_next(None)  # a released child runs: its title comes from the plan
     assert get(Task, child).status == "completed" and get(Task, child).plan_id
@@ -889,7 +931,15 @@ def run_dev_executor_until(done, timeout_s=20.0):
 
 
 @pytest.fixture
-def executor_mode(org, monkeypatch):
+def executor_mode(org, monkeypatch, tmp_path):
+    # The gateway pauses claude_cli (the Board's provider, fake one included) while build-runner is
+    # active, so without this stub the result depends on what the machine is doing. The pause itself
+    # is covered by the gateway tests.
+    stub = tmp_path / "systemctl"
+    stub.write_text("#!/bin/sh\necho inactive\n")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+
     def set_mode(mode):
         monkeypatch.setenv("AIORG_GATEWAY_MODE", mode)
         monkeypatch.setenv("AIORG_CEO_LIVE_REPLY", "true")
@@ -902,8 +952,9 @@ def executor_mode(org, monkeypatch):
 def test_the_dev_executor_plans_with_the_fake_gateway(executor_mode):
     executor_mode("fake")
     tid = request_task()
-    run_dev_executor_until(lambda: bool(rows(Plan)) and get(Task, tid).status == "completed")
-    assert the_plan().status == "approved" and len(children()) == 2
+    run_dev_executor_until(lambda: bool(rows(Approval)))
+    assert get(Task, tid).status == "completed"
+    assert the_plan().status == "awaiting_founder" and len(children()) == 2
 
 
 def test_the_dev_executor_calls_nothing_when_the_gateway_is_off(executor_mode):

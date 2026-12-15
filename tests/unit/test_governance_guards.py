@@ -99,7 +99,27 @@ def test_the_risk_floor_cannot_be_argued_down():
     assert governance.needs_board(gov, "low", "major")
     assert governance.needs_founder(gov, "low", "major", "agree")
     assert governance.needs_founder(gov, "medium", "minor", "unavailable")
-    assert not governance.needs_founder(gov, "medium", "minor", "prefer_alternative")
+    # the threshold itself still works when set higher than D-044 sets it
+    higher = gov.planning.model_copy(update={"founder_min_risk": "high"})
+    looser = gov.model_copy(update={"planning": higher})
+    assert not governance.needs_founder(looser, "medium", "minor", "prefer_alternative")
+
+
+@pytest.mark.parametrize("risk", [*governance.RISKS, "unknown"])
+@pytest.mark.parametrize("change", ["minor", "major"])
+@pytest.mark.parametrize("verdict", [None, "agree", "prefer_alternative"])
+def test_the_shipped_policy_auto_approves_nothing(risk, change, verdict):
+    """D-044: every plan gets a Board review and the founder's decision, however it is rated."""
+    gov = governance.load("config/governance.yaml")
+    assert governance.needs_board(gov, risk, change)
+    assert governance.needs_founder(gov, risk, change, verdict)
+
+
+@pytest.mark.parametrize("name", ["board_review_min_risk", "founder_min_risk"])
+def test_a_misspelled_threshold_does_not_load(name):
+    with pytest.raises(ValidationError):
+        governance.Planning.model_validate({name: "Low"})
+    assert getattr(governance.Planning(), name) == "low"  # and leaving it out gates everything
 
 
 @pytest.mark.parametrize(

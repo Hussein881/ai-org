@@ -207,7 +207,7 @@ export function ApprovalsPage() {
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-6 md:px-8">
         <PageHeader
           title="Approvals"
-          description="Plans that are risky, major or disputed wait here. Nothing in them runs until you approve."
+          description="Every plan from the CEO waits here after the Board Advisor reviews it. Nothing in it runs until you approve."
           actions={
             <div role="group" aria-label="Show" className="flex gap-1">
               {TABS.map((t) => (
