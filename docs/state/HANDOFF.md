@@ -11,6 +11,11 @@ main's). Live probe OK: `claude -p` works inside, DNS ok, host loopback blocked,
 is a hidden but accepted CLI flag (checked). Tree-size cap `workspace.tree_size` ≤50 MB after fetch (ref deleted).
 (2) D-050 in DECISIONS. (3a) tests/unit/test_sandbox.py: 11 pass (isolation, overlay, net, timeout, argv allowlist).
 Remaining, in order:
+0. Security hook (valid): slirp blocks only host loopback; coder can still reach RFC1918, Tailscale 100.64/10,
+   169.254/16 and host addresses. Add slirp4netns `--enable-sandbox --enable-seccomp`; then try an egress filter
+   inside the netns before unblocking (`nsenter --user --net -t <pid> nft ...` drop those ranges; test 10.0.2.2/host
+   Tailscale IP unreachable, DNS still ok). If nft-in-userns fails: record as D-050 residual + S13 task. Re-run
+   tests/unit/test_sandbox.py + one live `claude -p` probe in the sandbox.
 3. tests/integration/test_engineering.py (pattern: tests/integration/test_planning.py `scripted`/`run_next`; fake
    provider `script` accepts callables get `req.workspace`; set AIORG_WORKSPACES_DIR=tmp_path via monkeypatch;
    routes: coding-workers claude_cli, qa codex_cli, director anthropic_api): tree-size cap,
