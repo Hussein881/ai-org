@@ -1,11 +1,12 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## S13 IN PROGRESS (branch slice/S13-hardening, checkpoint 1). Read slices/S13.md (plan + progress) first
-- Done: backup/restore-test module + CLI (`uv run python -m app.ops.backup run|restore-test|prune|list`), health
-  snapshot, log rotation, ops tick wired into the worker (off unless AIORG_OPS_ENABLED=true; run-worker.sh sets it),
-  echo `_class` fail-closed, unit tests. Live backup + restore test PASSED (evidence in the record).
-- Next: plan steps 5-11 in slices/S13.md "Remaining". Bash allowlist: no `bash script.sh` / chained commands; run
-  Python via `uv run python -m ...` (the CLI derives the DB URL from .env itself, never printed).
+## S13 IN PROGRESS (branch slice/S13-hardening, checkpoint 2). Read slices/S13.md (plan + both progress parts)
+- Done: backups + live restore test, ops tick, System health API + page + e2e, briefing System section, secrets
+  audit (clean), founder root script `scripts/bootstrap/s13-root-hardening.sh` (written, not run).
+- Next (session 3): steps 9-11 (M8 check, RUNBOOK + rollback demo, performance numbers), then /review-slice, full
+  suites, merge, then exit NEEDS_FOUNDER S13 root step. Bash allowlist: no `bash x.sh`/`bash -n`/shellcheck, no
+  chained commands; run Python via `uv run python -m ...`. The e2e stack is still up (run `up` again after changes).
+- Founder: the host has global IPv6; SSH/Samba/5580/9090 listen on `::` (maybe internet-reachable). See S13 record.
 
 ## S12 DONE 2026-12-15 (merged to main; record slices/S12.md). Next slice: S13 (Hardening, backups, private access; T2, opus)
 - "Add department or project" form (Departments page) -> proposal waits in Approvals -> on approval: role cards on the org chart
