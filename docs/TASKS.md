@@ -153,7 +153,7 @@ Skills: plan K4 · K9 K11 K13 K15 K16 · review K2 K3 K19 · finish K18 (incl. T
 **Acceptance:** a disallowed message (e.g. worker → founder) is rejected and audited; strong disagreement produces a founder decision; high-risk plan cannot proceed unapproved; malformed CEO output rejected.
 **What you'll see:** CEO and Board debating on your org chart, and a decision card when they truly disagree.
 
-### S09: Engineering pipeline (coding worker + independent QA) `[ ]`
+### S09: Engineering pipeline (coding worker + independent QA) `[~]`
 Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + sandbox-escape tests · Depends S08
 Read: ARCH §Isolation §State machine §Recovery, `docs/VALIDATION.md`
 Scope note (D-047): one toy repo, one worker at a time; no UI beyond the task detail diff + verdict and the chart animation already built.
