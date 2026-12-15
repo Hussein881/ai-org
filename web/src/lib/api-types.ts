@@ -873,6 +873,21 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * EngineeringOut
+         * @description S09: the coding pipeline's evidence for an engineering, code or answer task.
+         */
+        EngineeringOut: {
+            /** Branch */
+            branch: string | null;
+            /** Children */
+            children: components["schemas"]["LinkedTaskOut"][];
+            parent: components["schemas"]["LinkedTaskOut"] | null;
+            /** Questions */
+            questions: components["schemas"]["QuestionOut"][];
+            /** Rounds */
+            rounds: components["schemas"]["QaRoundOut"][];
+        };
         /** EventOut */
         EventOut: {
             /** Actor */
@@ -927,6 +942,19 @@ export interface components {
             used: number;
             /** Window */
             window: string;
+        };
+        /** LinkedTaskOut */
+        LinkedTaskOut: {
+            /** Assignee */
+            assignee: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
         };
         /** LoginIn */
         LoginIn: {
@@ -1043,6 +1071,39 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** QaRoundOut */
+        QaRoundOut: {
+            /** Commit Sha */
+            commit_sha: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Defects */
+            defects: {
+                [key: string]: unknown;
+            }[];
+            /** Diff */
+            diff: string;
+            /** Reviewer */
+            reviewer: string;
+            /** Round */
+            round: number;
+            /** Tests Output */
+            tests_output: string;
+            /** Tests Passed */
+            tests_passed: boolean;
+            /** Verdict */
+            verdict: string;
+        };
+        /** QuestionOut */
+        QuestionOut: {
+            /** Answer */
+            answer: string | null;
+            /** Question */
+            question: string;
+        };
         /** ReadIn */
         ReadIn: {
             /**
@@ -1142,6 +1203,7 @@ export interface components {
             created_at: string;
             /** Description */
             description: string;
+            engineering?: components["schemas"]["EngineeringOut"] | null;
             /** Events */
             events: components["schemas"]["EventOut"][];
             /** Id */

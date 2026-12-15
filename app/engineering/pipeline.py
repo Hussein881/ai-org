@@ -244,7 +244,7 @@ def _failed_since_retry(db: Session, task: Task) -> int:
     return db.scalar(select(func.count()).select_from(QaReview).where(*q)) or 0
 
 
-def _answers(db: Session, task: Task) -> list[tuple[str, str | None]]:
+def answers(db: Session, task: Task) -> list[tuple[str, str | None]]:
     """(question, answer or None) for each question this code task asked, oldest first."""
     out: list[tuple[str, str | None]] = []
     for q in db.scalars(
@@ -280,7 +280,7 @@ def _coder_parts(db: Session, task: Task) -> list[PromptPart]:
         PromptPart("policy", CODER_PROTOCOL, "public"),
         PromptPart("task", _card(db, task), "founder_private", untrusted=True),
     ]
-    qa = _answers(db, task)
+    qa = answers(db, task)
     if qa:
         lines = [f"Q: {q}\nA: {a or '(no answer)'}" for q, a in qa]
         if len(qa) >= MAX_QUESTIONS:
@@ -325,7 +325,7 @@ def _code(db: Session, task: Task, run: Run, gateway: Gateway, s: Settings) -> N
         raise _Fail("the coding sandbox (bubblewrap) is unavailable")
     resume = _resume_at_qa(db, task, run)
     parts = _coder_parts(db, task)
-    asked = len(_answers(db, task))
+    asked = len(answers(db, task))
     db.rollback()  # never hold row locks across a model call or a test run
     try:
         wd = workspace.ensure_clone(s, task.id)

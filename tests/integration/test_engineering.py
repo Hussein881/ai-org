@@ -112,7 +112,7 @@ def git(args):
 # ---- acceptance: implemented, rejected, repaired, re-verified, committed on a branch --------
 def test_defective_change_is_rejected_repaired_and_completed_on_its_branch(eng):
     g, provs = scripted(code=[coder, coder], qa=[qa_reply("pass")])
-    _, cid = dispatch(g)
+    eid, cid = dispatch(g)
     card = rows(Message, Message.task_id == cid, Message.purpose == "work")[0].body
     assert workspace.branch_for(cid) in card  # the card names the child's own branch
 
@@ -153,6 +153,16 @@ def test_defective_change_is_rejected_repaired_and_completed_on_its_branch(eng):
         ("qa", "engineering-director", "review_result"),
     ):
         assert edge in purposes
+
+    # the task detail API carries the evidence the dashboard shows (diff and verdict per round)
+    _csrf(eng)
+    d = eng.get(f"/api/tasks/{cid}").json()["engineering"]
+    assert d["branch"] == branch and d["parent"]["id"] == eid and d["children"] == []
+    assert [(r["round"], r["verdict"]) for r in d["rounds"]] == [(1, "fail"), (2, "pass")]
+    assert ".lower()" in d["rounds"][1]["diff"] and d["rounds"][1]["commit_sha"] == r2.commit_sha
+    parent = eng.get(f"/api/tasks/{eid}").json()["engineering"]
+    assert parent["branch"] is None and [c["id"] for c in parent["children"]] == [cid]
+    assert eng.get(f"/api/tasks/{eid}").json()["engineering"]["rounds"] == []
 
 
 # ---- acceptance: retry exhaustion -> failed_qa, never completed ----------------------------
@@ -214,6 +224,10 @@ def test_a_question_parks_the_task_until_the_director_answers(eng):
     run_next(g, cid)  # the worker continues with the answer in its prompt
     prompt = provs["claude_cli"].calls[-1].prompt
     assert f"Q: {QUESTION}\nA: {answered[0].body}" in prompt
+    _csrf(eng)
+    d = eng.get(f"/api/tasks/{cid}").json()["engineering"]
+    assert d["questions"] == [{"question": QUESTION, "answer": answered[0].body}]
+    assert [c["kind"] for c in d["children"]] == ["answer"]
     run_next(g, cid)
     assert get(Task, cid).status == "completed"
 
