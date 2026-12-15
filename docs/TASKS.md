@@ -202,7 +202,7 @@ Skills: K9 K11 K16 K19 (supply-chain) K20 (scanner) K22 · review K2 · finish K
 ---
 ## Phase E: Hardened and audited
 
-### S13: Hardening, backups, private access `[?]`
+### S13: Hardening, backups, private access `[~]`
 Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + restore test · Depends S12
 Also fixes the serious PRE-EXISTING defects that reviews logged in `plans/post-implementation-checks.md` (D-047).
 Founder gate: G7 (answered); G8 (root step, needed only to finish the firewall acceptance; everything else is merged)
