@@ -1,4 +1,3 @@
-import json
 import logging
 import os
 import re
@@ -94,28 +93,6 @@ def test_redacts_database_url_password(monkeypatch):
     monkeypatch.setenv("AIORG_DATABASE_URL", fake("postgresql+psycopg://aiorg:", "s3cretpw99@h/db"))
     out, _ = redact("conn failed: s3cretpw99 refused")
     assert "s3cretpw99" not in out
-
-
-def test_a_secret_hidden_by_json_escapes_is_redacted(monkeypatch):
-    """A reply's raw JSON is stored too: `sk\\u002d...` decodes into a key after any later parse."""
-    slashed = fake("plain/value", "/with/slashes")
-    monkeypatch.setenv("SOME_VENDOR_API_KEY", slashed)
-    for raw in (
-        fake("sk\\u002d", "a" * 18),
-        fake("\\u0073k-ant-", "abcdefghij1234567890"),
-        slashed.replace("/", "\\/"),
-    ):
-        out, n = redact(f'{{"summary": "{raw}"}}')
-        assert n >= 1 and raw not in out and "REDACTED" in out, raw
-    # undoing escapes never changes what the JSON says or leaves it unstorable
-    kept = '"q": "a\\u0022,\\u0022x\\u0000\\ud800\\u005c\\n \\\\u002d"'
-    out = redact("{" + kept + ', "k": "' + fake("sk\\u002d", "a" * 18) + '"}')[0]
-    assert out == "{" + kept + ', "k": "[REDACTED:openai_key]"}'
-    assert json.loads(out)["q"] == json.loads("{" + kept + "}")["q"]
-    tail = fake("sk-", "a" * 16) + "\\u0062" * 4  # the literal match stops at the first escape
-    assert "u0062" not in redact(tail)[0] and "bbbb" not in redact(tail)[0]
-    harmless = '{"a": "caf\\u00e9 \\/ \\u002d", "b": "TOKEN=abcdef123 x"}'
-    assert redact(harmless) == (harmless.replace("abcdef123", "[REDACTED:assignment]"), 1)
 
 
 def test_redact_json_nested():

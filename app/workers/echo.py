@@ -358,7 +358,7 @@ def finish_planning(db: Session, task: Task, run: Run, gateway: Gateway | None) 
     if output:
         db.rollback()
         # saved on its own, so replayable; stored redacted like every other copy of a reply
-        stored = {**output, "text": redact_text(output["text"])}
+        stored = {**output, "text": planning.stored_reply(output["text"])}
         effects.resolve(db, effect_id, "done", stored)
         db.commit()
         crash.point("after_effect_done")

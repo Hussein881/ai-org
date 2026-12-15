@@ -63,40 +63,8 @@ def _known_secret_values() -> set[str]:
     return {v for v in values if len(v) >= _MIN_VALUE_LEN}
 
 
-_JSON_ESCAPE = re.compile(r"\\(?:\\|/|u([0-9a-fA-F]{4}))")
-
-
-def _plain_char(m: re.Match[str]) -> str:
-    """The character an escape stands for, only where writing it out leaves the JSON meaning the
-    same thing and the text storable: never a quote, backslash, control or surrogate."""
-    if m[0] == "\\/":
-        return "/"
-    if m[1] is None:  # an escaped backslash: what follows it is not an escape
-        return m[0]
-    char = chr(int(m[1], 16))
-    return char if char.isprintable() and char not in '"\\' else m[0]
-
-
-def _unescape(text: str) -> str:
-    return _JSON_ESCAPE.sub(_plain_char, text)
-
-
 def redact(text: str) -> tuple[str, int]:
-    """Return (redacted_text, number_of_replacements).
-
-    Raw JSON is checked a second time with its `\\uXXXX` and `\\/` escapes undone: a secret written
-    with them, wholly or in part, only appears once the text is parsed. If redacting that view
-    finds more than redacting the text as written, it is what is returned."""
-    out, count = _redact_literal(text)
-    plain = _unescape(text)
-    if plain != text:
-        seen, more = _redact_literal(plain)
-        if seen != _unescape(out):
-            return seen, more
-    return out, count
-
-
-def _redact_literal(text: str) -> tuple[str, int]:
+    """Return (redacted_text, number_of_replacements)."""
     count = 0
     for secret in sorted(_known_secret_values(), key=len, reverse=True):
         if secret in text:

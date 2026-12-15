@@ -706,6 +706,34 @@ def test_a_secret_written_with_json_escapes_is_not_stored_anywhere(org, where):
     assert the_plan().status == ("in_review" if where == "title" else "invalid")
 
 
+@pytest.mark.parametrize("how", ["escaped tab", "escaped backslash", "not JSON"])
+def test_other_escaped_secrets_are_not_stored_either(org, monkeypatch, how):
+    tail = "a1b2c3d4e5f6a7b8c9"
+    monkeypatch.setenv("VENDOR_PASSWORD", "pw\\" + tail)
+    reply = {
+        "escaped tab": plan_json(summary="HIDE").replace("HIDE", "Bearer\\u0009" + tail),
+        "escaped backslash": plan_json(summary="use pw\\" + tail),  # dumps doubles the backslash
+        "not JSON": "Sure: " + plan_json(summary="HIDE").replace("HIDE", "sk\\u002d" + tail),
+    }[how]
+    tid = request_task()
+    g, _ = scripted(plan=reply)
+    run_next(g, tid)
+    assert stored_rows_quoting(tail) == []
+    assert the_plan().status == ("invalid" if how == "not JSON" else "in_review")
+
+
+def test_the_kept_copy_of_a_reply_means_what_the_reply_meant():
+    """It is what a restart replays, so only secrets may differ."""
+    reply = plan_json(summary='café "quoted" a\\b / \n done')
+    assert planning.parse_plan(planning.stored_reply(f"```json\n{reply}\n```")) == (
+        planning.parse_plan(reply)
+    )
+    twice = board_json("agree").replace('"verdict"', '"verdict": "strong_disagreement", "verdict"')
+    with pytest.raises(planning.MalformedPlan):  # a refused reply stays refused on replay
+        planning.parse_board(planning.stored_reply(twice))
+    assert planning.stored_reply("I agree.") == "I agree."
+
+
 def test_text_derived_from_the_request_is_classed_private(org):
     request_task("Deploy the new page")
     g, _ = scripted(plan=plan_json())

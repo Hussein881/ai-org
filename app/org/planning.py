@@ -110,12 +110,29 @@ def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
-def _parse[T: BaseModel](schema: type[T], text: str) -> T:
+def _load(text: str) -> Any:
+    """The one JSON document a reply is, bare or fenced. Raises ValueError or RecursionError."""
     raw = text.strip()
     if fenced := _FENCE.fullmatch(raw):
         raw = fenced.group(1)
+    return json.loads(raw, object_pairs_hook=_unique_keys)
+
+
+def stored_reply(text: str) -> str:
+    """The copy of a reply that is kept. Text patterns cannot see a secret written with JSON
+    escapes, so the JSON is decoded, redacted value by value and written out again. A reply that is
+    not one unambiguous JSON document is kept only if it has no backslash to hide one behind."""
     try:
-        data = json.loads(raw, object_pairs_hook=_unique_keys)
+        return json.dumps(redact_json(_load(text)))
+    except (ValueError, RecursionError):
+        if "\\" in text:
+            return "[reply withheld: not JSON, and it contains escapes]"
+        return redact_text(text)
+
+
+def _parse[T: BaseModel](schema: type[T], text: str) -> T:
+    try:
+        data = _load(text)
         storable = _storable(data)  # escapes such as \u0000 only appear after parsing
     except MalformedPlan:
         raise
@@ -285,7 +302,7 @@ def apply_invalid(db: Session, task: Task, error: str, raw: str = "", model: str
         request_task_id=task.id,
         status="invalid",
         error=redact_text(error)[:500],
-        raw_excerpt=redact_text(raw)[:2000] or None,
+        raw_excerpt=stored_reply(raw)[:2000] or None,
         ceo_model=model or None,
         policy_hash=governance.get().sha256,
         data_class="founder_private",
