@@ -440,6 +440,33 @@ def test_m8_router_reports_maybe_sent(db_url):
     assert e.value.maybe_sent and not e.value.retryable
 
 
+def test_m8_data_class_refusal_does_not_mask_an_earlier_maybe_sent(db_url):
+    def private_only_first(d):
+        d["providers"]["anthropic_api"]["allowed_data_classes"] = ["public"]
+
+    g, provs, _ = _two_step(db_url, private_only_first)
+    provs["claude_cli"].script = [ProviderError("timeout")]
+    with pytest.raises(AllRoutesFailed) as e:
+        g.complete("duo", None, [PromptPart("task", "x")], None, "founder_private")
+    assert e.value.maybe_sent
+
+
+def test_m8_timeout_then_quota_block_is_not_requeued(client):
+    """S13: a maybe-sent call followed by a quota block must not run again on its own."""
+    tid = new_task(client)
+    policy = load_model_policy("config/model_policy.yaml")
+    d = policy.model_dump()
+    d["routes"]["ceo.ack"] = ["claude_cli:haiku", "anthropic_api:claude-haiku-5-5"]
+    provs = {n: FakeProvider(n) for n in d["providers"]}
+    g = Gateway(sessionmaker(engine()), ModelPolicy.model_validate(d), provs, utcnow, lambda: False)
+    provs["claude_cli"].script = [ProviderError("timeout")]
+    provs["anthropic_api"].script = [RateLimited(utcnow() + timedelta(minutes=30))]
+    run_one(g)
+    assert status_of(tid) == ("failed_execution", "call_maybe_sent")
+    with Session(engine()) as s:
+        assert effects.latest(s, tid, effects.MODEL_ACK).status == "unknown"
+
+
 # ---- M9: waiting tasks say so ------------------------------------------------------
 def test_m9_waiting_task_shows_why_and_until_when(client):
     first = new_task(client)
