@@ -186,28 +186,34 @@ def send(
     """Adds the message row + event to the caller's transaction (caller commits)."""
     rule = _check(db, sender, recipient, purpose, via_api=via_api)
     refs = list(evidence_refs)
-    if rule.escalation:
-        if not refs or len(refs) > 10:
+    if (rule.escalation and not refs) or len(refs) > 10:
+        raise _reject(
+            db,
+            sender,
+            recipient,
+            purpose,
+            "evidence_required",
+            "an escalation needs 1 to 10 evidence_refs; any message at most 10",
+            403,
+        )
+    # every reference is stored, so every one is checked, on any message: only the exact
+    # `kind:id` of a linked row is kept, never free text
+    for ref in refs:
+        if (
+            not isinstance(ref, str)
+            or not EVIDENCE.fullmatch(ref)
+            or not _linked(db, sender, *ref.split(":", 1))
+        ):
             raise _reject(
                 db,
                 sender,
                 recipient,
                 purpose,
-                "evidence_required",
-                "an escalation needs 1 to 10 evidence_refs",
+                "evidence_invalid",
+                f"evidence {_shown(str(ref))} is missing or not linked to {_shown(sender)}",
                 403,
             )
-        for ref in refs:
-            if not EVIDENCE.match(ref) or not _linked(db, sender, *ref.split(":", 1)):
-                raise _reject(
-                    db,
-                    sender,
-                    recipient,
-                    purpose,
-                    "evidence_invalid",
-                    f"evidence {_shown(ref)} is missing or not linked to {_shown(sender)}",
-                    403,
-                )
+    if rule.escalation:
         # serialize concurrent escalations of one sender until the caller's transaction ends
         db.execute(text("select pg_advisory_xact_lock(hashtext(:k))"), {"k": f"esc:{sender}"})
         since = utcnow().replace(microsecond=0)

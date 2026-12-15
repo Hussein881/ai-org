@@ -590,18 +590,22 @@ def test_a_crash_mid_call_is_never_resent(org):
     assert the_plan().error == "outcome unknown" and calls(provs) == 0
 
 
-@pytest.mark.parametrize("secrets", ["no", "yes", None])
-def test_a_saved_reply_is_applied_once_without_a_second_call(org, secrets):
-    """A saved reply keeps its secret screen: one that had secrets, or has no screen result,
-    is refused on replay exactly like the live reply (its kept copy is redacted, so it could
-    otherwise pass)."""
+@pytest.mark.parametrize(
+    ("secrets", "storable"),
+    [("no", "yes"), ("yes", "yes"), (None, "yes"), ("no", "no"), ("no", None)],
+)
+def test_a_saved_reply_is_applied_once_without_a_second_call(org, secrets, storable):
+    """A saved reply keeps its screens: one that had secrets or had to be cleaned to be stored,
+    or lacks either mark, is refused on replay exactly like the live reply (its kept copy is
+    redacted and cleaned, so it could otherwise pass)."""
     tid = request_task()
     with Session(engine()) as db:
         task, run = echo.claim_one(db)
         row = effects.begin(db, task.id, run.id, effects.MODEL_ACK)
         saved = {"text": plan_json(), "provider": "codex_cli", "model": "default"}
-        if secrets is not None:
-            saved["secrets"] = secrets
+        for key, mark in (("secrets", secrets), ("storable", storable)):
+            if mark is not None:
+                saved[key] = mark
         effects.resolve(db, row.id, "done", saved)
         db.commit()
     with Session(engine()) as db:
@@ -609,7 +613,7 @@ def test_a_saved_reply_is_applied_once_without_a_second_call(org, secrets):
     g, provs = scripted()
     run_next(g, tid)
     assert calls(provs) == 0
-    if secrets == "no":
+    if (secrets, storable) == ("no", "yes"):
         assert the_plan().status == "in_review" and len(children()) == 2
     else:
         assert the_plan().status == "invalid" and children() == []
@@ -1231,10 +1235,13 @@ def test_r11_the_screen_sees_raw_and_decoded_secrets():
     assert planning.screen(plan_json(), 1) == "yes"  # the gateway removed something
     assert planning.screen(hidden, 0) == "yes"  # only visible once decoded
     assert planning.screen("not json", 0) == "no"  # the parser refuses it anyway
-    for output in ({"text": plan_json()}, {"text": plan_json(), "secrets": "yes"}):
+    for output in (
+        {"text": plan_json(), "storable": "yes"},
+        {"text": plan_json(), "storable": "yes", "secrets": "yes"},
+    ):
         with pytest.raises(planning.MalformedPlan):
             planning.reply_text(output)
-    assert planning.reply_text({"text": "t", "secrets": "no"}) == "t"
+    assert planning.reply_text({"text": "t", "storable": "yes", "secrets": "no"}) == "t"
 
 
 @pytest.mark.parametrize("field", ["sender", "recipient", "purpose", "evidence"])
@@ -1273,3 +1280,100 @@ def test_r11_no_copy_of_the_founders_words_keeps_a_secret(org, env_secret):
         control.request_stop(db, "f@x.io", f"pause: {env_secret}")
     assert the_plan().status == "rejected"
     assert stored_rows_quoting(ENV_TAIL) == []
+
+
+# ---- r12 (D-046): one test per defect class ------------------------------------------------
+
+
+def set_class(model, ident, value):
+    with Session(engine()) as db:
+        db.get(model, ident).data_class = value
+        db.commit()
+
+
+@pytest.mark.parametrize("value", ["secret", "bogus"])
+def test_r12_a_secret_or_unknown_class_request_is_never_sent_to_the_ceo(org, value):
+    """Class: data-class downgrade. Planning declares the task's own class (an unknown value
+    counts as secret), so the gateway refuses it before anything is sent."""
+    tid = request_task("Rotate the key")
+    set_class(Task, tid, value)
+    g, provs = scripted(plan=plan_json())
+    run_next(g, tid)
+    assert calls(provs) == 0 and rows(ModelUsage) == []
+    assert the_plan().status == "invalid" and children() == []
+    assert get(Task, tid).status == "failed_qa"
+
+
+def test_r12_a_secret_class_request_is_never_sent_to_the_board(org):
+    review, g, provs = in_review()
+    set_class(Task, the_plan().request_task_id, "secret")
+    provs["claude_cli"].script.append(ProviderResponse(text=board_json()))
+    run_next(g, review)
+    assert len(provs["claude_cli"].calls) == 0
+    assert_fails_closed(org)
+
+
+def test_r12_derived_rows_carry_the_requests_class():
+    class Row:
+        def __init__(self, data_class):
+            self.data_class = data_class
+
+    task_class = planning.task_class
+    assert task_class(Row("public")) == "founder_private"  # never lower than private
+    assert task_class(Row("public"), None, Row("secret")) == "secret"
+    assert task_class(Row("nonsense")) == "secret"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        plan_json(summary="aMARKb").replace("MARK", "\x00"),  # json.loads refuses this raw
+        plan_json(summary="aMARKb").replace("MARK", "\ud800"),
+        board_json(rationale="aMARKb").replace("MARK", "\x00"),
+    ],
+)
+def test_r12_a_reply_is_never_cleaned_into_valid_json(org, reply):
+    """Class: mutation before validation. A literal NUL makes the raw reply invalid JSON, a lone
+    surrogate cannot be stored; cleaning either for storage must not make the reply an accepted
+    plan or verdict."""
+    if "\x00" in reply:
+        with pytest.raises(json.JSONDecodeError):
+            json.loads(reply)
+    if reply.startswith('{"verdict"'):
+        review, g, provs = in_review()
+        provs["claude_cli"].script.append(ProviderResponse(text=reply))
+        run_next(g, review)
+        assert_fails_closed(org)
+    else:
+        tid = request_task()
+        g, provs = scripted(plan=reply)
+        run_next(g, tid)
+        assert the_plan().status == "invalid" and children() == []
+        assert "cannot be stored" in the_plan().error
+    marks = [e.result["storable"] for e in rows(ExternalEffect) if e.result]
+    assert "no" in marks  # kept with the saved reply, so a replay refuses it too
+
+
+def ceo_sends(refs):
+    with Session(engine()) as db:
+        msg = chain.send(
+            db, "ceo", "engineering-director", "work", "go", evidence_refs=refs, task_id=None
+        )
+        db.commit()
+        return msg.id
+
+
+def test_r12_evidence_refs_on_any_message_are_checked_before_they_are_stored(org):
+    """Class: unredacted stored metadata. Every reference, escalation or not, must be the exact
+    kind:id of a row linked to the sender; nothing else is stored."""
+    with Session(engine()) as db:
+        mine = tasks.create_task(db, title="x", description="", assignee="ceo", actor="f").id
+    secret = "sk-ant-" + "a1b2c3d4e5f6a7b8c9"
+    bad = [[secret], [f"task:{mine}\n"], [f"task:{mine}", "free text"], [f"task:{mine}"] * 11]
+    for refs in bad:
+        with pytest.raises(chain.ChainOfCommandError):
+            ceo_sends(refs)
+    assert rows(Message) == [] and stored_rows_quoting(secret) == []
+    ceo_sends([f"task:{mine}"])
+    ceo_sends([])  # plain messages still need none
+    assert sorted(m.evidence_refs for m in rows(Message)) == [[], [f"task:{mine}"]]

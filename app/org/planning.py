@@ -8,6 +8,7 @@ import json
 import logging
 import re
 from collections.abc import Callable
+from functools import reduce
 from graphlib import CycleError, TopologicalSorter
 from typing import Any, Literal
 
@@ -19,7 +20,7 @@ from app.core import tasks
 from app.db.models import Alert, Approval, AuditLog, Plan, Role, RoleVersion, Task, TaskDependency
 from app.gateway.redact import redact_json, redact_text
 from app.gateway.router import Gateway, TaskRef
-from app.gateway.types import PromptPart, utcnow
+from app.gateway.types import DataClass, PromptPart, check_class, max_class, utcnow
 from app.org.alerts import raise_alert
 from app.policy import chain, governance
 
@@ -86,8 +87,22 @@ def assignees() -> set[str]:
 # ---- parsing --------------------------------------------------------------------
 
 
+def task_class(*rows: Task | Plan | None) -> DataClass:
+    """The data class of planning text: founder_private at least, and never lower than any task
+    it comes from. An unknown stored value counts as secret (fail closed)."""
+    cls: DataClass = "founder_private"
+    for row in rows:
+        if row is not None:
+            try:
+                cls = max_class(cls, check_class(row.data_class))
+            except ValueError:
+                cls = "secret"
+    return cls
+
+
 def _clean(text: str) -> str:
-    """Model text made storable: Postgres takes neither NUL nor lone surrogates."""
+    """Model text made storable: Postgres takes neither NUL nor lone surrogates. Only for keeping
+    a copy: a reply that needed it is refused, never parsed in its cleaned form."""
     return text.replace("\x00", "�").encode("utf-8", "replace").decode("utf-8")
 
 
@@ -167,7 +182,11 @@ def screen(text: str, redactions: int) -> str:
 
 def reply_text(output: dict[str, str]) -> str:
     """The reply to parse. Raises MalformedPlan if the gateway had to redact it (redaction may
-    have changed its structure) or the screen result is missing."""
+    have changed its structure), if the reply had to be cleaned to be stored (NUL, lone
+    surrogates: cleaning can turn JSON that does not parse into JSON that does), or if either
+    mark is missing."""
+    if output.get("storable") != "yes":
+        raise MalformedPlan("reply has characters that cannot be stored")
     if output.get("secrets") != "no":
         raise MalformedPlan("reply contains secret-looking text")
     return output["text"]
@@ -228,7 +247,7 @@ def _plan_parts(db: Session, task: Task) -> list[PromptPart]:
         PromptPart(
             "task",
             f"Request title: {task.title}\nDetails: {task.description}",
-            "founder_private",
+            task_class(task),
             untrusted=True,
         ),
     ]
@@ -261,7 +280,7 @@ def _board_parts(db: Session, review_task: Task) -> list[PromptPart]:
     return [
         PromptPart("role_card", _card_text(db, "board-advisor"), "public"),
         PromptPart("policy", instructions, "public"),
-        PromptPart("task", body, "founder_private", untrusted=True),
+        PromptPart("task", body, task_class(review_task, request), untrusted=True),
     ]
 
 
@@ -283,13 +302,15 @@ def call(
     parts = _plan_parts(db, task) if task.kind == "plan_request" else _board_parts(db, task)
     ref = TaskRef(task.id, run_id)
     expected = gateway.policy.providers[provider].models[model].id
+    # declared as the highest class of any part: the gateway refuses a secret task outright
+    declared = reduce(max_class, (p.data_class for p in parts))
     db.rollback()  # never hold a transaction open across a model call
     res = gateway.complete(
         role,
         ref,
         parts,
         None,
-        "founder_private",
+        declared,
         purpose=purpose,
         max_output_tokens=4000,
         timeout_s=300.0,
@@ -302,6 +323,8 @@ def call(
         "text": text,
         "provider": res.provider,
         "model": res.model,
+        # judged on the raw reply: the cleaned copy is kept, never parsed (reply_text)
+        "storable": "yes" if text == res.text else "no",
         "secrets": screen(text, res.redactions),
     }
 
@@ -338,7 +361,7 @@ def apply_invalid(db: Session, task: Task, error: str, raw: str = "", model: str
         raw_excerpt=stored_reply(raw)[:2000] or None,
         ceo_model=model or None,
         policy_hash=governance.get().sha256,
-        data_class="founder_private",
+        data_class=task_class(task),
     )
     db.add(plan)
     db.flush()
@@ -351,6 +374,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
     if existing := plan_for_request(db, task.id):
         return existing
     gov = governance.get()
+    cls = task_class(task)  # everything below is derived from the request
     texts = [task.title, task.description, out.summary]
     for card in out.tasks:
         texts += [card.key, card.title, card.description]
@@ -380,7 +404,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
         risk_reasons=floor.reasons,
         ceo_model=model,
         policy_hash=gov.sha256,
-        data_class="founder_private",
+        data_class=cls,
     )
     db.add(plan)
     db.flush()
@@ -396,7 +420,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
             status="draft",
             plan_id=plan.id,
             commit=False,
-            data_class="founder_private",  # text derived from the request
+            data_class=cls,  # text derived from the request
         )
     for item in cards:
         for dep in set(item["depends_on"]):
@@ -416,7 +440,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
         kind="board_review",
         commit=False,
         message_body=plan.summary,
-        data_class="founder_private",
+        data_class=cls,
     )
     plan.review_task_id = review.id
     db.flush()
@@ -466,7 +490,7 @@ def _ask_founder(db: Session, plan: Plan) -> Approval:
         summary=redact_text(plan.summary) if plan.summary else plan.summary,
         risk=plan.risk or "high",
         requested_by="board-advisor" if strong else "ceo",
-        data_class="founder_private",
+        data_class=task_class(plan),  # carries the request's class
     )
     db.add(approval)
     db.flush()
