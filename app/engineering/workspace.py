@@ -1,0 +1,207 @@
+"""Per-task work directories and the trusted toy repository (S09: one toy repo, D-047).
+
+Trust boundary: the coder controls everything in its clone, `.git/config` included (git config
+can run commands), so after the clone is made no git command runs on it outside the sandbox.
+Its HEAD leaves the sandbox as a bundle (data) that the trusted bare repository fetches; diffs and
+test checkouts are made from the bare repository.
+"""
+
+import os
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import uuid
+from io import BytesIO
+from pathlib import Path
+
+from app.config import Settings
+from app.engineering import sandbox
+from app.gateway.redact import redact_text
+from app.gateway.subproc import scrubbed_env
+from app.gateway.types import ProviderError
+
+ROOT = Path(__file__).resolve().parents[2]
+MAIN = "main"
+MAX_BUNDLE = 50_000_000
+MAX_DIFF = 200_000
+MAX_TEST_OUTPUT = 4000
+GIT_TIMEOUT_S = 60.0
+_IDENTITY = {
+    "GIT_AUTHOR_NAME": "AI Org",
+    "GIT_AUTHOR_EMAIL": "aiorg@localhost",
+    "GIT_COMMITTER_NAME": "AI Org",
+    "GIT_COMMITTER_EMAIL": "aiorg@localhost",
+}
+
+
+class WorkspaceError(Exception):
+    """A workspace step failed. The message is short and safe to show."""
+
+
+def _env() -> dict[str, str]:
+    return {
+        **scrubbed_env(),
+        **_IDENTITY,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+
+
+def git(args: list[str], cwd: Path | None = None, stdin: bytes | None = None) -> bytes:
+    """Trusted git (never on a coder's clone). Raises WorkspaceError."""
+    try:
+        r = subprocess.run(  # noqa: S603
+            ["git", *args],  # noqa: S607
+            cwd=cwd,
+            input=stdin,
+            capture_output=True,
+            env=_env(),
+            timeout=GIT_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise WorkspaceError(f"git {args[0]} failed to run") from None
+    if r.returncode != 0:
+        raise WorkspaceError(f"git {args[0]} failed")
+    return r.stdout
+
+
+def branch_for(task_id: str) -> str:
+    return f"task/{uuid.UUID(task_id).hex[:8]}"
+
+
+def toy_repo(s: Settings) -> Path:
+    return Path(s.workspaces_dir) / "_repos" / "toy.git"
+
+
+def path_for(s: Settings, task_id: str) -> Path:
+    """`<workspaces_dir>/<uuid>`: the id is parsed, so it can never name another path."""
+    return Path(s.workspaces_dir) / str(uuid.UUID(task_id))
+
+
+def ensure_toy_repo(s: Settings) -> Path:
+    """The bare toy repository, seeded from the fixture on first use (built aside, then renamed)."""
+    bare = toy_repo(s)
+    if (bare / "HEAD").is_file():
+        return bare
+    seed = Path(s.toy_repo_seed)
+    seed = seed if seed.is_absolute() else ROOT / seed
+    bare.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=bare.parent, prefix=".seed-") as tmp:
+        work = Path(tmp) / "work"
+        shutil.copytree(seed, work)
+        git(["init", "-q", "-b", MAIN], work)
+        git(["add", "-A"], work)
+        git(["commit", "-q", "-m", "Seed toy repository"], work)
+        staged = Path(tmp) / "toy.git"
+        git(["clone", "-q", "--bare", str(work), str(staged)])
+        try:
+            staged.rename(bare)
+        except OSError:  # another worker seeded it first
+            if not (bare / "HEAD").is_file():
+                raise
+    return bare
+
+
+def ensure_clone(s: Settings, task_id: str) -> Path:
+    """The task's clone on its own branch. An existing clone is reused as is (repair rounds)."""
+    wd = path_for(s, task_id)
+    if wd.is_dir():
+        return wd
+    bare = ensure_toy_repo(s)
+    wd.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=wd.parent, prefix=".clone-") as tmp:
+        staged = Path(tmp) / "wd"
+        # a fresh copy of main only: no other task's branch or objects are reachable from it
+        git(
+            [
+                "clone",
+                "-q",
+                "--no-hardlinks",
+                "--single-branch",
+                "--branch",
+                MAIN,
+                f"file://{bare}",
+                str(staged),
+            ]
+        )
+        git(["checkout", "-q", "-b", branch_for(task_id)], staged)
+        git(["remote", "remove", "origin"], staged)
+        git(["config", "user.name", "AI Org coding worker"], staged)
+        git(["config", "user.email", "coder@aiorg.local"], staged)
+        staged.rename(wd)
+    return wd
+
+
+def export_head(s: Settings, task_id: str) -> str:
+    """Bundle the clone's HEAD inside the sandbox (read-only, no network) and fetch it into the
+    toy repository as the task branch. Returns the commit id."""
+    wd, bare, branch = path_for(s, task_id), toy_repo(s), branch_for(task_id)
+    code, out, _ = sandbox.run(
+        wd,
+        ["git", "bundle", "create", "-", "HEAD"],
+        timeout_s=GIT_TIMEOUT_S,
+        writable=False,
+    )
+    if code != 0 or not out or len(out) >= MAX_BUNDLE:
+        raise WorkspaceError("the work could not be exported (is anything committed?)")
+    with tempfile.NamedTemporaryFile(suffix=".bundle") as f:
+        f.write(out)
+        f.flush()
+        git(
+            [
+                "-c",
+                "transfer.fsckObjects=true",
+                "fetch",
+                "-q",
+                "--no-tags",
+                f.name,
+                f"+HEAD:refs/heads/{branch}",
+            ],
+            bare,
+        )
+    return git(["rev-parse", f"refs/heads/{branch}"], bare).decode().strip()
+
+
+def ahead_of_main(s: Settings, sha: str) -> tuple[bool, int]:
+    """(based on main, commits ahead of main)."""
+    bare = toy_repo(s)
+    try:
+        git(["merge-base", "--is-ancestor", MAIN, sha], bare)
+        based = True
+    except WorkspaceError:
+        based = False
+    count = int(git(["rev-list", "--count", f"{MAIN}..{sha}"], bare).decode().strip() or 0)
+    return based, count
+
+
+def diff(s: Settings, sha: str) -> str:
+    out = git(
+        ["diff", "--no-color", "--no-ext-diff", "--no-textconv", f"{MAIN}...{sha}"], toy_repo(s)
+    )
+    text = redact_text(out.decode("utf-8", errors="replace"))
+    if len(text) > MAX_DIFF:
+        text = text[:MAX_DIFF] + "\n[diff truncated]\n"
+    return text
+
+
+def run_tests(s: Settings, sha: str) -> tuple[bool, str]:
+    """The project's tests on a fresh checkout of `sha`, in the sandbox with no network."""
+    archive = git(["archive", "--format=tar", sha], toy_repo(s))
+    with tempfile.TemporaryDirectory(prefix="aiorg-qa-") as tmp:
+        with tarfile.open(fileobj=BytesIO(archive)) as tar:
+            tar.extractall(tmp, filter="data")  # no absolute paths, links out or devices
+        try:
+            code, out, err = sandbox.run(
+                tmp,
+                ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+                timeout_s=s.qa_test_timeout_s,
+            )
+        except ProviderError as e:
+            if e.kind != "timeout":  # killed by a stop or cancel, or no sandbox: not a verdict
+                raise
+            return False, f"the test run timed out after {s.qa_test_timeout_s:.0f} s"
+    text = (err + out).decode("utf-8", errors="replace")
+    return code == 0, redact_text(text[-MAX_TEST_OUTPUT:])

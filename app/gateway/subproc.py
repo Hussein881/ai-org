@@ -37,10 +37,14 @@ def scrubbed_env() -> dict[str, str]:
     return env
 
 
-def run_cli(argv: Sequence[str], stdin: str, timeout_s: float) -> tuple[int, str, str]:
-    """No shell; prompt on stdin (never argv); empty temp cwd; killed on timeout."""
+def run_cli(
+    argv: Sequence[str], stdin: str, timeout_s: float, workdir: str | None = None
+) -> tuple[int, str, str]:
+    """No shell; prompt on stdin (never argv); empty temp cwd (or a coder's sandboxed work
+    directory); killed on timeout."""
     env = scrubbed_env()
-    with tempfile.TemporaryDirectory(prefix="aiorg-cli-") as cwd:
+    with tempfile.TemporaryDirectory(prefix="aiorg-cli-") as tmp:
+        cwd = workdir or tmp
         try:
             proc = REGISTRY.spawn(
                 list(argv),

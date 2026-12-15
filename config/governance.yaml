@@ -25,6 +25,12 @@ comm_matrix:
   # Director <-> its workers
   - {from: engineering-director, to: coding-workers, purpose: work}
   - {from: coding-workers, to: engineering-director, purpose: report}
+  # S09: a worker asks instead of guessing (awaiting_info); the Director answers
+  - {from: coding-workers, to: engineering-director, purpose: question}
+  - {from: engineering-director, to: coding-workers, purpose: answer}
+  # S09: the Director hands committed work to independent QA, which reports the verdict
+  - {from: engineering-director, to: qa, purpose: review}
+  - {from: qa, to: engineering-director, purpose: review_result}
   # direct-to-founder escalations: evidence required, rate limited
   - {from: qa, to: founder, purpose: escalation, escalation: true}
   - {from: efficiency-assurance, to: founder, purpose: escalation, escalation: true}

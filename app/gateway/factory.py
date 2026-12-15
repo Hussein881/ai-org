@@ -21,10 +21,11 @@ def build_gateway(halted: Callable[[], bool] = lambda: False) -> Gateway:
     providers = build_registry(s.gateway_mode)
     if s.gateway_mode == "fake" and (s.fake_delay_s or s.test_crash_point):
         add_test_hooks(providers, s.fake_delay_s, s.fake_ignore_term)
-    if s.gateway_mode == "fake" and s.fake_planning:
+    if s.gateway_mode == "fake" and (s.fake_planning or s.fake_coding):
         for p in providers.values():
             if isinstance(p, FakeProvider):
-                p.canned_planning = True
+                p.canned_planning = s.fake_planning
+                p.canned_coding = s.fake_coding
     return Gateway(
         sessionmaker(engine()), cached_policy(s.model_policy_path), providers, halted=halted
     )

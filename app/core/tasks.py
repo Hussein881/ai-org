@@ -12,6 +12,26 @@ from app.gateway.redact import redact_json, redact_text
 from app.gateway.types import check_class
 
 SECRET_TITLE = "a secret task"  # noqa: S105 (a placeholder label, not a credential)
+# what a founder assignment to these roles means: the CEO plans; the Engineering Director (S09)
+# dispatches the work to a coding worker, whose result must pass QA
+FOUNDER_KINDS = {"ceo": "plan_request", "engineering-director": "engineering"}
+# kinds whose completion needs a passing QA review row, not just any check record (S09)
+QA_GATED_KINDS = frozenset({"code"})
+
+
+def qa_gate_refusal(db: Session, task: Task) -> str | None:
+    """Why a QA-gated task may not complete, or None: its check record must name a passing QA
+    review of this very task (VALIDATION: no self-certification)."""
+    from app.db.models import QaReview  # local: keeps the import list of this module stable
+
+    rec = task.check_record if isinstance(task.check_record, dict) else {}
+    rid = rec.get("qa_review_id") if rec.get("kind") == "qa" else None
+    review = db.get(QaReview, rid) if isinstance(rid, str) else None
+    if review is None or review.task_id != task.id or review.verdict != "pass":
+        return "completion requires a passing QA review of this task"
+    if not review.tests_passed:
+        return "completion requires a passing QA review of this task"
+    return None
 
 
 def is_secret(task: Task) -> bool:
@@ -88,7 +108,7 @@ def create_task(
     if db.scalar(select(Role.id).where(Role.slug == assignee)) is None:
         raise LookupError(f"unknown role: {assignee}")
     if kind is None:
-        kind = "plan_request" if sender == "founder" and assignee == "ceo" else "work"
+        kind = FOUNDER_KINDS.get(assignee, "work") if sender == "founder" else "work"
     purpose = purpose or ("assign" if sender == "founder" else "work")
     if message_body is None:
         chain.authorize(db, sender, assignee, purpose)  # raises ChainOfCommandError (audited)
@@ -145,6 +165,10 @@ def transition(
         task.check_record = check_record
     new = state.check(task.status, target, has_check_record=task.check_record is not None)
     old = task.status
+    if new is state.TaskStatus.COMPLETED and task.kind in QA_GATED_KINDS:
+        refusal = qa_gate_refusal(db, task)
+        if refusal is not None:
+            raise state.InvalidTransitionError(refusal)
     if new is state.TaskStatus.READY and old not in ("running", "verifying"):
         refusal = deps.ready_refusal(db, task)
         if refusal is not None:

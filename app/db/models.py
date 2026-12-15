@@ -97,8 +97,11 @@ class Task(_Row, Base):
     retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     status_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    kind: Mapped[str] = mapped_column(String(16), default="work")  # work|plan_request|board_review
+    # work|plan_request|board_review|engineering|code|answer
+    kind: Mapped[str] = mapped_column(String(16), default="work")
     plan_id: Mapped[str | None] = mapped_column(ForeignKey("plans.id"), nullable=True, index=True)
+    # S09: the task that dispatched this one (engineering -> code -> answer)
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id"), nullable=True, index=True)
 
 
 class Plan(_Row, Base):
@@ -171,6 +174,24 @@ class Run(_Row, Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class QaReview(_Row, Base):
+    """One QA round of a `code` task (S09): deterministic test run + independent review."""
+
+    __tablename__ = "qa_reviews"
+    __table_args__ = (UniqueConstraint("task_id", "round", name="uq_qa_reviews_task_round"),)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"))
+    round: Mapped[int] = mapped_column(Integer)
+    verdict: Mapped[str] = mapped_column(String(8))  # pass|fail (pass needs green tests: DB check)
+    commit_sha: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    branch: Mapped[str] = mapped_column(String(64))
+    tests_passed: Mapped[bool] = mapped_column(Boolean)
+    tests_output: Mapped[str] = mapped_column(Text, default="")
+    defects: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    reviewer: Mapped[str] = mapped_column(String(80))
+    diff: Mapped[str] = mapped_column(Text, default="")
 
 
 class AuditLog(_Row, Base):
