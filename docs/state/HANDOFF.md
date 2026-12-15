@@ -14,16 +14,19 @@ DONE session 3 (ff66a04): slirp `--enable-seccomp` added (`--enable-sandbox` mak
 Egress filter impossible without root: AppArmor userns restriction -> nft/`ip link` EPERM via nsenter --keep-caps
 and bwrap --cap-add; nested bwrap refused. Recorded in D-050 + S13 task. test_sandbox 11 pass; live `claude -p`
 in sandbox OK. Scratch probes in var/probe/ (untracked; delete when done).
+DONE session 4: (3) tests/integration/test_engineering.py, 10 tests pass (1bc3529): defective->rejected->repaired->
+completed on branch (main untouched), 3 fails->failed_qa (unreadable / pass-with-defects reviewer replies = fail),
+awaiting_info Q&A, question cap, completion gate (forged/failed/foreign reviews + API 409, DB pass-green check),
+WorkspaceRefused for non-coders, tree-size cap, sibling clone invisible, 0008 downgrade refusal. (4a, a3274e2) API
+`TaskDetail.engineering` (branch, parent, children, questions, rounds incl. diff) + `pipeline.answers` (was
+`_answers`); OpenAPI/web types regenerated; web/src/features/tasks/EngineeringSection.tsx in TaskDetailPage
+(rounds as cards, verdict badges, defects, diff <pre tabIndex=0>, test output, Q&A). tsc + eslint clean.
 Remaining, in order:
-3. tests/integration/test_engineering.py (pattern: tests/integration/test_planning.py `scripted`/`run_next`; fake
-   provider `script` accepts callables get `req.workspace`; set AIORG_WORKSPACES_DIR=tmp_path via monkeypatch;
-   routes: coding-workers claude_cli, qa codex_cli, director anthropic_api): tree-size cap,
-   WorkspaceRefused for non-coder role, fake coder: defective -> rejected -> repaired -> completed on branch;
-   3 fails -> failed_qa never completed; question -> awaiting_info -> answer task -> ready -> done; completion
-   without passing QA refused (transition + API); 0008 up/down. Fake provider scripts get `req.workspace`.
-4. API task detail `engineering` block (branch, rounds: verdict/defects/tests/diff/reviewer, Q&A, parent/child),
-   regen OpenAPI + `npm --prefix web run gen:api`, TaskDetailPage diff + verdict section, e2e spec
-   (e2e-stack.sh: AIORG_FAKE_CODING=true, AIORG_WORKSPACES_DIR=var/e2e/workspaces), screenshots.
+4b. e2e spec web/e2e/s09.spec.ts (pattern web/e2e/s08.spec.ts; scripts/e2e-stack.sh must set AIORG_FAKE_CODING=true
+   and AIORG_WORKSPACES_DIR=var/e2e/workspaces for the fake worker, and bwrap must work in that worker: check how the
+   e2e worker runs (compose container vs host) first; if bwrap can't run there, the spec seeds qa_reviews via
+   the DB and asserts the UI only, and records that). Founder -> engineering-director task, wait completed, open
+   the code task, see round 1 failed + round 2 passed + diff. Phone-width screenshot to artifacts/.
 5. /review-slice, full suites once, merge, record. Founder: claude CLI sign-in expires 2026-12-18..21.
 
 ## Now
