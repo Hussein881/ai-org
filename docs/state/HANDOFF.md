@@ -1,5 +1,10 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
+## NEXT: S15 (post-deploy fixes, D-053). DEPLOYED 2026-12-15 23:06 UTC: live DB at 0010, worker runs main.
+- Live E2E (supervisor): reads, chat, CEO plan -> Board -> approval, engineering pipeline (real coder + QA), corrections,
+  stop/resume, weekly review all WORK. Broken: non-CEO plan steps echo; chat can't cite backups/health; stats-only claims repeat.
+- Do not restart the worker or redeploy from a slice session; the supervisor deploys after merge.
+
 ## S14 DONE 2026-12-15 `[x]` (record slices/S14.md). All slices done; project verdict **PARTIAL** (docs/FINAL_REPORT.md)
 - Built + reviewed (Claude r1 PASS_WITH_NOTES -> r2 PASS): scenario + negative tests (tests/integration/test_s14_scenario.py),
   "Final report" dashboard page (`/report`, `GET /api/system/report`, image ships docs/FINAL_REPORT.md), the report itself.
@@ -19,7 +24,6 @@
 ## Facts the next session needs
 - Nothing pushed. Tags phase-a..d-done local only. Notion milestone page not written (outward-facing).
 - The live worker runs from this working tree on **main**; a session on a slice branch must not restart it and must switch back to main.
-  Main's code is ahead of the live database (0005): do not restart the worker before deploying.
 - Dashboard: http://100.66.205.39:8000 (Tailscale only). Laptop: `ssh -N -L 18000:100.66.205.39:8000 aiorg@100.66.205.39`.
 - Firewall (G8) applied: inbound only SSH + Tailscale; anything run as aiorg that dials 100.66.205.39 or 172.x is refused (use 127.0.0.1).
 - Full pytest `bash scripts/test-db.sh -q -n 4` ~8 min; e2e `scripts/e2e-stack.sh up` then `test` ~8 min (serves a built image: `up` again after code changes).
