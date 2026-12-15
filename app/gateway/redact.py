@@ -97,6 +97,7 @@ _FRAGMENTS = (
     "accesskey",
     "privatekey",
     "authkey",
+    "sshkey",
     "credential",
     "sessionid",
     "cookie",
@@ -106,7 +107,32 @@ _FRAGMENTS = (
     "signature",
     "mnemonic",
 )
-_EXACT = frozenset({"pass", "pw", "pin", "otp", "salt", "dsn", "auth", "cred", "creds"})
+# short credential words, matched as whole WORDS of the name (split on _ - . space and camelCase,
+# plurals folded): "db_pass", "adminPw", "sentry_dsn", "seed_phrase", "aws_creds", "auth_header"
+_WORDS = frozenset(
+    {
+        "pass",
+        "pw",
+        "pwd",
+        "pin",
+        "otp",
+        "salt",
+        "dsn",
+        "auth",
+        "cred",
+        "seed",
+        "csrf",
+        "priv",
+        "jwt",
+        "secret",
+        "token",
+        "password",
+        "passwd",
+        "credential",
+        "apikey",
+        "privatekey",
+    }
+)
 # a name ending in key/keys is a credential unless it is one of these plain keys
 _PLAIN_KEYS = frozenset(
     {"key", "keys", "dedupekey", "idempotencykey", "sortkey", "taskkey", "bykey"}
@@ -138,7 +164,16 @@ def _letters(key: str) -> str:
 def is_secret_key(key: str) -> bool:
     """True if a field NAME may hold a credential, whatever its spelling."""
     name = _letters(key)
-    if name in _EXACT or any(f in name for f in _FRAGMENTS):
+    if any(f in name for f in _FRAGMENTS):
+        return True
+    words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", key)
+    folded = {
+        w.lower()[:-1]
+        if len(w) > 3 and w.lower().endswith("s") and not w.lower().endswith("ss")
+        else w.lower()
+        for w in words
+    }
+    if folded & _WORDS or name in _WORDS:
         return True
     return (name.endswith("key") or name.endswith("keys")) and name not in _PLAIN_KEYS
 
