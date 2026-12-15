@@ -5,6 +5,7 @@ import {
   Building2,
   CalendarCheck,
   CircleUser,
+  FileCheck,
   Gavel,
   HeartPulse,
   House,
@@ -53,6 +54,7 @@ const NAV: NavItem[] = [
   { to: '/alerts', label: 'Alerts', icon: Bell },
   { to: '/failed', label: 'Failed', icon: TriangleAlert },
   { to: '/health', label: 'System health', icon: HeartPulse },
+  { to: '/report', label: 'Final report', icon: FileCheck },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 

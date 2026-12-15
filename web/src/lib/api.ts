@@ -32,6 +32,7 @@ export type Department = components['schemas']['DepartmentOut']
 export type DepartmentIn = components['schemas']['DepartmentIn']
 export type SkillEntry = components['schemas']['SkillOut']
 export type SystemHealth = components['schemas']['SystemHealth']
+export type FinalReport = components['schemas']['Report']
 
 export class ApiError extends Error {
   status: number
@@ -138,6 +139,7 @@ export const api = {
     request<Department>('/api/departments', { method: 'POST', body: JSON.stringify(d) }),
   skills: () => request<SkillEntry[]>('/api/skills'),
   systemHealth: () => request<SystemHealth>('/api/system/health'),
+  finalReport: () => request<FinalReport>('/api/system/report'),
   testAlert: () => request<AlertItem>('/api/alerts/test', { method: 'POST' }),
   evidence: (kind: string, id: string) =>
     request<Evidence>(`/api/evidence/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),

@@ -695,6 +695,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Final Report
+         * @description The final engineering report (S14): a file shipped with the build, shown as written.
+         */
+        get: operations["final_report_api_system_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -1580,6 +1600,15 @@ export interface components {
             all: boolean;
             /** Ids */
             ids?: string[];
+        };
+        /** Report */
+        Report: {
+            /** Available */
+            available: boolean;
+            /** Text */
+            text: string;
+            /** Updated At */
+            updated_at: string | null;
         };
         /** RevertIn */
         RevertIn: {
@@ -3068,6 +3097,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemHealth"];
+                };
+            };
+        };
+    };
+    final_report_api_system_report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
                 };
             };
         };

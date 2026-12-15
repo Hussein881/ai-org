@@ -215,12 +215,12 @@ Skills: plan K4 · K17 K19 · review K2 K3 K19 · finish K18 (incl. TDD)  (IDs i
 **Acceptance:** restore succeeds; no public listener besides SSH (or none, if SSH is Tailscale-only); full suite passes on the host; rollback demonstrated.
 **What you'll see:** a "System health" page and a weekly backup-OK line in the briefing.
 
-### S14: Final end-to-end audit and report `[ ]`
+### S14: Final end-to-end audit and report `[x]`
 Tier T1 · Model `sonnet`; report cross-checked by `opus` in fresh context · Depends S13
 Read: `docs/VALIDATION.md`, `docs/FINAL_REPORT.md`, all `docs/state/slices/*.md` (summaries only)
 Skills: K14 · cross-check K2 · finish K18  (IDs in SETUP §3)
-- [ ] Full scenario: founder request → CEO plan → Board review → director → worker → QA → Chief of Staff report → briefing. Negative tests: approval denied, quota exhausted, provider outage, worker crash, chain-of-command violation.
-- [ ] Generate `FINAL_REPORT.md` from evidence; list open issues and risks.
+- [x] Full scenario: founder request → CEO plan → Board review → director → worker → QA → Chief of Staff report → briefing. Negative tests: approval denied, quota exhausted, provider outage, worker crash, chain-of-command violation. (tests/integration/test_s14_scenario.py; the plan→Director link is finding F1)
+- [x] Generate `FINAL_REPORT.md` from evidence; list open issues and risks. (verdict PARTIAL)
 **Acceptance:** every mandatory criterion verified or the report says PARTIAL/BLOCKED; numbers trace to ledger rows and test logs.
 **What you'll see:** the final report, linked from the dashboard.
 
