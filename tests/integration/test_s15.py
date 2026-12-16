@@ -311,19 +311,18 @@ def test_approved_plan_step_produces_a_real_reply_end_to_end(org):  # noqa: F811
     run_next(g, tid)
     founder_releases(org, g)
     (a,) = children()
-    assert a.kind == "work" and a.assignee == "engineering-director" and a.status == "ready"
-    provs["anthropic_api"].script = [ProviderResponse("Checklist:\n1. Freeze\n2. Ship", 9, 9)]
-    finish_one(g, a.id)
+    # S20 F1: a step owned by an engineering role is an engineering task (Director -> coder -> QA);
+    # plain `work` replies for other roles are covered by the step() tests above
+    assert a.kind == "engineering" and a.assignee == "engineering-director"
+    assert a.status == "ready"
+    calls_before = sum(len(p.calls) for p in provs.values())
+    finish_one(g, a.id)  # the Director dispatches the task card (no model call)
     with Session(engine()) as s:
-        done = s.get(Task, a.id)
-        assert done.status == "completed"
-        run = s.scalar(select(Run).where(Run.task_id == a.id))
-        assert run.result["reply"] == "Checklist:\n1. Freeze\n2. Ship"
-        assert run.result["provider"] == "anthropic_api"
+        assert s.get(Task, a.id).status == "completed"
+        (code,) = s.scalars(select(Task).where(Task.parent_id == a.id))
+        assert (code.kind, code.assignee, code.status) == ("code", "coding-workers", "ready")
         assert s.scalar(select(Plan)).status == "approved"
-        # F1 unchanged: the step did not start the Director -> coder -> QA pipeline
-        assert not list(s.scalars(select(Task).where(Task.kind.in_(("engineering", "code")))))
-    assert ("work", "anthropic_api") in usage_rows("engineering-director")
+    assert sum(len(p.calls) for p in provs.values()) == calls_before
 
 
 # ---- 2. chat cites backup / restore / health / worker records -----------------------------------

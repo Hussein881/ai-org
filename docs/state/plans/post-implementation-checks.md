@@ -141,5 +141,16 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
   moves the paid entry last, so choosing it has no visible effect. `overflow_only` lives in `config/model_policy.yaml` while the
   ALLOWED set is hard-coded in `planning.py`. Fix: hide paid entries from overflow-only route options or label them "overflow".
 
+## S20 accepted lows (D-043, 2026-12-16; Claude reviewer r1 FAIL -> r2 PASS_WITH_NOTES)
+- `app/engineering/pipeline.py` `MAX_TEST_DEFECTS=10`: only the first 10 failing test names (alphabetical) are fingerprinted, so
+  a repeat of the 12th failing test is not caught as a repeat; the S17 round budget still ends the loop.
+- After a founder Retry, a crash before the first review or question drops the coder session (that round starts cold). Costs
+  tokens only, never wrong data.
+- F1: the CEO can only assign the Engineering Director, so every approved plan step becomes a coding task, also non-code steps
+  (those will likely fail QA with "nothing was committed"). Fix when the CEO can assign other roles.
+- S20 deviations from the acceptance text (declared, reviewer agreed): QA has no test-running tool (forged-result risk; it gets
+  the sandboxed test output), the lint step is `py_compile`, the 30% fewer-calls target is not met on S14 (7 -> 7).
+- The coder session dir (like the clone, pre-existing) stays on disk after a cancel or failed_execution with no Retry.
+
 ## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.
