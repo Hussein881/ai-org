@@ -389,6 +389,16 @@ class Deploy:
         self.health("rollback_health_check")
 
 
+def _commit(bare: Path, sha: str, branch: str) -> str:
+    """The full id of `sha` when it is a commit on `branch` of the trusted bare."""
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise DeployError("the deploy request names no merged commit")
+    tip = workspace.git(["rev-parse", f"refs/heads/{branch}"], bare).decode().strip()
+    if not workspace._is_ancestor(bare, sha, tip):  # noqa: SLF001
+        raise DeployError(f"commit {sha[:12]} is not on {branch}")
+    return sha
+
+
 def run(
     engine: Engine,
     settings: Settings,
@@ -406,10 +416,11 @@ def run(
     d = Deploy(settings, runner, live, bare, repo.default_branch)
     state, note, touched = "failed", "", False
     try:
-        target = workspace.git(["rev-parse", f"refs/heads/{repo.default_branch}"], bare)
-        target_sha = target.decode().strip()
+        # exactly the merged commit recorded by request(), never the branch tip (a later merge
+        # has its own request); it must be on the bare's default branch
+        target_sha = _commit(bare, str(cur.get("commit") or ""), repo.default_branch)
         old_head = workspace.git(["rev-parse", "HEAD"], live).decode().strip()
-        cur["commit"], cur["previous_commit"] = target_sha, old_head
+        cur["previous_commit"] = old_head
         if target_sha == old_head:
             state, note = "deployed", "the merged commit was already live"
         else:

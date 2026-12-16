@@ -72,7 +72,8 @@ def org(client, monkeypatch, tmp_path):
 def merge_commit(o):
     """A new commit on the bare's main, as `merge_local` leaves it."""
     w = o["work"]
-    (w / "NEW.md").write_text("new\n")
+    n = len(list(w.glob("NEW*.md")))
+    (w / f"NEW{n}.md").write_text("new\n")
     g(w, "add", "-A")
     g(w, "commit", "-q", "-m", "merged task")
     g(w, "push", "-q", str(o["bare"]), "main:main")
@@ -125,10 +126,10 @@ class FakeRunner:
         return argv[0] + ":" + argv[1]
 
 
-def set_running():
+def set_running(commit="x"):
     with Session(engine()) as db:
         deploy._save(
-            db, {"state": "running", "commit": "x", "started_at": "2026-12-16T00:00:00+00:00"}
+            db, {"state": "running", "commit": commit, "started_at": "2026-12-16T00:00:00+00:00"}
         )
         db.commit()
 
@@ -159,7 +160,7 @@ def run(o, runner):
 def test_success_backs_up_rehearses_fast_forwards_checks_health_and_restarts(org):
     old = g(org["live"], "rev-parse", "HEAD")
     target = merge_commit(org)
-    set_running()
+    set_running(target)
     r = FakeRunner()
     assert run(org, r) == "deployed"
     assert r.calls[:3] == ["backup", "tag_pre", "git:clone"]
@@ -176,8 +177,7 @@ def test_success_backs_up_rehearses_fast_forwards_checks_health_and_restarts(org
 
 def test_a_failing_health_check_rolls_back_tree_data_and_image(org):
     old = g(org["live"], "rev-parse", "HEAD")
-    merge_commit(org)
-    set_running()
+    set_running(merge_commit(org))
     r = FakeRunner()
     first = {"done": False}
     real = r.__call__
@@ -203,8 +203,7 @@ def test_a_failing_health_check_rolls_back_tree_data_and_image(org):
 
 
 def test_a_failed_rollback_raises_a_critical_alert(org):
-    merge_commit(org)
-    set_running()
+    set_running(merge_commit(org))
     r = FakeRunner(fail={"health", "restore_db"})
     assert run(org, r) == "failed"
     (a,) = alerts("deploy_failed")
@@ -214,8 +213,7 @@ def test_a_failed_rollback_raises_a_critical_alert(org):
 
 def test_a_failed_rehearsal_touches_nothing_live(org):
     old = g(org["live"], "rev-parse", "HEAD")
-    merge_commit(org)
-    set_running()
+    set_running(merge_commit(org))
     r = FakeRunner(fail={"rehearsal"})
     assert run(org, r) == "failed"
     assert not {"ff", "tag_new", "compose_up", "restart"} & set(r.calls)
@@ -225,8 +223,7 @@ def test_a_failed_rehearsal_touches_nothing_live(org):
 
 
 def test_a_task_that_slips_in_puts_the_deploy_back_to_requested(org):
-    merge_commit(org)
-    set_running()
+    set_running(merge_commit(org))
     running_task()
     r = FakeRunner()
     assert run(org, r) == "requested"
@@ -314,8 +311,7 @@ def test_a_deploy_process_that_died_is_recorded_failed_and_critical(org):
 
 
 def test_after_a_failed_deploy_new_requests_wait_until_the_founder_saves_autonomy(org):
-    merge_commit(org)
-    set_running()
+    set_running(merge_commit(org))
     run(org, FakeRunner(fail={"rehearsal"}))
     request()
     start = Spawned()
@@ -328,12 +324,31 @@ def test_after_a_failed_deploy_new_requests_wait_until_the_founder_saves_autonom
 
 def test_a_merge_during_a_deploy_requests_the_next_one(org):
     target = merge_commit(org)
-    set_running()
+    set_running(target)
     request("later")
     assert run(org, FakeRunner()) == "deployed"
     s = state()
     assert s["state"] == "requested" and s["commit"] == "later"
     assert s["last"]["deployed_commit"] == target
+
+
+def test_only_the_recorded_commit_deploys_never_a_later_tip_or_a_stray_commit(org):
+    first = merge_commit(org)
+    later = merge_commit(org)  # the bare's tip moved past the recorded commit
+    set_running(first)
+    assert run(org, FakeRunner()) == "deployed"
+    assert g(org["live"], "rev-parse", "HEAD") == first != later
+    w = org["work"]
+    g(w, "checkout", "-q", "-b", "side")
+    (w / "SIDE.md").write_text("side\n")
+    g(w, "add", "-A")
+    g(w, "commit", "-q", "-m", "side")
+    g(w, "push", "-q", str(org["bare"]), "side:side")  # in the bare, but not on main
+    for bad in (g(w, "rev-parse", "HEAD"), "x"):
+        set_running(bad)
+        r = FakeRunner()
+        assert run(org, r) == "failed" and "backup" not in r.calls
+    assert g(org["live"], "rev-parse", "HEAD") == first
 
 
 def test_an_invalid_stored_autonomy_turns_auto_deploy_off(org):
@@ -359,8 +374,7 @@ def test_autonomy_api_keeps_auto_deploy_unless_sent_and_health_shows_the_deploy(
     extra = {"level": "headless", "deploy_now": True}
     assert c.put("/api/settings/autonomy", json=extra, headers=h).status_code == 422
     assert c.get("/api/system/health").json()["deploy"] is None
-    merge_commit(org)
-    set_running()
+    set_running(merge_commit(org))
     run(org, FakeRunner(fail={"rehearsal"}))
     d = c.get("/api/system/health").json()["deploy"]
     assert d["state"] == "failed" and d["last_state"] == "failed"
