@@ -1,0 +1,122 @@
+import { useGSAP } from '@gsap/react'
+import { useQuery } from '@tanstack/react-query'
+import gsap from 'gsap'
+import { MessageCircle, X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { api } from '@/lib/api'
+import { ago } from '@/lib/time'
+import type { ConvoView } from './messages'
+
+const fallback = (slug: string) => slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+
+/** The conversation between two roles, on the line that joins them. Collapsed it is a small cloud
+ *  with the latest line; selecting it opens the thread (newest at the bottom). Escape or the close
+ *  button folds it back. Bodies come from GET /api/messages/thread, already redacted server-side. */
+export function ConvoBubble({ c }: { c: ConvoView }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const roles = useQuery({ queryKey: ['roles'], queryFn: api.roles })
+  const name = (slug: string) => (slug === 'founder' ? 'Founder' : (roles.data?.find((r) => r.slug === slug)?.name ?? fallback(slug)))
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const thread = useQuery({ queryKey: ['thread', c.key], queryFn: () => api.thread(c.a, c.b), staleTime: 5_000 })
+  const msgs = thread.data ?? []
+  const last = msgs.at(-1)
+  const listRef = useRef<HTMLOListElement>(null)
+
+  // pop in once; on open, the panel grows out of the cloud
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia()
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        const cloud = ref.current?.querySelector('.convo-cloud')
+        if (cloud) gsap.from(cloud, { scale: 0.5, autoAlpha: 0, duration: 0.45, ease: 'back.out(2)', transformOrigin: '50% 100%' })
+      })
+      return () => mm.revert()
+    },
+    { scope: ref },
+  )
+  useGSAP(
+    () => {
+      if (!c.open) return
+      const mm = gsap.matchMedia()
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        gsap
+          .timeline({ defaults: { ease: 'power3.out' } })
+          // opacity, not autoAlpha: the panel must stay focusable while it grows in
+          .from('.convo-panel', { scale: 0.85, opacity: 0, duration: 0.3, transformOrigin: '50% 0%' })
+          .from('.convo-msg', { y: 8, opacity: 0, duration: 0.25, stagger: 0.04 }, '-=0.12')
+      })
+      return () => mm.revert()
+    },
+    { scope: ref, dependencies: [c.open] },
+  )
+  useEffect(() => {
+    if (c.open && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
+  }, [c.open, msgs.length])
+  useEffect(() => {
+    if (c.open) closeRef.current?.focus()
+  }, [c.open])
+  useEffect(() => {
+    if (!c.open) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && c.onToggle(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [c.open, c])
+
+  const title = `${name(c.a)} ↔ ${name(c.b)}`
+  return (
+    <div ref={ref} className="nodrag nopan nowheel pointer-events-auto relative" data-testid="convo-bubble">
+      {c.open ? (
+        <div role="dialog" aria-label={`Conversation: ${title}`} className={`convo-panel ${c.escalation ? 'convo-escalation' : ''}`}>
+          <div className="flex items-center gap-2 border-b px-3 py-2">
+            <MessageCircle aria-hidden className="size-4 text-[var(--org-request)]" />
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</span>
+            {c.escalation && <span className="convo-tag">Escalation</span>}
+            <button ref={closeRef} type="button" aria-label="Close conversation" onClick={() => c.onToggle(null)} className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+              <X className="size-4" />
+            </button>
+          </div>
+          <ol ref={listRef} aria-label="Messages" className="max-h-64 space-y-2 overflow-y-auto px-3 py-2.5">
+            {thread.isPending && <li className="text-xs text-muted-foreground">Loading the conversation…</li>}
+            {thread.isError && (
+              <li role="alert" className="text-xs text-status-blocked">
+                Couldn't load it.{' '}
+                <button type="button" className="underline" onClick={() => void thread.refetch()}>
+                  Try again
+                </button>
+              </li>
+            )}
+            {thread.isSuccess && msgs.length === 0 && <li className="text-xs text-muted-foreground">No messages saved for this pair yet.</li>}
+            {msgs.map((m) => {
+              const mine = m.sender === c.a
+              return (
+                <li key={m.id} className={`convo-msg flex flex-col ${mine ? 'items-start' : 'items-end'}`}>
+                  <span className="mb-0.5 text-[10.5px] text-muted-foreground">
+                    {name(m.sender)} · {m.purpose.replace(/_/g, ' ')} · {ago(m.created_at, thread.dataUpdatedAt)}
+                  </span>
+                  <span className={`convo-say ${mine ? 'convo-say-a' : 'convo-say-b'} ${m.escalation ? 'convo-say-esc' : ''} ${m.hidden ? 'italic opacity-70' : ''}`}>
+                    {m.body || '(no text)'}
+                  </span>
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={false}
+          aria-label={`Conversation: ${title}. ${last ? `Latest from ${name(last.sender)}: ${last.body}` : ''} Open`}
+          onClick={() => c.onToggle(c.key)}
+          className={`convo-cloud ${c.escalation ? 'convo-escalation' : ''}`}
+        >
+          <MessageCircle aria-hidden className="size-3.5 shrink-0 text-[var(--org-request)]" />
+          <span className="min-w-0 truncate">
+            <span className="font-semibold">{name(last?.sender ?? c.from)}:</span>{' '}
+            {last ? last.body : thread.isPending ? '…' : 'sent a message'}
+          </span>
+          {msgs.length > 1 && <span className="convo-count">{msgs.length}</span>}
+        </button>
+      )}
+    </div>
+  )
+}

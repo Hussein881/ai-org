@@ -9,7 +9,7 @@ Rules: one fresh Claude Code session per slice (the runner starts it). Read only
 | C. Organization basics | S05, S05b, S07 | Constitution, status briefing and alerts in Notion; a Today dashboard; you can chat with the org |
 | D. Governs itself | S08 to S12 (S11 merged into S10) | CEO/Board debate, chain of command, coding+QA, corrections → policy with a weekly review, and the flow you use to add departments and projects |
 | E. Hardened and audited | S13 to S14 | Backups, private access, final evidence report |
-| G. Headless | S16 to S23 | Autonomy dial, Activity page, CEO + Codex CoS deliberation, loop-proof QA, real repos, context metrics |
+| G. Headless | S16 to S24 | Autonomy dial, Activity page, CEO + Codex CoS deliberation, loop-proof QA, real repos, context metrics |
 
 ---
 ## Phase A: See it
@@ -331,6 +331,18 @@ Skills: TDD · review K2 · finish K18
 - [x] Nightly `git push origin main --tags` from the ops tick (existing SSH key; failure → alert, no retry storm).
 **Acceptance:** watchdog fake-clock tests; digest content from seeded rows; push step tested against a local bare remote.
 **What you'll see:** a daily digest in Briefings; stuck tasks flagged on Activity.
+
+### S24: Org chart motion and conversations `[~]`
+Tier **T1** · Model `opus` (supervisor session, founder request 2026-12-16) · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S23
+Read: `web/src/features/org/*`, `web/src/features/live/useLiveEvents.ts`, `app/api/messages.py` (code)
+Skills: official GSAP skills (`gsap-core`, `gsap-react`, `gsap-timeline`, `gsap-performance`, MIT, installed to `~/.claude/skills`)
+- [x] Modern cards: role icon, department, full names, status pill; a working role gets a running border glow and live timer.
+- [x] Activity sparks: model call, tool step, new task, started, done, briefing → GSAP ripple + floating word on that role's card.
+- [x] Requests travel as a red dot along the line (sender → recipient, replies back); line colour says message / task handoff / escalation; legend.
+- [x] Conversation bubble on the pair's line (latest line + count), expanding into the thread; `GET /api/messages/thread` (session, redacted, secret tasks hidden, ≤30).
+- [x] Header counts (working / waiting / idle) tween on change; live feed slides new events in; GSAP entrance; reduced motion respected.
+**Acceptance:** unit tests for sparks, handoffs, conversation edges; pytest for the thread endpoint (auth, both ways, redaction, secret, cap); Playwright S24 (desktop + phone, axe).
+**What you'll see:** an animated org chart where requests move as red dots and each conversation opens from a chat bubble.
 
 ---
 ## Build runner (`scripts/build-runner.sh`, written in S00)

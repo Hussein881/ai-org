@@ -20,6 +20,9 @@
   --input: oklch(0.88 0.012 240);
   --ring: oklch(0.55 0.1 200);
   --radius: 0.625rem;
+  --org-line: oklch(0.8 0.02 240);
+  --org-request: oklch(0.6 0.23 25);
+  --org-grid: oklch(0.86 0.012 240);
   --status-idle: oklch(0.62 0.02 245);
   --status-ok: oklch(0.6 0.15 150);
   --status-working: oklch(0.55 0.17 255);
@@ -55,6 +58,9 @@
   --border: oklch(0.32 0.02 245);
   --input: oklch(0.34 0.02 245);
   --ring: oklch(0.7 0.1 195);
+  --org-line: oklch(0.4 0.025 245);
+  --org-request: oklch(0.68 0.22 25);
+  --org-grid: oklch(0.28 0.02 245);
   --status-idle: oklch(0.65 0.02 245);
   --status-ok: oklch(0.74 0.15 150);
   --status-working: oklch(0.7 0.14 250);
@@ -130,3 +136,53 @@
 @layer base {
   a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 2px; }
 }
+
+/* S24 org chart: cards, status pills, the working glow and the spark that GSAP plays (org/motion.ts).
+   Colour always comes from the status tokens; motion is transform/opacity only. */
+@property --org-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+@keyframes org-spin { to { --org-angle: 360deg; } }
+@keyframes org-breathe { 50% { transform: scale(1.6); opacity: 0; } }
+.org-canvas { --xy-background-color: transparent; background: radial-gradient(ellipse at 50% 0%, color-mix(in oklch, var(--primary) 7%, transparent), transparent 70%); border-radius: 1rem; }
+.org-card { box-shadow: 0 1px 2px color-mix(in oklch, var(--foreground) 6%, transparent), 0 4px 14px -6px color-mix(in oklch, var(--foreground) 12%, transparent); transition: box-shadow .2s, border-color .2s, translate .2s; will-change: transform; }
+.org-card:hover { translate: 0 -2px; border-color: color-mix(in oklch, var(--primary) 55%, var(--border)); box-shadow: 0 10px 28px -12px color-mix(in oklch, var(--primary) 45%, transparent); }
+/* a working role: a bright arc runs round the card's edge */
+.org-card-working { border-color: transparent; background:
+  linear-gradient(var(--card), var(--card)) padding-box,
+  conic-gradient(from var(--org-angle), color-mix(in oklch, var(--status-working) 15%, var(--border)) 0 60%, var(--status-working) 80%, color-mix(in oklch, var(--status-working) 40%, white) 88%, color-mix(in oklch, var(--status-working) 15%, var(--border)) 100%) border-box;
+  animation: org-spin 2.4s linear infinite; box-shadow: 0 0 0 4px color-mix(in oklch, var(--status-working) 10%, transparent), 0 10px 30px -12px color-mix(in oklch, var(--status-working) 55%, transparent); }
+.org-card-waiting { border-color: color-mix(in oklch, var(--status-waiting) 60%, var(--border)); }
+.org-card-blocked, .org-card-founder { border-color: color-mix(in oklch, var(--status-blocked) 60%, var(--border)); }
+.org-card-inactive { border-style: dashed; opacity: .75; }
+.org-avatar { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; flex-shrink: 0; border-radius: .75rem; color: var(--status-idle); background: color-mix(in oklch, var(--status-idle) 14%, transparent); }
+.org-avatar-working { color: var(--status-working); background: color-mix(in oklch, var(--status-working) 16%, transparent); }
+.org-avatar-waiting { color: var(--status-waiting); background: color-mix(in oklch, var(--status-waiting) 18%, transparent); }
+.org-avatar-blocked { color: var(--status-blocked); background: color-mix(in oklch, var(--status-blocked) 14%, transparent); }
+.org-avatar-founder { color: var(--status-founder); background: color-mix(in oklch, var(--status-founder) 14%, transparent); }
+.org-pill { --c: var(--status-idle); display: inline-flex; flex-shrink: 0; align-items: center; gap: .35rem; border-radius: 999px; padding: .125rem .5rem; font-size: 11px; font-weight: 500; color: var(--foreground); background: color-mix(in oklch, var(--c) 13%, transparent); border: 1px solid color-mix(in oklch, var(--c) 30%, transparent); }
+.org-pill-working { --c: var(--status-working); } .org-pill-waiting { --c: var(--status-waiting); }
+.org-pill-blocked { --c: var(--status-blocked); } .org-pill-founder { --c: var(--status-founder); }
+.org-pill-dot { position: relative; width: .45rem; height: .45rem; border-radius: 999px; background: var(--c); }
+.org-pill-working .org-pill-dot::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--c); animation: org-breathe 1.4s ease-out infinite; }
+.org-founder { background: linear-gradient(135deg, var(--primary), color-mix(in oklch, var(--primary) 60%, var(--status-founder))); box-shadow: 0 10px 30px -12px color-mix(in oklch, var(--primary) 70%, transparent); }
+/* spark: hidden until GSAP plays it */
+.org-spark-ring { position: absolute; inset: -3px; border-radius: 0.9rem; border: 2px solid var(--status-working); opacity: 0; visibility: hidden; pointer-events: none; }
+.org-spark-label { position: absolute; top: -.6rem; right: .75rem; z-index: 2; border-radius: 999px; padding: .1rem .5rem; font-size: 10.5px; font-weight: 600; color: var(--primary-foreground); background: var(--status-working); box-shadow: 0 4px 12px -4px var(--status-working); opacity: 0; visibility: hidden; pointer-events: none; white-space: nowrap; }
+.org-live-dot { position: relative; width: .5rem; height: .5rem; border-radius: 999px; background: var(--status-ok); }
+.org-live-dot::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--status-ok); animation: org-breathe 1.8s ease-out infinite; }
+.org-legend { display: inline-block; width: 1.1rem; height: 3px; border-radius: 3px; }
+.org-legend-request { width: .55rem; height: .55rem; border-radius: 999px; background: var(--org-request); box-shadow: 0 0 6px var(--org-request); }
+.org-legend-message { background: var(--status-working); } .org-legend-handoff { background: var(--status-ok); } .org-legend-escalation { background: var(--status-blocked); }
+@media (prefers-reduced-motion: reduce) { .flow-dots { display: none; } }
+.flow-dot { filter: drop-shadow(0 0 5px var(--org-request)); }
+/* conversation bubble (ConvoBubble.tsx): a cloud on the line that opens into the thread */
+.convo-cloud { display: flex; max-width: 15rem; align-items: center; gap: .4rem; border-radius: 1rem 1rem 1rem .3rem; border: 1px solid color-mix(in oklch, var(--org-request) 35%, var(--border)); background: var(--card); padding: .3rem .65rem; font-size: 11.5px; color: var(--foreground); box-shadow: 0 8px 22px -10px color-mix(in oklch, var(--org-request) 55%, transparent); cursor: pointer; transition: translate .15s; }
+.convo-cloud:hover { translate: 0 -2px; }
+.convo-cloud:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.convo-count { flex-shrink: 0; border-radius: 999px; background: var(--org-request); color: white; font-size: 10px; font-weight: 700; padding: 0 .35rem; }
+.convo-panel { width: 20rem; border-radius: .9rem; border: 1px solid var(--border); background: var(--card); color: var(--foreground); box-shadow: 0 18px 50px -16px color-mix(in oklch, var(--foreground) 35%, transparent); text-align: left; }
+.convo-escalation { border-color: var(--status-blocked); }
+.convo-tag { border-radius: 999px; background: color-mix(in oklch, var(--status-blocked) 15%, transparent); color: var(--status-blocked); font-size: 10.5px; font-weight: 600; padding: .05rem .45rem; }
+.convo-say { max-width: 90%; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: .8rem; padding: .35rem .6rem; font-size: 12.5px; line-height: 1.4; }
+.convo-say-a { border-bottom-left-radius: .2rem; background: var(--muted); }
+.convo-say-b { border-bottom-right-radius: .2rem; background: color-mix(in oklch, var(--primary) 14%, var(--card)); }
+.convo-say-esc { box-shadow: inset 0 0 0 1px var(--status-blocked); }
