@@ -24,6 +24,7 @@ from app.gateway import ledger
 from app.gateway.procs import ProcRegistry
 from app.gateway.router import Gateway
 from app.gateway.types import utcnow
+from app.ops import deploy
 from app.org import org_settings, planning
 from app.workers import echo
 from app.workers.queue import conninfo, run_task
@@ -196,6 +197,8 @@ class Supervisor:
     # ---- dispatch --------------------------------------------------------------
     def ready_to_dispatch(self, db: Session) -> list[str]:
         if self.registry.halted() or control.get(db).stopped or not self._ram_ok():
+            return []
+        if deploy.blocks_dispatch(db):  # S21: ai-org is deploying itself (API/DB may restart)
             return []
         busy = db.execute(
             text(

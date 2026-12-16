@@ -36,6 +36,7 @@ from app.gateway.types import (
     Workspace,
     utcnow,
 )
+from app.ops import deploy
 from app.org import org_settings, prompts
 from app.org.alerts import raise_alert
 from app.policy import chain
@@ -1051,6 +1052,8 @@ def _deliver(db: Session, task: Task, run: Run, repo: RepoSpec) -> None:
             )
         )
         echo._emit(w, "run.output", owner, row, {"repo": repo.name, **out})
+        if action == "repo.merged" and repo.deploy_hook:  # D-055: the ops tick deploys it
+            deploy.request(w, task_id, str(out.get("merged_commit", "")))
         if action is None:
             raise_alert(
                 w,

@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db.models import Alert, WorkerStatus
 from app.db.session import get_db
 from app.gateway.types import utcnow
-from app.ops import health
+from app.ops import deploy, health
 from app.ops.health import HEARTBEAT_FRESH, SNAPSHOT_STALE
 
 router = APIRouter(prefix="/api/system", tags=["system"], dependencies=[Depends(current_session)])
@@ -92,6 +92,18 @@ class OpsAlert(BaseModel):
     created_at: datetime
 
 
+class DeployStatus(BaseModel):
+    """S21 (D-055): ai-org's own deploy: what is owed now and how the last one ended."""
+
+    state: str  # requested | running | deployed | rolled_back | failed
+    waiting: str | None = None
+    commit: str | None = None
+    last_state: str | None = None
+    last_note: str | None = None
+    last_commit: str | None = None
+    last_finished_at: datetime | None = None
+
+
 class SystemHealth(BaseModel):
     snapshot: Snapshot | None
     worker_alive: bool
@@ -99,6 +111,34 @@ class SystemHealth(BaseModel):
     last_backup: OpsEvent | None
     last_restore_test: OpsEvent | None
     alerts: list[OpsAlert]
+    deploy: DeployStatus | None = None
+
+
+def _deploy(raw: dict[str, Any] | None) -> DeployStatus | None:
+    """Total: an odd stored row shows what it can, never raises."""
+    if not raw:
+        return None
+    got = raw.get("last")
+    last: dict[str, Any] = got if isinstance(got, dict) else {}
+
+    def s(v: Any) -> str | None:
+        return str(v)[:500] if v not in (None, "") else None
+
+    finished = None
+    if last.get("finished_at"):
+        try:
+            finished = datetime.fromisoformat(str(last["finished_at"]))
+        except ValueError:
+            pass
+    return DeployStatus(
+        state=s(raw.get("state")) or "unknown",
+        waiting=s(raw.get("waiting")),
+        commit=s(raw.get("commit")),
+        last_state=s(last.get("state")),
+        last_note=s(last.get("note")),
+        last_commit=s(last.get("deployed_commit") or last.get("commit")),
+        last_finished_at=finished,
+    )
 
 
 def _last(db: Session, prefix: str) -> OpsEvent | None:
@@ -179,4 +219,5 @@ def system_health(db: Session = Depends(get_db)) -> SystemHealth:
             OpsAlert(id=a.id, title=a.title, body=a.body, created_at=a.created_at)
             for a in open_alerts
         ],
+        deploy=_deploy(deploy.load(db)),
     )

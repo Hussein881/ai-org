@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     log_keep: int = 5
     pg_container: str = "ai-org-postgres-1"  # the compose service's container (pg_dump runs inside)
     pg_image: str = "postgres:17-alpine"  # restore tests start a throwaway container from it
+    api_image: str = "ai-org-api"  # the compose API image; S21 auto-deploy re-tags it (D-055)
 
 
 def get_settings() -> Settings:

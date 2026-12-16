@@ -4,7 +4,7 @@ import difflib
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.api.auth import current_session
@@ -22,13 +22,21 @@ router = APIRouter(prefix="/api", tags=["settings"], dependencies=[Depends(curre
 # ---- autonomy ----------------------------------------------------------------------------
 class AutonomyOut(BaseModel):
     level: org_settings.Level
+    auto_deploy: bool  # S21, D-055: ai-org deploys itself after a merge
     levels: list[str]
     hard_floor: list[str]  # D-055 items that wait for the founder at every level
+
+
+class AutonomyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    level: org_settings.Level
+    auto_deploy: bool | None = None  # absent: keep the stored value (older pages send level only)
 
 
 def _autonomy_out(value: Autonomy) -> AutonomyOut:
     return AutonomyOut(
         level=value.level,
+        auto_deploy=value.auto_deploy,
         levels=list(org_settings.LEVELS),
         hard_floor=list(governance.HARD_FLOOR_ITEMS),
     )
@@ -41,11 +49,13 @@ def get_autonomy(db: Session = Depends(get_db)) -> AutonomyOut:
 
 @router.put("/settings/autonomy", response_model=AutonomyOut)
 def put_autonomy(
-    body: Autonomy,
+    body: AutonomyIn,
     session: dict[str, str] = Depends(current_session),
     db: Session = Depends(get_db),
 ) -> AutonomyOut:
-    return _autonomy_out(org_settings.put_autonomy(db, body, session["email"]))
+    keep = org_settings.autonomy(db).auto_deploy if body.auto_deploy is None else body.auto_deploy
+    value = Autonomy(level=body.level, auto_deploy=keep)
+    return _autonomy_out(org_settings.put_autonomy(db, value, session["email"]))
 
 
 # ---- budgets -----------------------------------------------------------------------------

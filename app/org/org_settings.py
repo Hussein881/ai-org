@@ -24,6 +24,7 @@ LEVELS: tuple[Level, ...] = ("headless", "risk_gated", "approve_all")
 class Autonomy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     level: Level  # required: a body or stored row without it is invalid, never the loosest level
+    auto_deploy: bool = True  # D-055: ai-org deploys itself after a merge (S21, app/ops/deploy.py)
 
 
 class Budgets(BaseModel):
@@ -80,7 +81,7 @@ def autonomy(db: Session) -> Autonomy:
         return Autonomy.model_validate(raw)
     except ValidationError:
         log.error("stored autonomy setting is invalid: using approve_all")
-        return Autonomy(level="approve_all")  # fail closed
+        return Autonomy(level="approve_all", auto_deploy=False)  # fail closed
 
 
 def budgets(db: Session) -> Budgets:

@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.db.models import Alert, AuditLog, QaReview, Repo, Run, Task
 from app.db.session import engine
 from app.engineering import pipeline, results, sandbox, workspace
+from app.ops import deploy
 from tests.integration.test_engineering import (  # noqa: F401 (eng is a fixture)
     coder,
     coder_calls,
@@ -150,6 +151,19 @@ def test_local_merge_repo_merges_into_main_and_publishes(remote):
     assert g(remote, "rev-parse", "refs/heads/main") == merged
     assert ".lower()" in g(remote, "show", f"{merged}:toy/slug.py")
     assert rows(AuditLog, AuditLog.task_id == code.id, AuditLog.action == "repo.merged")
+    with Session(engine()) as db:
+        assert deploy.load(db) is None  # no deploy hook: nothing owed
+
+
+def test_a_merge_on_a_deploy_hook_repo_requests_a_deploy(remote):
+    rid = add_repo(remote, name="demo-deploy", merge_mode="local-merge", deploy_hook=True)
+    g_, _ = scripted(code=[coder, coder], qa=[qa_reply("pass")])
+    code = to_code_task(g_, request_on(rid))
+    pass_in_two_rounds(g_, code.id)
+    merged = last_run(code.id).result["merged_commit"]
+    with Session(engine()) as db:
+        s = deploy.load(db)
+    assert s is not None and s["state"] == "requested" and s["commit"] == merged
 
 
 def test_a_failed_pr_step_leaves_the_task_completed_and_alerts(remote, monkeypatch):

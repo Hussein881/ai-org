@@ -5,6 +5,7 @@ Backups run during an emergency stop too: they protect data and send nothing out
 Events are the history: `backup.completed|failed`, `restore_test.completed|failed`."""
 
 import logging
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db.models import Alert, Event
-from app.ops import backup, build_log, cli_auth, health
+from app.ops import backup, build_log, cli_auth, deploy, health
 from app.org import alerts
 
 log = logging.getLogger("aiorg.ops")
@@ -38,6 +39,7 @@ class OpsState:
     cli_cache: dict[str, dict[str, Any]] = field(default_factory=dict)  # last status probes
     cli_entries: list[dict[str, Any]] = field(default_factory=list)  # for the post-backup refresh
     build_pos: build_log.LogPosition = field(default_factory=build_log.LogPosition)  # S18
+    deploy_proc: "subprocess.Popen[bytes] | None" = None  # S21: the ai-org deploy child, if any
 
 
 class StepError(Exception):
@@ -357,9 +359,13 @@ def tick(engine: Engine, settings: Settings, state: OpsState, now: datetime | No
             pos.offset, pos.inode = before  # read the same lines again next tick
             raise
 
+    def deploys() -> None:  # S21, D-055: starts or watches an owed ai-org deploy
+        state.deploy_proc = deploy.tick(db, settings, state.deploy_proc)
+
     with Session(engine) as db:
         _guarded(db, "log_rotation", now, rotate)
         _guarded(db, "build_log", now, builds)
+        _guarded(db, "deploy", now, deploys)
         _guarded(db, "health", now, observe)
         ran = _guarded(db, "nightly", now, lambda: nightly(db, engine, settings, now))
         if ran:

@@ -194,7 +194,8 @@ def test_autonomy_api_reads_saves_audits_and_refuses_unknown_levels(org):
     # no level is not "the default level" (the loosest one): it is refused
     assert org.put("/api/settings/autonomy", json={}, headers=h).status_code == 422
     (audit,) = rows(AuditLog, AuditLog.action == "settings.autonomy")
-    assert audit.actor == "f@x.io" and audit.detail["after"] == {"level": "risk_gated"}
+    after = {"level": "risk_gated", "auto_deploy": True}  # S21 added auto_deploy (D-055 default)
+    assert audit.actor == "f@x.io" and audit.detail["after"] == after
 
 
 @pytest.mark.parametrize(
