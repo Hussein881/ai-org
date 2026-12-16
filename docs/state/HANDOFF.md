@@ -4,8 +4,9 @@
 All five tasks are built and targeted-tested. Remaining, in order:
 1. `git checkout slice/S22-context`; e2e: `docker build --network host -t aiorg-e2e-api .`,
    `bash scripts/e2e-stack.sh up --no-build`, run `web/e2e/s22.spec.ts` (never run yet).
-2. Run the changed-file tests once (the big targeted set last ran before the repair-output change).
-3. `/review-slice`; then full pytest + Playwright once; merge to main; TASKS `[x]`; `down` e2e.
+2. `/review-slice` (targeted set: 105 passed on the last code commit). Point the reviewer at the
+   lesson path: model-written text must only reach prompts as untrusted data.
+3. Full pytest + Playwright once; merge to main; TASKS `[x]`; `down` e2e.
 - Note for the record: the 40% repair-prompt target is missed (16% / 1%); report it, don't hide it.
 - Switch back to `main` before exiting (the live worker runs this tree).
 
