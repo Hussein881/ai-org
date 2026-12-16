@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.core import control, effects, tasks
 from app.db.models import AuditLog, Message, QaReview, Run, Task, TaskDependency
-from app.engineering import repos, results, sandbox, workspace
+from app.engineering import context_pack, lessons, repos, results, sandbox, workspace
 from app.engineering.repos import RepoError, RepoSpec
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import (
@@ -352,12 +352,13 @@ def _coder_parts(
     if last is not None and last.verdict == "fail":
         failing = [d for d in last.defects if not _is_backlog(d)]
         defects = "\n".join(f"- {_defect_line(d)}" for d in failing) or "- (none listed)"
+        # S22: the output of a green run tells a repair nothing, so it is only sent when red
+        output = "" if last.tests_passed else f"\nTest output:\n{last.tests_output[-1500:]}"
         extra.append(
             PromptPart(
                 "failure",
                 f"QA rejected your previous attempt (round {last.round}). Fix these defects on "
-                f"the same branch and commit again:\n{defects}\n"
-                f"Test output:\n{last.tests_output[-1500:]}",
+                f"the same branch and commit again:\n{defects}{output}",
                 "founder_private",
                 untrusted=True,
             )
@@ -403,11 +404,12 @@ def _code(db: Session, task: Task, run: Run, gateway: Gateway, s: Settings) -> N
         repo = repos.for_task(db, task.repo_id)
     except RepoError as e:
         raise _Fail(str(e)) from None
+    learned = lessons.active(db, task.repo_id)
     db.rollback()  # never hold row locks across a model call or a test run
     try:
         wd = workspace.ensure_clone(s, task.id, repo)
         sessions = workspace.session_dir(s, task.id)
-        guide = workspace.claude_md(s, repo)
+        guide = context_pack.build(s, repo, learned)  # S22: CLAUDE.md, map, lessons
     except (workspace.WorkspaceError, OSError, ValueError):
         raise _Fail("the task workspace could not be created") from None
     if not resume and not warm and repo.install_cmd:
@@ -686,7 +688,9 @@ def _review_call(
     files = workspace.files_at(s, sha, repo)
     protocol = prompts.resolve(db, "qa", task.id)
     parts = _review_parts(db, task, protocol, mode, scope_diff, tests_out, listed)
+    learned = lessons.active(db, task.repo_id)
     db.rollback()
+    guide = context_pack.build(s, repo, learned)  # S22: the same pack the coder got
     with workspace.review_checkout(s, task.id, sha, repo) as checkout:
         roots = (str(checkout), os.path.realpath(checkout))  # QA's tools show absolute paths
         res = gateway.complete(
@@ -699,7 +703,13 @@ def _review_call(
             max_output_tokens=2000,
             timeout_s=QA_TIMEOUT_S,
             cancelled=_canceller(db, run),
-            workspace=Workspace(str(checkout), QA_TOOLS, QA_MAX_TURNS, writable=False),
+            workspace=Workspace(
+                str(checkout),
+                QA_TOOLS,
+                QA_MAX_TURNS,
+                writable=False,
+                append_system_prompt=guide,
+            ),
             prompt_versions={protocol.key: protocol.version},
         )
     out = _Review(f"{res.provider}:{res.model}"[:80], mode)
@@ -941,6 +951,8 @@ def _record(
     for d in defects:
         if _is_backlog(d):
             _file_backlog(db, task, d)
+    if verdict == "fail" and reviewer != "deterministic":
+        lessons.suggest(db, task, defects)  # S22: recurring defects become coder lessons
     failing = sum(1 for d in defects if not _is_backlog(d))
     short = (sha or "no commit")[:8]
     chain.send(db, CODER, DIRECTOR, "report", f"Round {rnd}: committed {short}.", task_id=task.id)

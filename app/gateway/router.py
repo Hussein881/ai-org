@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import tasks
 from app.gateway import ledger
-from app.gateway.assemble import assemble
+from app.gateway.assemble import assemble, estimate_tokens
 from app.gateway.providers.base import Provider
 from app.gateway.redact import redact, redact_json, redact_text
 from app.gateway.steps import StepBatcher
@@ -45,6 +45,9 @@ log = logging.getLogger("aiorg.gateway")
 # Hard floor, independent of the YAML: what each provider class may ever receive.
 FLOOR_PUBLIC_ONLY = PUBLIC_ONLY
 BUILD_PAUSE_RETRY = timedelta(minutes=15)
+STABLE_KINDS = ("constitution", "role_card", "policy")  # S22: the cacheable prefix
+CACHING_PROVIDER = "anthropic_api"  # the only one we send cache_control to
+PACK_KIND = "context_pack"  # ledger name for the appended repository context
 # Connect failures never reached the provider; these statuses are the provider saying "try again".
 RETRYABLE_KINDS = frozenset({"http_500", "http_502", "http_503", "http_529"})
 
@@ -186,7 +189,16 @@ class Gateway:
         for p in prompt_parts:
             if p.data_class != "secret":
                 effective = max_class(effective, p.data_class)
-        prompt = redact_text(assemble(parts, budget_hint or self.policy.cap_for(role)))
+        cap = budget_hint or self.policy.cap_for(role)
+        prompt = redact_text(assemble(parts, cap))
+        # S22: the stable leading blocks, and what each part kind adds to the prompt
+        prefix = redact_text(assemble([p for p in parts if p.kind in STABLE_KINDS], cap))
+        prefix_len = len(prefix) if prompt.startswith(prefix) else 0
+        sizes: dict[str, int] = {}
+        for p in parts:
+            sizes[p.kind] = sizes.get(p.kind, 0) + estimate_tokens(p.text)
+        if workspace is not None and workspace.append_system_prompt:
+            sizes[PACK_KIND] = estimate_tokens(workspace.append_system_prompt)
         if schema is not None and redact_json(schema) != schema:  # decoded keys and values
             raise DataClassRefused("schema contains secret-looking content")
         ref = task_ref or TaskRef()
@@ -249,6 +261,8 @@ class Gateway:
                 cancelled,
                 workspace,
                 prompt_versions,
+                sizes,
+                prefix_len,
             )
             if isinstance(outcome, Result):
                 return outcome
@@ -316,6 +330,8 @@ class Gateway:
         cancelled: Callable[[], bool],
         workspace: Workspace | None = None,
         prompt_versions: dict[str, int] | None = None,
+        prompt_sizes: dict[str, int] | None = None,
+        prefix_len: int = 0,
     ) -> Result | tuple[str, datetime | None, bool]:
         """A Result, or (kind, reset, maybe_sent). kind: blocked, retryable, failed, malformed,
         halted."""
@@ -336,6 +352,8 @@ class Gateway:
                 prompt,
                 max_out,
                 prompt_versions=prompt_versions,
+                prompt_parts=prompt_sizes,
+                cached=provider == CACHING_PROVIDER and prefix_len > 0,
             )
             if isinstance(got, ledger.Blocked):
                 return "blocked", got.resets_at, False
@@ -366,6 +384,7 @@ class Gateway:
                     max_output_tokens=max_out,
                     workspace=workspace,
                     on_step=batcher.add,
+                    cache_prefix_len=prefix_len,
                 )
             )
         except RateLimited as e:
@@ -412,15 +431,21 @@ class Gateway:
             and info.price_in is not None
             and info.price_out is not None
         ):
-            cost = (
-                Decimal(str(info.price_in)) * resp.input_tokens
-                + Decimal(str(info.price_out)) * resp.output_tokens
-            ) / Decimal(1_000_000)
+            cost = ledger.actual_cost(
+                info.price_in,
+                info.price_out,
+                resp.input_tokens,
+                resp.output_tokens,
+                resp.cache_read_tokens,
+                resp.cache_write_tokens,
+            )
         done(
             outcome="ok",
             input_tokens=resp.input_tokens,
             output_tokens=resp.output_tokens,
             cost_usd=cost,
+            cache_read_tokens=resp.cache_read_tokens,
+            cache_write_tokens=resp.cache_write_tokens,
         )
         text, redactions = redact(resp.text)
         return Result(

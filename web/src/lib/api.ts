@@ -53,6 +53,7 @@ export type ActivityFilter ={ role?: string; task?: string; kind?: string; sever
 export type Deliberation = components['schemas']['DeliberationOut']
 export type PlanBody = components['schemas']['PlanBody']
 export type CosEffectiveness = components['schemas']['EffectivenessOut']
+export type ContextUsage = components['schemas']['ContextOut']
 export type PointRating = 'up' | 'down'
 
 export class ApiError extends Error {
@@ -132,6 +133,7 @@ export const api = {
   buildRuns: () => request<BuildRun[]>('/api/activity/builds'),
   usage: () => request<UsageOut>('/api/usage'),
   cosEffectiveness: () => request<CosEffectiveness>('/api/usage/cos'),
+  contextUsage: () => request<ContextUsage>('/api/usage/context'),
   deliberation: (taskId: string) => request<Deliberation | null>(`/api/tasks/${encodeURIComponent(taskId)}/deliberation`),
   ratePoint: (id: string, round: number, point: number, rating: PointRating | null) =>
     request<Deliberation>(`/api/deliberations/${encodeURIComponent(id)}/rating`, {

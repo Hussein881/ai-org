@@ -29,6 +29,8 @@ def counts_toward_limits() -> Any:
 
 
 REQUEST_OVERHEAD_TOKENS = 256
+CACHE_WRITE_RATE = Decimal("1.25")
+CACHE_READ_RATE = Decimal("0.1")
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,7 @@ def window_usage(
 
 
 def upper_bound_cost(
-    pp: ProviderPolicy, model: str, prompt: str, max_output_tokens: int
+    pp: ProviderPolicy, model: str, prompt: str, max_output_tokens: int, cached: bool = False
 ) -> Decimal | None:
     info = pp.models[model]
     if pp.pricing_basis != "api" or info.price_in is None or info.price_out is None:
@@ -112,9 +114,31 @@ def upper_bound_cost(
     in_tokens = (
         len(prompt.encode()) + REQUEST_OVERHEAD_TOKENS
     )  # bytes >= tokens for any tokenizer: a safe upper bound
-    return (
-        Decimal(str(info.price_in)) * in_tokens + Decimal(str(info.price_out)) * max_output_tokens
-    ) / Decimal(1_000_000)
+    # a request that asks for caching may bill its input at the cache-write rate
+    price_in = Decimal(str(info.price_in)) * (CACHE_WRITE_RATE if cached else 1)
+    return (price_in * in_tokens + Decimal(str(info.price_out)) * max_output_tokens) / Decimal(
+        1_000_000
+    )
+
+
+def actual_cost(
+    price_in: float,
+    price_out: float,
+    input_tokens: int,
+    output_tokens: int,
+    cache_read_tokens: int | None = None,
+    cache_write_tokens: int | None = None,
+) -> Decimal:
+    """`input_tokens` is the uncached input; cache reads and writes are billed at their own
+    multiple of the input price (5-minute cache)."""
+    billed_in = (
+        input_tokens
+        + CACHE_READ_RATE * (cache_read_tokens or 0)
+        + CACHE_WRITE_RATE * (cache_write_tokens or 0)
+    )
+    return (Decimal(str(price_in)) * billed_in + Decimal(str(price_out)) * output_tokens) / Decimal(
+        1_000_000
+    )
 
 
 @dataclass(frozen=True)
@@ -136,6 +160,8 @@ def reserve(
     prompt: str,
     max_output_tokens: int,
     prompt_versions: dict[str, int] | None = None,
+    prompt_parts: dict[str, int] | None = None,
+    cached: bool = False,
 ) -> str | Blocked:
     """Check block + limits and insert a `reserved` row in one transaction under a row lock."""
     pp = policy.providers[provider]
@@ -150,7 +176,7 @@ def reserve(
     if quota.blocked_until and quota.blocked_until > now:
         db.rollback()
         return Blocked("rate_limited", quota.blocked_until)
-    bound = upper_bound_cost(pp, model, prompt, max_output_tokens)
+    bound = upper_bound_cost(pp, model, prompt, max_output_tokens, cached)
     for lim in pp.limits:
         if lim.model and lim.model != model:
             continue
@@ -177,6 +203,7 @@ def reserve(
         reserved_at=now,
         reserved_cost_usd=bound,
         prompt_versions=dict(prompt_versions) if prompt_versions else None,
+        prompt_parts=dict(prompt_parts) if prompt_parts else None,
     )
     db.add(row)
     db.flush()
@@ -214,6 +241,8 @@ def finalize(
     cost_usd: Decimal | None = None,
     error_kind: str | None = None,
     event_payload: dict[str, object] | None = None,
+    cache_read_tokens: int | None = None,
+    cache_write_tokens: int | None = None,
 ) -> None:
     row = db.get(ModelUsage, usage_id, with_for_update=True)
     if row is None:
@@ -221,6 +250,7 @@ def finalize(
     row.outcome, row.finished_at, row.latency_ms = outcome, now, latency_ms
     row.input_tokens, row.output_tokens, row.cost_usd = input_tokens, output_tokens, cost_usd
     row.error_kind = error_kind
+    row.cache_read_tokens, row.cache_write_tokens = cache_read_tokens, cache_write_tokens
     payload = {
         "provider": row.provider,
         "model": row.model,

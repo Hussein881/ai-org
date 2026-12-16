@@ -310,7 +310,7 @@ Scope note: keep it the smallest version that works. ai-org is the only repo see
 **Acceptance:** isolation tests (no other task's branch reachable; deploy key readable only by the push step); install-step network allowlist test; a PR against a local bare "remote" fixture; the importer on today's TASKS.md; auto-deploy rollback on a forced failing health check (rehearsal env); one live smoke test on a throwaway repo, marked live.
 **What you'll see:** Tasks > New > pick a repository; the run ends with a PR link or a merged commit (ai-org deploys itself and shows it on Health).
 
-### S22: Context engineering `[ ]`
+### S22: Context engineering `[~]`
 Tier **T1** · Model `sonnet` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S21
 Read: plan §H6; `app/gateway/assemble.py`, `app/gateway/providers/live.py`, `app/gateway/ledger.py`, `app/engineering/pipeline.py`, `CLAUDE.md`, `docs/DECISIONS.md` headers only (code)
 Skills: TDD · review K2 · finish K18

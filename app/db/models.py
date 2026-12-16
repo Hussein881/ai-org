@@ -308,6 +308,10 @@ class ModelUsage(_Row, Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # S17: {prompt key: version} of the prompts-as-data texts this call used
     prompt_versions: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
+    # S22: `input_tokens` is the uncached part; {part kind: estimated tokens} of what was sent
+    cache_read_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cache_write_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prompt_parts: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
 
 
 class PromptVersion(_Row, Base):

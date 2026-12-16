@@ -12,6 +12,7 @@ from app.api.auth import current_session
 from app.core.state import InvalidTransitionError
 from app.db.models import Approval, Plan
 from app.db.session import get_db
+from app.engineering import lessons
 from app.org import departments, planning, weekly
 
 router = APIRouter(
@@ -135,13 +136,16 @@ def decide(
                 db, approval_id, body.decision, body.reason, session["email"]
             )
             return _out(approval, None)
+        if found is not None and found.kind == lessons.KIND:  # S22: a suggested coder lesson
+            approval = lessons.decide(db, approval_id, body.decision, body.reason, session["email"])
+            return _out(approval, None)
         if found is not None and found.kind == "department":  # S12: register a department
             approval = departments.decide(
                 db, approval_id, body.decision, body.reason, session["email"]
             )
             return _out(approval, None)
         approval = planning.decide(db, approval_id, body.decision, body.reason, session["email"])
-    except (weekly.NotPending, departments.NotPending):
+    except (weekly.NotPending, departments.NotPending, lessons.NotPending):
         raise HTTPException(409, "This has already been decided") from None
     except LookupError:
         raise HTTPException(404, "Approval not found") from None
