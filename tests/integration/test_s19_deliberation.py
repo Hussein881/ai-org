@@ -4,6 +4,7 @@ claude_cli, the CoS on codex_cli (its fallback, claude_cli:sonnet, is "same-vend
 
 import dataclasses
 import json
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -145,7 +146,8 @@ def test_the_cos_prompt_holds_the_request_and_the_draft_only(org):
     (call,) = provs["codex_cli"].calls
     assert "Make the README shorter." in call.prompt and "Step b" in call.prompt
     assert "Allowed assignees" not in call.prompt and "You are the CEO" not in call.prompt
-    assert call.timeout_s == deliberation.COS_TIMEOUT_S == 120.0
+    # what is left of the 120 s budget when the call starts
+    assert deliberation.COS_TIMEOUT_S == 120.0 and 110.0 < call.timeout_s <= 120.0
 
 
 def test_codex_calls_are_in_the_ledger_with_their_prompt_versions(org):
@@ -210,6 +212,22 @@ def test_the_120_second_budget_covers_the_fallback(org, monkeypatch):
     assert provs["codex_cli"].calls == [] and len(provs["claude_cli"].calls) == 1
 
 
+def test_the_fallback_gets_only_what_is_left_of_the_budget(org, monkeypatch):
+    real, spent = time.monotonic, [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: real() + spent[0])
+
+    def slow_failure(req):  # Codex fails after 100 s, but not with a timeout
+        spent[0] += 100.0
+        raise ProviderError("cli_error")
+
+    tid = request_task()
+    g, provs = talk(claude=[plan_json(), critique(pt()), final_json([mk(1)])], codex=[slow_failure])
+    run_next(g, tid)
+    assert the_talk().cos_vendor == "same-vendor"
+    fallback = provs["claude_cli"].calls[1]
+    assert fallback.model == "sonnet" and 0 < fallback.timeout_s <= 20.0
+
+
 def test_cos_quota_falls_back_to_the_same_vendor_label(org):
     tid = request_task()
     g, provs = talk(
@@ -221,6 +239,9 @@ def test_cos_quota_falls_back_to_the_same_vendor_label(org):
     assert (d.status, d.cos_vendor) == ("reviewed", "same-vendor")
     assert [c["provider"] for c in d.calls] == ["claude_cli", "claude_cli", "claude_cli"]
     assert [c.model for c in provs["claude_cli"].calls] == ["opus", "sonnet", "opus"]
+    # the rate-limited Codex row is in the ledger, but Codex never answered: not a Codex call
+    assert len(rows(ModelUsage, ModelUsage.provider == "codex_cli")) == 1
+    assert deliberation.effectiveness(Session(engine()))["codex_calls"] == 0
 
 
 def test_cos_quota_everywhere_stamps_the_draft_alone(org):

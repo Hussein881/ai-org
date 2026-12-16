@@ -370,8 +370,10 @@ def complete(
     versions: dict[str, int],
     cancelled: Callable[[], bool],
     timeout_s: float = 300.0,
+    deadline: float | None = None,
 ) -> Result:
-    """One planning model call on an allowed route; the reply's provider is checked."""
+    """One planning model call on an allowed route; the reply's provider is checked.
+    `deadline` (time.monotonic()) caps every attempt including fallbacks."""
     # declared as the highest class of any part: the gateway refuses a secret task outright
     declared = reduce(max_class, (p.data_class for p in parts))
     db.rollback()  # never hold a transaction open across a model call
@@ -386,6 +388,7 @@ def complete(
         timeout_s=timeout_s,
         cancelled=cancelled,
         prompt_versions=versions,
+        deadline=deadline,
     )
     check_reply(gateway, role, purpose, res)
     return res

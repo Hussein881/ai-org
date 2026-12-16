@@ -128,6 +128,7 @@ class _Run:
         versions: dict[str, int],
         timeout_s: float = 300.0,
         cancelled: Callable[[], bool] | None = None,
+        deadline: float | None = None,
     ) -> Result:
         entry: dict[str, Any] = {"step": step, "round": rnd, "ok": False, "ms": 0}
         self.calls.append(entry)
@@ -143,6 +144,7 @@ class _Run:
                 versions,
                 cancelled or self.cancelled,
                 timeout_s,
+                deadline,
             )
         finally:
             entry["ms"] = int((time.monotonic() - started) * 1000)
@@ -182,8 +184,8 @@ class _Run:
         deadline = time.monotonic() + COS_TIMEOUT_S
         timed_out = [False]
 
-        def stop() -> bool:  # the 120 s budget covers a fallback attempt too
-            if time.monotonic() > deadline:
+        def stop() -> bool:  # the 120 s budget covers a fallback attempt too (see `deadline`)
+            if time.monotonic() >= deadline:
                 timed_out[0] = True
                 return True
             return self.cancelled()
@@ -195,12 +197,21 @@ class _Run:
         versions = {self.cos_prompt.key: self.cos_prompt.version}
         try:
             res = self._call(
-                "critique", rnd, COS_ROLE, COS_PURPOSE, parts, versions, COS_TIMEOUT_S, stop
+                "critique",
+                rnd,
+                COS_ROLE,
+                COS_PURPOSE,
+                parts,
+                versions,
+                COS_TIMEOUT_S,
+                stop,
+                deadline,
             )
         except Queued:
             raise _NotReviewed("quota") from None
         except Halted:
-            raise _NotReviewed("timeout" if timed_out[0] else "cancelled") from None
+            late = timed_out[0] or time.monotonic() >= deadline
+            raise _NotReviewed("timeout" if late else "cancelled") from None
         except WrongProvider:
             raise _NotReviewed("unreadable") from None
         except GatewayError:
@@ -498,6 +509,8 @@ def effectiveness(
         ModelUsage.provider == CODEX,
         ModelUsage.role == COS_ROLE,
         ModelUsage.purpose == COS_PURPOSE,
+        # calls Codex answered (readable or not); rate-limited, halted and failed rows don't count
+        ModelUsage.outcome.in_(("ok", "malformed")),
     )
     if start is not None:
         q, usage = (

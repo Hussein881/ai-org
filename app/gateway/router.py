@@ -160,8 +160,11 @@ class Gateway:
         cancelled: Callable[[], bool] = lambda: False,
         workspace: Workspace | None = None,
         prompt_versions: dict[str, int] | None = None,
+        deadline: float | None = None,
     ) -> Result:
-        """`prompt_versions` ({prompt key: version}, S17) is stored on each ledger row."""
+        """`prompt_versions` ({prompt key: version}, S17) is stored on each ledger row.
+        `deadline` (time.monotonic()) caps the whole call: each attempt gets at most the time
+        left, so a fallback never restarts the budget (S19)."""
         declared = check_class(data_class)
         if workspace is not None and role != CODER_ROLE:
             raise WorkspaceRefused(f"role {role!r} may not use tools or a work directory")
@@ -224,6 +227,11 @@ class Gateway:
                 skipped += 1
                 resets.append(self.clock() + BUILD_PAUSE_RETRY)  # paused: queue, not fail
                 continue
+            attempt_s = timeout_s
+            if deadline is not None:
+                attempt_s = min(timeout_s, deadline - time.monotonic())
+                if attempt_s <= 0:
+                    raise Halted(sent=maybe_sent)
             outcome = self._attempt(
                 prov,
                 provider,
@@ -234,7 +242,7 @@ class Gateway:
                 prompt,
                 schema,
                 max_output_tokens,
-                timeout_s,
+                attempt_s,
                 cancelled,
                 workspace,
                 prompt_versions,
