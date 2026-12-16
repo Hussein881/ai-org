@@ -2,8 +2,9 @@
 
 A lesson is an `approvals` row of kind `lesson`: added already approved in headless mode, else it
 waits in the founder's queue. Its text comes from a model's review, so it is kept to one short,
-sanitized, redacted line. One row per (repository, fingerprint), whatever its status: a rejected
-lesson is never suggested again.
+sanitized, redacted line, and it reaches a model only as untrusted prompt data, never as system
+prompt (`context_pack.lessons_parts`). One row per (repository, fingerprint), whatever its status:
+a rejected lesson is never suggested again.
 """
 
 from collections.abc import Sequence

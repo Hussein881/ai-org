@@ -333,6 +333,7 @@ def _coder_parts(
     full = [
         PromptPart("policy", protocol.text, "public"),
         PromptPart("task", _card(db, task), "founder_private", untrusted=True),
+        *context_pack.lessons_parts(lessons.active(db, task.repo_id)),
     ]
     extra: list[PromptPart] = []
     qa = answers(db, task)
@@ -404,12 +405,11 @@ def _code(db: Session, task: Task, run: Run, gateway: Gateway, s: Settings) -> N
         repo = repos.for_task(db, task.repo_id)
     except RepoError as e:
         raise _Fail(str(e)) from None
-    learned = lessons.active(db, task.repo_id)
     db.rollback()  # never hold row locks across a model call or a test run
     try:
         wd = workspace.ensure_clone(s, task.id, repo)
         sessions = workspace.session_dir(s, task.id)
-        guide = context_pack.build(s, repo, learned)  # S22: CLAUDE.md, map, lessons
+        guide = context_pack.build(s, repo)  # S22: CLAUDE.md and the repository map
     except (workspace.WorkspaceError, OSError, ValueError):
         raise _Fail("the task workspace could not be created") from None
     if not resume and not warm and repo.install_cmd:
@@ -688,9 +688,9 @@ def _review_call(
     files = workspace.files_at(s, sha, repo)
     protocol = prompts.resolve(db, "qa", task.id)
     parts = _review_parts(db, task, protocol, mode, scope_diff, tests_out, listed)
-    learned = lessons.active(db, task.repo_id)
+    parts += context_pack.lessons_parts(lessons.active(db, task.repo_id))
     db.rollback()
-    guide = context_pack.build(s, repo, learned)  # S22: the same pack the coder got
+    guide = context_pack.build(s, repo)  # S22: the same pack the coder got
     with workspace.review_checkout(s, task.id, sha, repo) as checkout:
         roots = (str(checkout), os.path.realpath(checkout))  # QA's tools show absolute paths
         res = gateway.complete(

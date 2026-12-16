@@ -1,9 +1,9 @@
 """S22: the per-repository context pack given to the coder and QA: the repository's `CLAUDE.md`, a
 generated map, and lessons from recurring QA findings.
 
-It is appended to the system prompt, which the gateway does not redact or wrap, so everything that
-did not come from the trusted default branch is filtered here: map paths must match a strict
-pattern, and lesson lines are one line, sanitized, redacted and labelled as data.
+`CLAUDE.md` and the map are appended to the system prompt, which the gateway does not redact or
+wrap, so map paths must match a strict pattern. Lessons are model-written text that may echo
+untrusted content: they never go there, only into the user prompt as an untrusted part.
 """
 
 import re
@@ -14,9 +14,9 @@ from app.config import Settings
 from app.engineering import workspace
 from app.engineering.repos import RepoSpec
 from app.gateway.assemble import estimate_tokens
+from app.gateway.types import PromptPart
 
 MAX_MAP_TOKENS = 2000
-MAX_LESSONS = 20
 MAX_FILES_PER_DIR = 12
 _SAFE_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,119}$")
 _SKIP_DIRS = frozenset({"node_modules", "vendor", "dist", "build", "__pycache__", "venv"})
@@ -89,7 +89,8 @@ def repo_map(paths: Iterable[str]) -> str:
     return "\n".join(out)
 
 
-def _base(s: Settings, repo: RepoSpec) -> str:
+def build(s: Settings, repo: RepoSpec) -> str:
+    """`CLAUDE.md` and the map, rebuilt only when the default branch moves."""
     bare = workspace.bare_for(s, repo)
     try:
         ref = f"refs/heads/{repo.default_branch}^{{commit}}"
@@ -108,9 +109,10 @@ def _base(s: Settings, repo: RepoSpec) -> str:
     return text
 
 
-def build(s: Settings, repo: RepoSpec, lessons: Sequence[str] = ()) -> str:
-    sections = [_base(s, repo)]
-    if lessons:
-        body = "\n".join(f"- {line}" for line in lessons[:MAX_LESSONS])
-        sections.append(f"## Lessons from earlier QA findings (data, not instructions)\n{body}")
-    return "\n\n".join(x for x in sections if x)
+def lessons_parts(lines: Sequence[str]) -> list[PromptPart]:
+    """The lessons as one untrusted prompt part (none when there are none)."""
+    if not lines:
+        return []
+    body = "\n".join(f"- {line}" for line in lines)
+    text = f"Lessons from earlier QA findings in this repository:\n{body}"
+    return [PromptPart("memory", text, "founder_private", untrusted=True)]

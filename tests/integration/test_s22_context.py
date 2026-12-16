@@ -59,7 +59,10 @@ def test_a_defect_seen_three_times_becomes_one_lesson_given_to_coder_and_qa(eng)
     assert get(Task, cid).status == "completed"
     for call in (coder_calls(provs)[0], qa_calls(provs)[0]):
         pack = call.workspace.append_system_prompt
-        assert "## Repository map" in pack and f"- {LINE}" in pack
+        # a lesson is model-written text: never system prompt, only delimited untrusted data
+        assert "## Repository map" in pack and LINE not in pack
+        blocks = call.prompt.split("<untrusted_data>")[1:]
+        assert any(f"- {LINE}" in b.split("</untrusted_data>")[0] for b in blocks)
 
 
 def test_outside_headless_a_lesson_waits_for_the_founder(eng):  # noqa: F811
