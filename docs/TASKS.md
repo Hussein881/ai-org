@@ -310,15 +310,15 @@ Scope note: keep it the smallest version that works. ai-org is the only repo see
 **Acceptance:** isolation tests (no other task's branch reachable; deploy key readable only by the push step); install-step network allowlist test; a PR against a local bare "remote" fixture; the importer on today's TASKS.md; auto-deploy rollback on a forced failing health check (rehearsal env); one live smoke test on a throwaway repo, marked live.
 **What you'll see:** Tasks > New > pick a repository; the run ends with a PR link or a merged commit (ai-org deploys itself and shows it on Health).
 
-### S22: Context engineering `[~]`
+### S22: Context engineering `[x]`
 Tier **T1** · Model `sonnet` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S21
 Read: plan §H6; `app/gateway/assemble.py`, `app/gateway/providers/live.py`, `app/gateway/ledger.py`, `app/engineering/pipeline.py`, `CLAUDE.md`, `docs/DECISIONS.md` headers only (code)
 Skills: TDD · review K2 · finish K18
-- [ ] Prompt caching on `anthropic_api`: `cache_control` at the end of the constitution/role_card/policy prefix; cache read/write tokens in the ledger.
-- [ ] Repo context pack: the repo's `CLAUDE.md` + a generated map (at most 2k tokens: modules, entry points, test layout) + lessons (at most 20 lines); rebuilt only when the default branch moves; given to the coder and QA.
-- [ ] Lessons: QA defect fingerprints seen 3 or more times become lesson suggestions; added automatically in headless mode, otherwise listed for approval.
-- [ ] Ledger logs prompt tokens per part kind; the estimator is tuned against real counts; a "Context" card on Usage shows average prompt size per role, cache hit rate and the top contributors.
-- [ ] Trim `CLAUDE.md` to standing rules only (move D-042 and history notes into DECISIONS references). Do not change any rule's meaning.
+- [x] Prompt caching on `anthropic_api`: `cache_control` at the end of the constitution/role_card/policy prefix; cache read/write tokens in the ledger.
+- [x] Repo context pack: the repo's `CLAUDE.md` + a generated map (at most 2k tokens: modules, entry points, test layout) + lessons (at most 20 lines); rebuilt only when the default branch moves; given to the coder and QA.
+- [x] Lessons: QA defect fingerprints seen 3 or more times become lesson suggestions; added automatically in headless mode, otherwise listed for approval.
+- [x] Ledger logs prompt tokens per part kind; the estimator is tuned against real counts; a "Context" card on Usage shows average prompt size per role, cache hit rate and the top contributors.
+- [x] Trim `CLAUDE.md` to standing rules only (move D-042 and history notes into DECISIONS references). Do not change any rule's meaning.
 **Acceptance:** byte-stable cache prefix snapshot test; ledger cache-token test; map size test; lessons limit + dedup test; Playwright for the Context card. Record the repair-round prompt size vs round 1 (target 40% smaller).
 **What you'll see:** Usage > Context shows prompt sizes and cache hit rate per role.
 
