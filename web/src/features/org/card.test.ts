@@ -4,7 +4,7 @@ import { cardInfo } from './OrgPage'
 import { doingText } from './RoleCard'
 
 const role: Role = { slug: 'ceo', name: 'CEO', department: 'x', reports_to: 'founder', model: 'm', provider: 'p', status: 'idle', version: 1 }
-const act = (extra: Partial<RoleActivity> = {}): RoleActivity => ({ slug: 'ceo', calls_today: 3, last_event_kind: null, last_event_at: null, ...extra })
+const act = (extra: Partial<RoleActivity> = {}): RoleActivity => ({ slug: 'ceo', calls_today: 3, last_event_kind: null, last_event_at: null, state: 'idle', substeps: [], ...extra })
 const task = (id: string, status: string, updated_at: string): Task => ({
   id, title: `task ${id}`, description: '', assignee: 'ceo', status, status_reason: null, created_at: updated_at, updated_at,
 })

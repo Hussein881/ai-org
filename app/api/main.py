@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api import (
+    activity,
     admin,
     approvals,
     auth,
@@ -62,6 +63,7 @@ app.include_router(policies.router)
 app.include_router(departments.router)
 app.include_router(system.router)
 app.include_router(settings_api.router)
+app.include_router(activity.router)
 
 
 @app.get("/api/health", tags=["ops"])

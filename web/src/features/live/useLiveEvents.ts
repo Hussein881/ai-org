@@ -27,9 +27,21 @@ export function useLiveEvents() {
       void qc.invalidateQueries() // anything may have changed before the stream started or while it was down
     }
     es.onerror = () => setConn('reconnecting') // EventSource retries by itself, sending Last-Event-ID
+    // the Activity log and the org cards follow every event; a burst is refetched once
+    let burst: number | undefined
+    const refreshLive = () => {
+      if (burst !== undefined) return
+      burst = window.setTimeout(() => {
+        burst = undefined
+        void qc.invalidateQueries({ queryKey: ['activity'] })
+        void qc.invalidateQueries({ queryKey: ['roles', 'activity'] })
+      }, 400)
+    }
     es.addEventListener('aiorg', (m) => {
       const e = JSON.parse((m as MessageEvent<string>).data) as OrgEvent
       setTicker((t) => [...t.slice(-29), e])
+      refreshLive()
+      if (e.kind === 'run.step') void qc.invalidateQueries({ queryKey: ['task'] })
       if (e.kind === 'usage.recorded') {
         void qc.invalidateQueries({ queryKey: ['usage'] })
         void qc.invalidateQueries({ queryKey: ['role'] })
@@ -60,7 +72,10 @@ export function useLiveEvents() {
         }
       }
     })
-    return () => es.close()
+    return () => {
+      window.clearTimeout(burst)
+      es.close()
+    }
   }, [qc])
 
   return { ticker, conn, pulses }

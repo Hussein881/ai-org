@@ -17,6 +17,27 @@ const TEXT: Record<string, string> = {
   'auth.login': 'signed in',
   'approval.decided': 'decided on a plan',
   'message.rejected': 'had a message refused',
+  'run.started': 'started a run',
+  'run.step': 'used tools',
+  'gateway.queued': 'is waiting for quota',
+  'build.started': 'started a build step',
+  'build.finished': 'finished a build step',
+}
+
+type Step = { tool?: unknown; target?: unknown; ms?: unknown; ok?: unknown }
+
+/** "Edit app/x.py (4.1 s)" for one tool step; a failed one says so. Never shows more than the event holds. */
+export function stepText(s: Step): string {
+  const tool = typeof s.tool === 'string' ? s.tool : 'tool'
+  const target = typeof s.target === 'string' && s.target ? ` ${s.target}` : ''
+  const bits = [...(typeof s.ms === 'number' ? [`${(s.ms / 1000).toFixed(1)} s`] : []), s.ok === false ? 'failed' : 'ok']
+  return `${tool}${target} (${bits.join(', ')})`
+}
+
+/** The steps of a `run.step` event, in order (empty for anything else or a malformed payload). */
+export function stepsOf(payload: Record<string, unknown>): string[] {
+  const steps = payload.steps
+  return Array.isArray(steps) ? steps.filter((s): s is Step => typeof s === 'object' && s !== null).map(stepText) : []
 }
 
 /** Plain-language line for an org event (actor first). Unknown kinds fall back to the raw kind. */

@@ -11,10 +11,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core import tasks
 from app.gateway import ledger
 from app.gateway.assemble import assemble
 from app.gateway.providers.base import Provider
 from app.gateway.redact import redact, redact_json, redact_text
+from app.gateway.steps import StepBatcher
 from app.gateway.types import (
     CODER_ROLE,
     AllRoutesFailed,
@@ -249,6 +251,30 @@ class Gateway:
             malformed=malformed,
         )
 
+    def _step_writer(
+        self, role: str, provider: str, ref: TaskRef
+    ) -> Callable[[list[dict[str, Any]], int], None]:
+        """One `run.step` event per batch (S18). Steps hold paths and short commands of the
+        founder's work, so the event is founder_private."""
+
+        def write(steps: list[dict[str, Any]], dropped: int) -> None:
+            payload: dict[str, Any] = {"role": role, "provider": provider, "steps": steps}
+            if dropped:
+                payload["dropped"] = dropped
+            with self.sf() as db:
+                tasks.emit(
+                    db,
+                    "run.step",
+                    role,
+                    task_id=ref.task_id,
+                    run_id=ref.run_id,
+                    payload=payload,
+                    data_class="founder_private",
+                )
+                db.commit()
+
+        return write
+
     def _attempt(
         self,
         prov: Provider,
@@ -303,6 +329,7 @@ class Gateway:
         if self.halted() or cancelled():  # last gate before anything leaves this machine
             done(outcome="error", error_kind=ledger.HALTED, cost_usd=Decimal(0))
             return "halted", None, False
+        batcher = StepBatcher(self._step_writer(role, provider, ref))
         try:
             resp: ProviderResponse = prov.call(
                 ProviderRequest(
@@ -312,6 +339,7 @@ class Gateway:
                     timeout_s=timeout_s,
                     max_output_tokens=max_out,
                     workspace=workspace,
+                    on_step=batcher.add,
                 )
             )
         except RateLimited as e:
@@ -347,6 +375,8 @@ class Gateway:
             log.error("provider %s crashed: %s", provider, type(e).__name__)
             done(outcome="error", error_kind="provider_crash")
             return "failed", None, True
+        finally:
+            batcher.close()  # sends what is still waiting; a no-op when nothing streamed
         cost: Decimal | None = None
         if pp.pricing_basis != "api":
             cost = Decimal(0)

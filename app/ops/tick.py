@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db.models import Alert, Event
-from app.ops import backup, cli_auth, health
+from app.ops import backup, build_log, cli_auth, health
 from app.org import alerts
 
 log = logging.getLogger("aiorg.ops")
@@ -37,6 +37,7 @@ class OpsState:
     cli_watch: bool = False  # S16: the worker turns it on; tests and the e2e stack leave it off
     cli_cache: dict[str, dict[str, Any]] = field(default_factory=dict)  # last status probes
     cli_entries: list[dict[str, Any]] = field(default_factory=list)  # for the post-backup refresh
+    build_pos: build_log.LogPosition = field(default_factory=build_log.LogPosition)  # S18
 
 
 class StepError(Exception):
@@ -271,6 +272,7 @@ STEP_TITLES = {
     "log_rotation": "Log rotation failed",
     "health": "Health snapshot failed",
     "nightly": "Backup step failed",
+    "build_log": "Reading the build runner log failed",
 }
 
 
@@ -345,8 +347,19 @@ def tick(engine: Engine, settings: Settings, state: OpsState, now: datetime | No
         health.store(db, snap)
         db.commit()
 
+    def builds() -> None:
+        pos = state.build_pos
+        before = (pos.offset, pos.inode)
+        try:
+            if build_log.sync(db, log_dir, pos):
+                db.commit()
+        except Exception:
+            pos.offset, pos.inode = before  # read the same lines again next tick
+            raise
+
     with Session(engine) as db:
         _guarded(db, "log_rotation", now, rotate)
+        _guarded(db, "build_log", now, builds)
         _guarded(db, "health", now, observe)
         ran = _guarded(db, "nightly", now, lambda: nightly(db, engine, settings, now))
         if ran:

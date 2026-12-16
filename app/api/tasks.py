@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import current_session
 from app.core import control, deps, effects, state, tasks
-from app.db.models import Event, Plan, QaReview, Task
+from app.db.models import Event, ModelUsage, Plan, QaReview, Run, Task
 from app.db.session import engine, get_db
 from app.engineering import pipeline, workspace
 
@@ -47,6 +47,7 @@ class EventOut(BaseModel):
     kind: str
     actor: str
     task_id: str | None
+    run_id: str | None = None
     payload: dict[str, Any]
     created_at: datetime
 
@@ -86,12 +87,36 @@ class EngineeringOut(BaseModel):
     rounds: list[QaRoundOut]  # QA reviews, oldest first
 
 
+class SegmentOut(BaseModel):
+    """S18: one model call of a run, for the timeline strip."""
+
+    role: str
+    purpose: str
+    provider: str
+    model: str
+    started_at: datetime
+    latency_ms: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+    outcome: str
+
+
+class RunOut(BaseModel):
+    id: str
+    attempt: int
+    status: str
+    started_at: datetime
+    finished_at: datetime | None
+    segments: list[SegmentOut]
+
+
 class TaskDetail(TaskOut):
     check_record: dict[str, Any] | None
     events: list[EventOut]
     engineering: EngineeringOut | None = None
     # S17: founder | headless | risk_gated, when the task's plan is approved (None otherwise)
     plan_approval: str | None = None
+    runs: list[RunOut] = []  # S18: oldest first
 
 
 FOUNDER_TARGETS = {"cancelled", "ready"}  # running/verifying/completed belong to workers
@@ -142,6 +167,42 @@ def _engineering(db: Session, task: Task) -> EngineeringOut | None:
     )
 
 
+def _runs(db: Session, task: Task) -> list[RunOut]:
+    runs = list(db.scalars(select(Run).where(Run.task_id == task.id).order_by(Run.started_at)))
+    calls: dict[str, list[ModelUsage]] = {r.id: [] for r in runs}
+    if runs:
+        for u in db.scalars(
+            select(ModelUsage)
+            .where(ModelUsage.run_id.in_(list(calls)))
+            .order_by(ModelUsage.reserved_at)
+        ):
+            calls[str(u.run_id)].append(u)
+    return [
+        RunOut(
+            id=r.id,
+            attempt=r.attempt,
+            status=r.status,
+            started_at=r.started_at,
+            finished_at=r.finished_at,
+            segments=[
+                SegmentOut(
+                    role=u.role,
+                    purpose=u.purpose,
+                    provider=u.provider,
+                    model=u.model,
+                    started_at=u.reserved_at,
+                    latency_ms=u.latency_ms,
+                    input_tokens=u.input_tokens,
+                    output_tokens=u.output_tokens,
+                    outcome=u.outcome,
+                )
+                for u in calls[r.id]
+            ],
+        )
+        for r in runs
+    ]
+
+
 @router.post("/tasks", response_model=TaskOut, status_code=201)
 def create_task(
     body: TaskIn, session: dict[str, str] = Depends(current_session), db: Session = Depends(get_db)
@@ -182,6 +243,7 @@ def get_task(task_id: str, db: Session = Depends(get_db)) -> TaskDetail:
         events=[_event_out(e) for e in events],
         engineering=_engineering(db, task),
         plan_approval=plan.approval_mode if approved and plan is not None else None,
+        runs=_runs(db, task),
     )
 
 

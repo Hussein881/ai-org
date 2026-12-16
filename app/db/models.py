@@ -276,6 +276,20 @@ class PromptVersion(_Row, Base):
     actor: Mapped[str] = mapped_column(String(255))
 
 
+class BuildRun(_Row, Base):
+    """S18: one start..end of a slice in the build runner, read from its log (the runner script is
+    root-installed and cannot write to the database itself)."""
+
+    __tablename__ = "build_runs"
+    __table_args__ = (UniqueConstraint("slice_id", "started_at"),)
+    slice_id: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(16), default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rc: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    outcome: Mapped[str] = mapped_column(String(48), default="running")  # running | the status
+
+
 class ProviderQuota(_Row, Base):
     __tablename__ = "provider_quota"
     provider: Mapped[str] = mapped_column(String(32), unique=True)

@@ -59,7 +59,7 @@ export const seedHealth = (cliAuth: object[] = []) => {
   )
 }
 
-const sql = (statement: string) => {
+export const sql = (statement: string) => {
   execFileSync('docker', ['exec', 'aiorg-e2e-postgres-1', 'psql', '-U', 'aiorg', '-d', 'aiorg', '-qc', statement])
 }
 

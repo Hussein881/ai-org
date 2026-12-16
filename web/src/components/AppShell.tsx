@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import {
+  Activity,
   Bell,
   Building2,
   CalendarCheck,
@@ -44,6 +45,7 @@ type NavItem = { to: string; label: string; icon: LucideIcon; exact?: boolean }
 const NAV: NavItem[] = [
   { to: '/', label: 'Today', icon: House, exact: true },
   { to: '/org', label: 'Org chart', icon: Network },
+  { to: '/activity', label: 'Activity', icon: Activity },
   { to: '/tasks', label: 'Tasks', icon: ListChecks },
   { to: '/approvals', label: 'Approvals', icon: Gavel },
   { to: '/briefings', label: 'Briefings', icon: Newspaper },

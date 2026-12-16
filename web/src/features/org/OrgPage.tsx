@@ -40,11 +40,27 @@ export function cardInfo(activity: RoleActivity[] | undefined, tasks: Task[] | u
   return out
 }
 
+/** A clock that ticks each second only while something is running (elapsed times move). */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const t = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(t)
+  }, [active])
+  return now
+}
+
 export function OrgPage() {
   const roles = useQuery({ queryKey: ['roles'], queryFn: api.roles })
   const activity = useQuery({ queryKey: ['roles', 'activity'], queryFn: api.rolesActivity, refetchInterval: 60_000 })
   const tasks = useQuery({ queryKey: ['tasks'], queryFn: api.tasks })
-  const info = useMemo(() => cardInfo(activity.data, tasks.data), [activity.data, tasks.data])
+  const now = useNow(Boolean(activity.data?.some((a) => a.state === 'working')))
+  const info = useMemo(() => {
+    const m = cardInfo(activity.data, tasks.data)
+    for (const [slug, i] of m) m.set(slug, { ...i, now })
+    return m
+  }, [activity.data, tasks.data, now])
   const [selected, setSelected] = useState<string | null>(null)
   const [laidOut, setLaidOut] = useState<Node<CardData>[]>([])
   const { ticker, pulses } = useLive()
@@ -126,7 +142,7 @@ export function OrgPage() {
               onClick={() => setSelected(r.slug)}
               className={`w-full rounded-lg border bg-card p-3 text-left focus-visible:outline-2 focus-visible:outline-ring ${escalating.has(r.slug) ? 'escalating' : ''}`}
             >
-              <RoleCardBody role={r} info={info.get(r.slug)} />
+              <RoleCardBody role={r} info={info.get(r.slug)} full />
               <span className="sr-only">Open role card</span>
             </button>
           </li>
