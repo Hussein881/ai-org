@@ -232,6 +232,15 @@ def floor_risk(
     return Floor(risk, reasons[:12])
 
 
+def _floor_hit(phrase: str, plain: str, blob: str) -> bool:
+    """Prose (`_mentions`: a few words may sit between) or an identifier spelling of a phrase made
+    of plain words (`_names`: DropTable, drop_table, apikey). Phrases with punctuation (rm -rf,
+    /etc/) match as written only, so "etc." in prose is not "/etc/"."""
+    if _mentions(phrase, blob):
+        return True
+    return re.fullmatch(r"[a-z0-9 ]+", phrase.lower()) is not None and _names(phrase, plain)
+
+
 def hard_floor(gov: Governance, texts: list[str]) -> list[str]:
     """D-055: the hard-floor items a plan names ("hard floor: <item> (<phrase>)"). Text the
     English lists cannot read (letters outside a-z) is on the floor too: fail closed."""
@@ -241,7 +250,7 @@ def hard_floor(gov: Governance, texts: list[str]) -> list[str]:
     if _unreadable(plain):
         out.append("hard floor: letters outside a-z, not checked")
     for item, phrases in gov.planning.hard_floor.items():
-        hit = next((p for p in phrases if _mentions(p, blob)), None)
+        hit = next((p for p in phrases if _floor_hit(p, plain, blob)), None)
         if hit is not None:
             out.append(f"hard floor: {item} ({hit})")
     return out

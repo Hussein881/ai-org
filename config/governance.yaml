@@ -126,9 +126,14 @@ planning:
       - erase
       - destroy
       - rm -rf
+      - rm -fr
+      - rm -r
+      - delete from
       - prune
       - reset the database
       - force push
+      - push --force
+      - push -f
     send_as_founder:
       - send email
       - send an email
