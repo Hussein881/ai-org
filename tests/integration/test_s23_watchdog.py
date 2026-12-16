@@ -259,6 +259,18 @@ def test_non_running_tasks_are_ignored(client):
 
 
 # ---- the stale worker thread ---------------------------------------------------
+def test_a_verifying_task_is_left_to_orphan_recovery(client):
+    tid = new_task(client)
+    run_id = claim(tid)
+    last = last_activity(tid)
+    with Session(engine()) as s:
+        s.execute(text("update tasks set status = 'verifying' where id = :t"), {"t": tid})
+        s.commit()
+    assert sweep(last + timedelta(days=1)) == []
+    assert status_of(tid)[0] == "verifying" and run_row(run_id).status == "running"
+    assert alerts() == []
+
+
 def test_stale_thread_cannot_complete_after_a_requeue(client, monkeypatch):
     tid = new_task(client)
     g, provs = gw()
@@ -326,9 +338,12 @@ def test_hung_and_supervisor_health(client):
     tid = new_task(client)
     run_id, now = _stick(tid)
     with Session(engine()) as s:
-        assert watchdog.hung(s, {tid}, now + timedelta(seconds=120)) == []
-        assert watchdog.hung(s, {tid}, now + timedelta(seconds=121)) == [tid]
-        assert watchdog.hung(s, set(), now + timedelta(seconds=121)) == []
+        held = {tid: 3600.0}  # this thread has had the task since before the watchdog closed it
+        assert watchdog.hung(s, held, now + timedelta(seconds=120)) == []
+        assert watchdog.hung(s, held, now + timedelta(seconds=121)) == [tid]
+        assert watchdog.hung(s, {}, now + timedelta(seconds=121)) == []
+        # a thread that started after the close (dispatched again, not yet claimed) is not stuck
+        assert watchdog.hung(s, {tid: 0.5}, now + timedelta(seconds=121)) == []
     other = new_task(client, "other")  # a normal abandoned run is not the watchdog's
     other_run = claim(other)
     with Session(engine()) as s:
@@ -337,7 +352,7 @@ def test_hung_and_supervisor_health(client):
             {"t": now - timedelta(hours=1), "r": other_run},
         )
         s.commit()
-        assert watchdog.hung(s, {other}, now + timedelta(hours=1)) == []
+        assert watchdog.hung(s, {other: 9999.0}, now + timedelta(hours=1)) == []
     sup, _ = supervisor()
     sup.active[tid] = 0
     with Session(engine()) as s:

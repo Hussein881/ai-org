@@ -182,6 +182,9 @@ def test_scheduled_briefing_carries_the_digest_and_pushes_only_numbers(db, monke
     assert sent[0].content.decode() == item.text
     assert "plan:" not in item.text and "secret plan" not in item.text
     assert sent[0].headers["Priority"] == "default"
+    alert.severity = "warning"  # a briefing with QA problems is still the routine morning push
+    ntfy.write(alert, "http://dash", False)
+    assert sent[1].headers["Priority"] == "default"
 
 
 def test_manual_briefing_does_not_push_to_the_phone(db, monkeypatch):

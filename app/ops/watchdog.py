@@ -7,6 +7,7 @@ re-checked under those locks. The stale worker thread finds its run closed (`_lo
 and writes nothing; the supervisor kills its CLIs because the task is no longer active."""
 
 import logging
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
@@ -78,7 +79,9 @@ def _handle(db: Session, settings: Settings, now: datetime, task_id: str) -> str
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if task is None or task.status not in control.ACTIVE:
+    # `verifying` lasts one transaction; one left behind is orphan recovery's (it has no legal
+    # move to the dead-letter list)
+    if task is None or task.status != "running":
         db.rollback()
         return None
     runs = list(
@@ -122,17 +125,6 @@ def _handle(db: Session, settings: Settings, now: datetime, task_id: str) -> str
         task.retry_at = now + REQUEUE_DELAY
         db.flush()  # transition() re-reads the task row
         tasks.transition(db, task, "ready", actor=ACTOR, commit=False, reason="watchdog_requeue")
-    elif task.status == "verifying":  # verifying cannot move to failed_execution
-        check = {"kind": "deterministic", "check": "the run kept making progress", "passed": False}
-        tasks.transition(
-            db,
-            task,
-            "failed_qa",
-            actor=ACTOR,
-            check_record=check,
-            commit=False,
-            reason="watchdog_stuck",
-        )
     else:
         tasks.transition(
             db, task, "failed_execution", actor=ACTOR, commit=False, reason="watchdog_stuck"
@@ -179,7 +171,7 @@ def sweep(db: Session, settings: Settings, now: datetime) -> list[str]:
         db.scalars(
             select(Task.id)
             .join(Run, Run.task_id == Task.id)
-            .where(Task.status.in_(control.ACTIVE), Run.status == "running")
+            .where(Task.status == "running", Run.status == "running")
             .group_by(Task.id)
             .order_by(Task.id)
         )
@@ -196,12 +188,13 @@ def sweep(db: Session, settings: Settings, now: datetime) -> list[str]:
     return acted
 
 
-def hung(db: Session, active_ids: set[str], now: datetime) -> list[str]:
-    """Tasks still held by a worker thread whose latest run the watchdog closed over
-    HUNG_AFTER_S ago: the thread did not return after its CLIs were killed."""
+def hung(db: Session, held_s: Mapping[str, float], now: datetime) -> list[str]:
+    """Tasks whose latest run the watchdog closed over HUNG_AFTER_S ago while a worker thread
+    held them (`held_s`: task id -> seconds held so far), and it still does: the thread did not
+    return after its CLIs were killed. A thread that started after the close is a new dispatch."""
     out: list[str] = []
     cutoff = now - timedelta(seconds=HUNG_AFTER_S)
-    for task_id in sorted(active_ids):
+    for task_id in sorted(held_s):
         run = db.scalar(
             select(Run)
             .where(Run.task_id == task_id)
@@ -213,7 +206,7 @@ def hung(db: Session, active_ids: set[str], now: datetime) -> list[str]:
             and isinstance(run.result, dict)
             and run.result.get("reason") == REASON
             and run.finished_at is not None
-            and run.finished_at < cutoff
+            and now - timedelta(seconds=held_s[task_id]) <= run.finished_at < cutoff
         ):
             out.append(task_id)
     db.rollback()

@@ -316,7 +316,9 @@ class Supervisor:
         lost = self.orphans(db, time.monotonic())
         if lost:  # recovery happens only at startup: restart to do it
             return f"{len(lost)} running task(s) with no execution"
-        stuck = watchdog.hung(db, set(self.active), utcnow())  # set(): a copy, read first
+        clock = time.monotonic()  # dict(): a copy, read before the query
+        held = {task_id: clock - since for task_id, since in dict(self.active).items()}
+        stuck = watchdog.hung(db, held, utcnow())
         if stuck:  # a worker thread that did not return after the watchdog killed its CLIs
             return f"{len(stuck)} worker thread(s) stuck after the watchdog"
         return ""

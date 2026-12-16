@@ -195,7 +195,7 @@ class Ntfy:
         body = alert.body.split("\n\n")[0] if digest else alert.body
         headers = {
             "Title": alert.title[:200].encode("ascii", "replace").decode(),
-            "Priority": "default" if digest and alert.severity == "info" else "urgent",
+            "Priority": "default" if digest else "urgent",
         }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
