@@ -31,8 +31,10 @@ const forget = () =>
       `update tasks set parent_id = null where id = '${CODE}'; delete from tasks where id in ('${CODE}','${ENG}','${QUOTA}','${ASK}');`,
   )
 
+// A task marked running with a run older than a minute and nothing executing it makes the worker
+// restart itself (orphan check), so these rows start now and are removed as soon as a test ends.
 test.beforeEach(forget)
-test.afterAll(forget)
+test.afterEach(forget)
 
 test('S18: Activity log filters, pages and updates live', async ({ page }, info) => {
   mkdirSync(SHOTS, { recursive: true })
@@ -99,7 +101,7 @@ test('S18: Org page shows what each role does and why it waits; the task page sh
       task(QUOTA, 'S18 e2e needs quota', 'ready', 'ceo', 'work', 'retry_at, status_reason', `now() + interval '20 minutes', 'waiting_quota'`) +
       task(ASK, 'S18 e2e needs an answer', 'awaiting_info', 'chief-of-staff', 'work') +
       `insert into runs (id, created_at, schema_version, data_class, task_id, attempt, status, started_at) values ` +
-      `('${RUN_ENG}', now(), 1, 'founder_private', '${ENG}', 1, 'running', ${ago(3)}), ('${RUN_CODE}', now(), 1, 'founder_private', '${CODE}', 1, 'running', ${ago(2)});` +
+      `('${RUN_ENG}', now(), 1, 'founder_private', '${ENG}', 1, 'running', ${ago(0)}), ('${RUN_CODE}', now(), 1, 'founder_private', '${CODE}', 1, 'running', ${ago(0)});` +
       stepEvent('coding-workers', [{ tool: 'Edit', target: 'app/s18.py', ms: 4100, ok: true }], `'${CODE}', '${RUN_CODE}'`) +
       `insert into model_usage (id, created_at, schema_version, data_class, provider, model, role, purpose, task_id, run_id, outcome, input_tokens, output_tokens, latency_ms, pricing_basis, reserved_at) values ` +
       `(gen_random_uuid()::text, now(), 1, 'public', 'claude_cli', 'sonnet', 'coding-workers', 'code', '${CODE}', '${RUN_CODE}', 'ok', 120, 45, 61000, 'subscription', ${ago(2)});`,
