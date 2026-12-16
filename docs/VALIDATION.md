@@ -5,13 +5,13 @@ Validation effort scales with the tier (CLAUDE.md §Process tiers). The cross-cu
 | | T0 Trivial | T1 Standard | T2 High-risk |
 |---|---|---|---|
 | Deterministic checks | lint, format, affected tests | + slice acceptance tests, Playwright smoke for the visible change | + full suite, negative/adversarial tests named in the slice |
-| Independent review | none | one pass at slice end: Codex (cross-vendor) + `/code-review` + `find-bugs`; while `find-bugs` (K20) isn't approved, Codex + `/code-review` + `reviewer` subagent, recorded as **partial** | Codex review of the written plan before code; then Codex + `/code-review` + `pr-review-toolkit` + `differential-review` on the result |
+| Independent review | none | one pass at slice end: the Claude `reviewer` subagent (Opus, fresh context) via `/review-slice`; it reads the diff and tests each claim (D-048) | same, plus adversarial/negative probes against the plan's threat list; ≤30-line plan in the slice record, no separate plan review |
 | Reviewer input | n/a | diff, acceptance criteria, test output, slice record. **Not** the implementer's conversation. | same + threat list from the plan |
-| Repair | 1 round | ≤2 rounds | ≤2 rounds, then model escalation, then `[!]` |
+| Repair | 1 round | ≤3 review rounds: round 1 full, rounds 2 and 3 verify only the repair (D-047) | same, then D-043 |
 
 Reviewer verdicts: `PASS`, `PASS_WITH_NOTES` (notes go to residual risks), `FAIL` (defects listed with file:line and a failing test or concrete reason). Model judgment supplements tests; it never replaces a failing deterministic test.
 
-If Codex is unavailable, the `reviewer` subagent (Opus 5.5, fresh context) reviews and the slice record says **same-vendor review**. A slice with no review of any kind cannot be `[x]`. A **partial** review (founder rule 2026-11-24: K20 not yet approved) does not block `[x]`; the slice record and FINAL_REPORT say partial.
+Codex is no longer used for review or testing (D-048, founder 2026-12-15); earlier slices (S00 to S08 r13) were reviewed by Codex and their records say so. A slice with no independent review cannot be `[x]`; the record names the reviewer ("Claude Opus 5.5, fresh-context subagent").
 
 ## UI quality gate (every slice that changes the UI)
 - Playwright screenshots of each changed page at desktop (1440×900) and phone (390×844) in light and dark mode, saved to `artifacts/screens/<slice>/`; the reviewer looks at them, not just the code.

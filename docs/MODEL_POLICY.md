@@ -30,7 +30,7 @@ Why a different vendor reviews: a reviewer from another model family shares fewe
 | S08 CEO, chain of command, Board Advisor, approvals | High-risk (authority) | opus plans, sonnet implements | written | codex + adversarial tests |
 | S09 Engineering pipeline (coding worker + QA) | High-risk (sandbox) | opus | written | codex + `code-review` plugin + escape tests |
 | S10 Corrections → policy | Standard | sonnet | inline | codex |
-| S11 Weekly lessons-learned meeting | Standard | sonnet | inline | codex |
+| S11 Weekly lessons-learned meeting (merged into S10) | Standard | sonnet | inline | codex |
 | S12 Skills sourcing + department/project registration flow | Standard | sonnet | inline | codex |
 | S13 Hardening, backups, private access | High-risk (security) | opus | written | codex + `code-review` plugin + restore test |
 | S14 Final audit + report | Standard | sonnet | inline | opus (fresh context) cross-checks report vs evidence |

@@ -13,7 +13,7 @@ Host: Ubuntu Server LTS on a 2016 Lenovo (model 80U0, dual-core Skylake i5, 8 GB
 | Urgent alerts (QA escalations, board dissent, blocked work, budget/quota exhaustion) | Notion inbox (with mention) + dashboard banner; optional phone push for critical only | S05 (channel), S08+ (sources) |
 | Engineering work done by agents (e.g. features for founder projects) | Task board, QA verdicts, reports | S09 |
 | A way to add departments and projects (proposal → your approval → new card on the org chart) | Dashboard form + approval queue | S12 |
-| Weekly lessons-learned minutes and proposed improvements | Meeting page + approval queue | S11 |
+| Weekly lessons-learned minutes and proposed improvements | Meeting page + approval queue | S10 (S11 merged in) |
 
 **Projects added after the organization is formed (D-038):** AI news, job matches and networking targets, consulting leads. They are kept in the TASKS.md Project backlog (P1 to P3) and added through the S12 flow when the founder chooses.
 

@@ -51,7 +51,7 @@ Sources: Anthropic items were checked against Anthropic's marketplaces on 2026-1
 | ID | Install | Why for this project | Used in | Runs code? |
 |---|---|---|---|---|
 | K1 | `frontend-design@claude-plugins-official` | Sets a deliberate visual direction instead of the template look | S01 and every UI slice | No |
-| K2 | `code-review@claude-plugins-official` | Several parallel review agents. **Now on every T1 and T2 slice** (quality-first; on Max the window cost is acceptable), alongside the Codex review | All T1/T2 slices | No |
+| K2 | `code-review@claude-plugins-official` | Several parallel review agents. **Now on every T1 and T2 slice** (quality-first; on Max the window cost is acceptable), historically alongside the Codex review; since D-048 the Claude `reviewer` subagent is the slice review | All T1/T2 slices | No |
 | K3 | `pr-review-toolkit@claude-plugins-official` | Specialist reviewers (silent failures, test coverage, type design, error handling). Matches what goes wrong in a supervisor, gateway or sandbox | T2 slices: S03, S04, S08, S09, S13 | No |
 | K4 | `feature-dev@claude-plugins-official` | Its `code-explorer` and `code-architect` agents produce the written T2 plan. **Use the agents, not the `/feature-dev` command**: the command stops to ask you questions, which would stall the unattended runner | T2 planning: S03, S04, S08, S09, S13 | No |
 | K5 | `claude-md-management@claude-plugins-official` | Keeps CLAUDE.md and HANDOFF.md short across 15 fresh sessions | Every slice end | No |
@@ -78,7 +78,7 @@ Sources: Anthropic items were checked against Anthropic's marketplaces on 2026-1
 ### 3c. Skills for the running organization (loaded into specific roles' `claude -p` calls in later slices)
 | ID | Skill | Source | Role | Slice | Runs code? |
 |---|---|---|---|---|---|
-| K21 | `internal-comms` | anthropics/skills | Chief of Staff: briefing, status and meeting-minute formats | S05, S11 | No |
+| K21 | `internal-comms` | anthropics/skills | Chief of Staff: briefing, status and meeting-minute formats | S05, S10 | No |
 | K22 | `skill-creator` | anthropics/skills | Skills Librarian, only when no existing skill fits | S12 | **Yes** (eval scripts) |
 
 ### Considered and left out

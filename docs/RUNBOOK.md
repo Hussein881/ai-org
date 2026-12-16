@@ -1,6 +1,9 @@
 # RUNBOOK: operating the AI Organization on the Lenovo (S13)
 Commands run on the server as `aiorg` from `~/ai-org`, over SSH (`ssh aiorg@100.66.205.39`). Root commands are marked `sudo`.
-Dashboard: http://100.66.205.39:8000 (Tailscale only). "System health" in the nav shows disk, memory, listeners,
+Dashboard: http://100.66.205.39:8000 (Tailscale only; log in with the founder email). From a laptop without Tailscale:
+`ssh -N -L 18000:100.66.205.39:8000 <your-own-user>@<server>` then http://localhost:18000. Not as `aiorg`: the §6
+egress guard refuses connections from `aiorg` to the server's own addresses. Reset the dashboard password (as `aiorg`,
+in a real terminal): `uv run python -m app.cli set-password`, then `docker compose up -d`. "System health" in the nav shows disk, memory, listeners,
 backups and the last restore test; health alerts appear in the dashboard's alerts (and ntfy, once set up) with a link to it.
 
 ## 1. What runs where
