@@ -104,5 +104,17 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
   stdout) reads model/tool text in a failed call, so text like "usage limit" in a reply can mark a provider rate-limited. Same class as
   the S16 sign-in fix: use only CLI-authored text.
 
+## S17 accepted lows (D-043, 2026-12-16; Claude reviewer r1 FAIL -> r2 FAIL -> r3 PASS_WITH_NOTES)
+- Hard-floor over-match: the broad word pairs put some ordinary UI plans on the floor ("Clear the search box ...", "Remove the
+  unused data field ...", "Post the form data to the API", "Add an email field to the contact form", "Open the settings page on
+  the server-rendered route", "Add a cost column ..."), so in headless such plans wait for the founder. Safe direction; costs clicks.
+  Tune after watching real plans (keep the CEO declaration as the primary signal; the word lists are a backstop).
+- `=quota` is a whole word: "quotaexceeded" (one run-together word) is no longer caught by the word list; the CEO declaration still is.
+- A founder-edited prompt is stored and sent with data_class `public`; routing is decided by the most sensitive part of each call
+  (founder_private task text, pinned CEO/Board routes), so no leak today. Relabel if prompts may ever hold private text.
+- A prompt saved without the `hard_floor` instruction makes the CEO omit the field: every plan then waits (fail closed; clicks).
+- PRE-EXISTING flake: `tests/unit/test_sandbox.py::test_coder_network_cannot_reach_host_loopback` fails under `-n 4` with
+  SandboxUnavailable (slirp4netns not ready); passes alone (15/15). Seen again in the S17 full run.
+
 ## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.

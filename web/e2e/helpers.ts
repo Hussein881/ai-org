@@ -7,6 +7,18 @@ import { execFileSync } from 'node:child_process'
  *  Only ever touches the throwaway e2e database. */
 export const emptyLedger = () => sql('delete from model_usage; delete from provider_quota;')
 
+/** S17: the autonomy level (default headless). Specs that walk the Board + founder path set
+ *  approve_all; the e2e database outlives a run, so each spec sets what it needs. */
+export const setAutonomy = (level: 'headless' | 'risk_gated' | 'approve_all') =>
+  sql(
+    "insert into app_settings (key, value, actor, updated_at) values ('autonomy', " +
+      `'{"level": "${level}"}', 'e2e', now()) on conflict (key) do update set value = excluded.value, updated_at = now();`,
+  )
+
+/** S17: forget the budget and prompt edits a spec made (back to the defaults, v1 only). */
+export const resetSettings = () =>
+  sql("delete from app_settings where key = 'budgets'; delete from prompts where version > 1;")
+
 /** A role may escalate to the founder 3 times a day, and the e2e database outlives a run. */
 export const forgetEscalations = () => sql('delete from messages where escalation;')
 

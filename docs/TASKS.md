@@ -253,7 +253,7 @@ Skills: TDD · review K2 · finish K18  (IDs in SETUP §3)
 **Acceptance:** fake-clock tests for the thresholds and dedup; the parser copes with unknown output (shows "unknown", no crash); Playwright card test.
 **What you'll see:** Health > "CLI sign-in" shows days left for Claude and Codex.
 
-### S17: Settings for autonomy, budgets and prompts `[ ]`
+### S17: Settings for autonomy, budgets and prompts `[x]`
 Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S16
 Read: plan §H1; `docs/DECISIONS.md` D-044, D-054, D-055 only; `app/policy/governance.py`, `config/governance.yaml`, `app/org/planning.py`, `app/engineering/pipeline.py`, `app/api/system.py`, `web/src/features/settings/SettingsPage.tsx` (code)
 Skills: plan K4 · TDD · review K2 K3 · finish K18

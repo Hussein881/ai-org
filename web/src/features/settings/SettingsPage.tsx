@@ -8,9 +8,13 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { PageHeader } from '@/components/PageHeader'
 import { api, type Constitution, type NotifySettings } from '@/lib/api'
+import { AutonomyTab } from './AutonomyTab'
+import { BudgetsTab } from './BudgetsTab'
+import { PromptsTab } from './PromptsTab'
 
 const MAX_TOKENS = 4000
 
@@ -211,13 +215,11 @@ function DeliveryForm({ initial }: { initial: NotifySettings }) {
   )
 }
 
-export function SettingsPage() {
+function GeneralTab() {
   const constitution = useQuery({ queryKey: ['constitution', 'current'], queryFn: api.constitution })
   const settings = useQuery({ queryKey: ['notify-settings'], queryFn: api.notifySettings })
   return (
-    <div className="h-full overflow-y-auto">
-    <div className="mx-auto grid max-w-6xl content-start gap-5 px-4 py-6 md:px-8">
-      <PageHeader title="Settings" description="When briefings arrive, how alerts reach you, and the constitution every agent reads." />
+    <div className="grid gap-5">
       {settings.isPending && <Skeleton className="h-40 w-full" />}
       {settings.isError && (
         <Alert variant="destructive">
@@ -233,6 +235,55 @@ export function SettingsPage() {
       )}
       {constitution.data && <ConstitutionEditor key={constitution.data.version} current={constitution.data} />}
     </div>
+  )
+}
+
+const TABS = ['general', 'autonomy', 'budgets', 'prompts'] as const
+type Tab = (typeof TABS)[number]
+
+/** The open tab lives in the URL hash (#autonomy), so a link or a reload keeps it. */
+function tabFromHash(): Tab {
+  const h = typeof window === 'undefined' ? '' : window.location.hash.slice(1)
+  return (TABS as readonly string[]).includes(h) ? (h as Tab) : 'general'
+}
+
+export function SettingsPage() {
+  const [tab, setTab] = useState<Tab>(tabFromHash)
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto grid max-w-6xl content-start gap-5 px-4 py-6 md:px-8">
+        <PageHeader
+          title="Settings"
+          description="Delivery and the constitution, how much the organization decides by itself, its budgets, and the prompts it uses."
+        />
+        <Tabs
+          value={tab}
+          onValueChange={(v) => {
+            const next = v as Tab
+            setTab(next)
+            window.history.replaceState(null, '', next === 'general' ? window.location.pathname : `#${next}`)
+          }}
+        >
+          <TabsList className="max-w-full overflow-x-auto">
+            <TabsTrigger value="general">General</TabsTrigger>
+            <TabsTrigger value="autonomy">Autonomy</TabsTrigger>
+            <TabsTrigger value="budgets">Budgets</TabsTrigger>
+            <TabsTrigger value="prompts">Prompts</TabsTrigger>
+          </TabsList>
+          <TabsContent value="general" className="pt-3">
+            <GeneralTab />
+          </TabsContent>
+          <TabsContent value="autonomy" className="pt-3">
+            <AutonomyTab />
+          </TabsContent>
+          <TabsContent value="budgets" className="pt-3">
+            <BudgetsTab />
+          </TabsContent>
+          <TabsContent value="prompts" className="pt-3">
+            <PromptsTab />
+          </TabsContent>
+        </Tabs>
+      </div>
     </div>
   )
 }

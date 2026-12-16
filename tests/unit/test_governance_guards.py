@@ -112,10 +112,18 @@ def test_no_setting_can_switch_an_approval_gate_off(name, value):
         governance.Planning.model_validate({name: value})
 
 
-def test_only_the_founders_decision_releases_a_plan():
+def test_only_the_founders_decision_or_the_autonomy_branch_releases_a_plan():
+    """D-044 as changed by D-054 (S17): `decide` (the founder) and the auto-approve branch of
+    `apply_plan`, which is guarded by `needs_founder` (hard floor + autonomy level), are the only
+    two places a plan's steps are released."""
     source = (APP / "org/planning.py").read_text()
-    assert source.count("_approve(") == 2  # the definition and the call in `decide`
+    assert source.count("_approve(") == 3  # the definition, `decide`, the autonomy branch
     assert "released = _approve(db, plan, actor)" in source.split("def decide(")[1]
+    apply = source.split("def apply_plan(")[1].split("\ndef ")[0]
+    assert "to_founder = governance.needs_founder(level, floor.risk, hard)" in apply
+    assert apply.index("if not to_founder:") < apply.index(
+        '_approve(db, plan, f"autonomy:{level}")'
+    )
     assert source.count('plan.status = "approved"') == 1
 
 

@@ -22,7 +22,9 @@ def _canned_planning_reply(prompt: str) -> str | None:
             for key, title, deps in (("a", "Scope the request", []), ("b", "Carry it out", ["a"]))
         ]
         summary = "Scope the request, then carry it out."
-        return json.dumps({"summary": summary, "risk": "low", "change": "minor", "tasks": cards})
+        return json.dumps(
+            {"summary": summary, "risk": "low", "change": "minor", "tasks": cards, "hard_floor": []}
+        )
     if "Review the CEO's plan independently." in prompt:
         strong = "[fake:disagree]" in prompt
         verdict = "strong_disagreement" if strong else "agree"

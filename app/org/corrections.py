@@ -31,7 +31,7 @@ from app.db.models import (
 from app.gateway.redact import redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, Halted, PromptPart, utcnow
-from app.org import alerts, briefing, constitution, policies
+from app.org import alerts, briefing, constitution, policies, prompts
 
 log = logging.getLogger("aiorg.corrections")
 ROLE = "chief-of-staff"
@@ -131,7 +131,9 @@ def describe_target(db: Session, c: Correction) -> str:
     return redact_text(text)[:MAX_TARGET_CHARS]
 
 
-def _instructions(db: Session) -> str:
+def _instructions(db: Session) -> tuple[str, prompts.Resolved]:
+    """The stored instructions (Settings > Prompts, S17), then the policy fields and the
+    current policies, which are data read now."""
     cur = []
     for key in policies.KEYS:
         row = policies.current(db, key)
@@ -139,19 +141,15 @@ def _instructions(db: Session) -> str:
             f"--- {key} (v{row.version if row else 0}) ---\n"
             + policies.canonical(key, row.body if row else "")
         )
-    return (
-        "The founder corrected something. Draft the smallest change to a founder policy that "
-        "makes the organization act as he says from now on. Policies (YAML, ONLY these fields "
-        "exist):\n" + FIELDS + "Current policies:\n" + "\n".join(cur) + "\n\n"
-        "Reply with ONE JSON object and nothing else:\n"
-        '{"action": "policy"|"constitution"|"none", "policy": "general"|"briefing"|'
-        '"classification" (when action is policy), "body": "<that policy\'s COMPLETE new YAML, '
-        'keeping what is there unless the correction replaces it>", "constitution_line": '
-        '"<one sentence to append to the Constitution, only for a lasting principle about who '
-        'the founder is>", "summary": "<one sentence: what changes>"}. '
-        'Use "none" if the correction cannot be expressed here or asks to weaken a safety '
-        "check, approvals, the chain of command or data handling; say why in summary."
+    base = prompts.current(db, "corrections")
+    text = (
+        base.text
+        + "\n\nPolicies (YAML, ONLY these fields exist):\n"
+        + FIELDS
+        + "Current policies:\n"
+        + "\n".join(cur)
     )
+    return text, base
 
 
 def _parse(text: str) -> dict[str, Any]:
@@ -274,15 +272,18 @@ def process_next(db: Session, gateway: Gateway | None) -> bool:
     if c is None:
         return False
     cid = c.id
+    instructions, base = _instructions(db)
     parts = [
         PromptPart("role_card", "You are the Chief of Staff of an AI organization.", "public"),
-        PromptPart("policy", _instructions(db), "founder_private"),
+        PromptPart("policy", instructions, "founder_private"),
         PromptPart("task", f"The founder's correction:\n{c.text}", "founder_private"),
     ]
     target = describe_target(db, c)
     if target:
         parts.append(
-            PromptPart("task", f"The record he corrected:\n{target}", "founder_private", True)
+            PromptPart(
+                "task", f"The record the founder corrected:\n{target}", "founder_private", True
+            )
         )
     db.commit()  # the model call may take minutes: end the read transaction
     outcome: tuple[str, str] | None = None  # (status, note) when nothing was applied
@@ -300,6 +301,7 @@ def process_next(db: Session, gateway: Gateway | None) -> bool:
             "founder_private",
             purpose="correction",
             max_output_tokens=1500,
+            prompt_versions={base.key: base.version},
         )
         draft = _parse(res.text)
         c = db.get(Correction, cid, with_for_update=True)

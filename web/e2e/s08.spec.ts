@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { axe, emptyLedger, forgetEscalations, isPhone, nav } from './helpers'
+import { axe, emptyLedger, forgetEscalations, isPhone, nav, setAutonomy } from './helpers'
 
 test.beforeEach(() => {
   emptyLedger()
   forgetEscalations()
+  setAutonomy('approve_all') // this spec walks the Board + founder path (S17: not the default)
 })
 
 const SHOTS = '../artifacts/screens/S08'

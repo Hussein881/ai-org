@@ -21,7 +21,7 @@ from app.db.models import Alert, Approval, AuditLog, Plan, Role, RoleVersion, Ta
 from app.gateway.redact import redact_json, redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import DataClass, PromptPart, check_class, max_class, utcnow
-from app.org import policies
+from app.org import org_settings, policies, prompts
 from app.org.alerts import raise_alert
 from app.policy import chain, governance
 
@@ -53,11 +53,30 @@ class TaskCard(_Strict):
     depends_on: list[str] = Field(default_factory=list, max_length=20)
 
 
+FloorItem = Literal["spend", "secrets", "root", "delete_production_data", "send_as_founder"]
+
+
 class PlanOut(_Strict):
     summary: str = Field(min_length=1, max_length=2000)
     risk: Risk
     change: Change
     tasks: list[TaskCard] = Field(min_length=1, max_length=50)
+    # D-055: the hard-floor items the CEO says the plan touches. None (not declared) waits for
+    # the founder like a declared item: the word lists alone cannot read every wording.
+    hard_floor: list[FloorItem] | None = Field(default=None, max_length=5)
+
+
+def declared_floor(out: PlanOut, found: list[str]) -> list[str]:
+    """The CEO's own hard-floor declaration added to the word matches `found`."""
+    if out.hard_floor is None:
+        return [*found, "hard floor: not declared by the CEO"]
+    have = {r.split(" (", 1)[0] for r in found}
+    extra = [
+        f"hard floor: {i} (declared by the CEO)"
+        for i in dict.fromkeys(out.hard_floor)
+        if f"hard floor: {i}" not in have
+    ]
+    return [*found, *extra]
 
 
 class BoardOut(_Strict):
@@ -236,12 +255,10 @@ def _card_text(db: Session, slug: str) -> str:
     return f"You are the {card.get('name', slug)}. {card.get('summary', '')}"
 
 
-def _plan_parts(db: Session, task: Task) -> list[PromptPart]:
+def _plan_parts(db: Session, task: Task) -> tuple[list[PromptPart], prompts.Resolved]:
+    base = prompts.resolve(db, "ceo_plan", task.id)  # Settings > Prompts, pinned per task
     instructions = (
-        "Turn the founder's request below into a plan. Reply with ONE JSON object and nothing "
-        'else: {"summary": str, "risk": "low"|"medium"|"high", "change": "minor"|"major", '
-        '"tasks": [{"key": str, "title": str, "description": str, "assignee": str, '
-        '"depends_on": [key]}]}. '
+        f"{base.text} "
         f"Allowed assignees: {', '.join(sorted(assignees()))}. "
         f"At most {governance.get().planning.max_tasks} tasks; dependencies must not form a cycle."
     )
@@ -254,18 +271,14 @@ def _plan_parts(db: Session, task: Task) -> list[PromptPart]:
             task_class(task),
             untrusted=True,
         ),
-    ]
+    ], base
 
 
-def _board_parts(db: Session, review_task: Task) -> list[PromptPart]:
+def _board_parts(db: Session, review_task: Task) -> tuple[list[PromptPart], prompts.Resolved]:
     plan = db.scalars(select(Plan).where(Plan.review_task_id == review_task.id)).one()
     request = db.get(Task, plan.request_task_id)
-    instructions = (
-        "Review the CEO's plan independently. Reply with ONE JSON object and nothing else: "
-        '{"verdict": "agree"|"prefer_alternative"|"strong_disagreement", "rationale": str, '
-        '"alternative": str}. Use strong_disagreement only when carrying out the plan would be '
-        "a serious mistake; it asks the founder to decide."
-    )
+    base = prompts.resolve(db, "board_review", review_task.id)
+    instructions = base.text
     # redacted value by value BEFORE encoding: JSON escapes would hide a secret from the
     # gateway's text-level redaction of the prompt
     body = json.dumps(
@@ -285,7 +298,7 @@ def _board_parts(db: Session, review_task: Task) -> list[PromptPart]:
         PromptPart("role_card", _card_text(db, "board-advisor"), "public"),
         PromptPart("policy", instructions, "public"),
         PromptPart("task", body, task_class(review_task, request, plan), untrusted=True),
-    ]
+    ], base
 
 
 class WrongProvider(Exception):
@@ -303,7 +316,7 @@ def call(
     role, purpose, provider, model = PINNED[task.kind]
     if gateway.policy.route_for(role, purpose) != [(provider, model)]:
         raise RouteNotPinned(f"{role}.{purpose}")  # before anything is sent or spent
-    parts = _plan_parts(db, task) if task.kind == "plan_request" else _board_parts(db, task)
+    parts, base = _plan_parts(db, task) if task.kind == "plan_request" else _board_parts(db, task)
     ref = TaskRef(task.id, run_id)
     expected = gateway.policy.providers[provider].models[model].id
     # declared as the highest class of any part: the gateway refuses a secret task outright
@@ -319,6 +332,7 @@ def call(
         max_output_tokens=4000,
         timeout_s=300.0,
         cancelled=cancelled,
+        prompt_versions={base.key: base.version},
     )
     if (res.provider, res.model) != (provider, expected):
         raise WrongProvider(f"{res.provider}:{res.model}")
@@ -395,6 +409,13 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
     )
     if change_why:
         floor.reasons.append(change_why)
+    # D-054/D-055: the founder's autonomy setting, read now; the hard floor waits at every level
+    level = org_settings.autonomy(db).level
+    blocks = ["\n".join(texts[:3])] + [
+        "\n".join([c.key, c.title, c.description]) for c in out.tasks
+    ]  # a step's verb and its object may sit in its title and description
+    hard = declared_floor(out, governance.hard_floor(gov, texts, blocks))
+    to_founder = governance.needs_founder(level, floor.risk, hard)
     summary = redact_text(out.summary)
     cards: list[dict[str, Any]] = [
         {
@@ -415,10 +436,11 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
         ceo_risk=out.risk,
         risk=floor.risk,
         change=change,
-        risk_reasons=floor.reasons,
+        risk_reasons=(hard + floor.reasons)[:16],
         ceo_model=model,
         policy_hash=gov.sha256,
         data_class=cls,
+        approval_mode="founder" if to_founder else level,
     )
     db.add(plan)
     db.flush()
@@ -450,9 +472,25 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
         change=plan.change,
         ceo_change=out.change,
         policies=policies.cited(db),
+        autonomy=level,
+        hard_floor=hard,
     )
-    # D-044: every plan goes to the Board and then to the founder. No setting, rating or verdict
-    # skips either step: `decide` is the only place a plan's steps are released.
+    if not to_founder:
+        # headless, or risk_gated below high risk, and nothing on the hard floor: approved now,
+        # with no Board task and no Approval row. Only this branch and `decide` release steps.
+        released = _approve(db, plan, f"autonomy:{level}")
+        plan.decided_at = utcnow()
+        _audit(db, "system", "plan.auto_approved", task.id, plan=plan.id, level=level, n=released)
+        tasks.emit(
+            db,
+            "plan.auto_approved",
+            "system",
+            task_id=task.id,
+            payload={"plan_id": plan.id, "level": level},
+        )
+        return plan
+    # the founder path (approve_all = old D-044, high risk under risk_gated, any hard-floor item):
+    # the plan goes to the Board and then to the founder; `decide` releases its steps
     review = tasks.create_task(
         db,
         title=redact_text(f"Board review: {task.title}")[:200],  # redact, then cut

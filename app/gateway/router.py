@@ -95,13 +95,19 @@ class Gateway:
     def _candidates(
         self, role: str, purpose: str, db: Session, now: datetime
     ) -> list[tuple[str, str]]:
+        from app.org import org_settings  # deferred: app.org imports gateway modules
+
         cands = self.policy.route_for(role, purpose)
         key = f"{role}.{purpose}"
         if (role in self.policy.prefer_api_roles or key in self.policy.prefer_api_roles) and (
             self._claude_pct(db, now) > self.policy.prefer_api_above_pct
         ):
             cands = sorted(cands, key=lambda c: 0 if c[0] == "anthropic_api" else 1)  # stable
-        return cands
+        # S17: the founder's route override (Settings > Budgets) moves one entry of this route
+        # first; it can only reorder, never add a provider. Same key choice as route_for.
+        route_key = key if key in self.policy.routes else role
+        override = org_settings.budgets(db).route_overrides.get(route_key)
+        return org_settings.apply_override(cands, override)
 
     @staticmethod
     def _allowed(provider: str, pp_classes: Sequence[str], data_class: DataClass) -> bool:
@@ -148,7 +154,9 @@ class Gateway:
         timeout_s: float = 120.0,
         cancelled: Callable[[], bool] = lambda: False,
         workspace: Workspace | None = None,
+        prompt_versions: dict[str, int] | None = None,
     ) -> Result:
+        """`prompt_versions` ({prompt key: version}, S17) is stored on each ledger row."""
         declared = check_class(data_class)
         if workspace is not None and role != CODER_ROLE:
             raise WorkspaceRefused(f"role {role!r} may not use tools or a work directory")
@@ -213,6 +221,7 @@ class Gateway:
                 timeout_s,
                 cancelled,
                 workspace,
+                prompt_versions,
             )
             if isinstance(outcome, Result):
                 return outcome
@@ -254,6 +263,7 @@ class Gateway:
         timeout_s: float,
         cancelled: Callable[[], bool],
         workspace: Workspace | None = None,
+        prompt_versions: dict[str, int] | None = None,
     ) -> Result | tuple[str, datetime | None, bool]:
         """A Result, or (kind, reset, maybe_sent). kind: blocked, retryable, failed, malformed,
         halted."""
@@ -273,6 +283,7 @@ class Gateway:
                 now,
                 prompt,
                 max_out,
+                prompt_versions=prompt_versions,
             )
             if isinstance(got, ledger.Blocked):
                 return "blocked", got.resets_at, False

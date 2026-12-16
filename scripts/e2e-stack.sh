@@ -21,7 +21,10 @@ AIORG_API_PORT=8001
 AIORG_PG_PORT=55434
 ENV
     fi
-    docker compose -p aiorg-e2e --env-file "$D/e2e.env" up -d --build --wait >/dev/null
+    # `up --no-build`: use an aiorg-e2e-api image built beforehand (e.g. `docker build --network
+    # host -t aiorg-e2e-api .` when DNS inside compose builds fails)
+    build=--build; [[ ${2:-} == --no-build ]] && build=--no-build
+    docker compose -p aiorg-e2e --env-file "$D/e2e.env" up -d "$build" --wait >/dev/null
     [[ -f $D/worker.pid ]] && kill "$(cat "$D/worker.pid")" 2>/dev/null || true
     pgpw=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$D/e2e.env")
     # A worker pauses claude_cli (even the fake one) while build-runner is active, so the suite
@@ -35,6 +38,9 @@ ENV
     echo $! > "$D/worker.pid"
     # the fake provider has a 5h call limit: start each run with an empty ledger
     docker exec aiorg-e2e-postgres-1 psql -U aiorg -d aiorg -qc "delete from model_usage; delete from provider_quota;"
+    # S17: the specs written before S17 walk the Board + founder path (autonomy approve_all); the
+    # S17 spec switches levels itself and puts this back
+    docker exec aiorg-e2e-postgres-1 psql -U aiorg -d aiorg -qc "insert into app_settings (key, value, actor, updated_at) values ('autonomy', '{\"level\": \"approve_all\"}', 'e2e', now()) on conflict (key) do update set value = excluded.value, updated_at = now();"
     echo "export E2E_BASE_URL=http://127.0.0.1:8001 E2E_EMAIL=e2e@example.test E2E_PASSWORD=\$(cat $PWD/$D/password) LD_LIBRARY_PATH=$HOME/.local/pwlibs/root/usr/lib/x86_64-linux-gnu"
     ;;
   test)  # scripts/e2e-stack.sh test [playwright args]: run the suite serially against the running stack

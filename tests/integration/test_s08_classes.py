@@ -153,7 +153,7 @@ def test_the_board_prompt_carries_the_plan_rows_class():
         db.execute(update(Plan).values(data_class="secret"))
         db.commit()
         review = db.get(Task, the_plan().review_task_id)
-        parts = planning._board_parts(db, review)
+        parts, _ = planning._board_parts(db, review)
     assert max(p.data_class for p in parts if p.kind == "task") == "secret"
     run_next(g, the_plan().review_task_id)
     # the gateway refuses a secret part: the Board model never saw the plan

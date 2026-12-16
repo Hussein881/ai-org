@@ -514,6 +514,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/prompts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Prompts */
+        get: operations["list_prompts_api_prompts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prompts/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Prompt */
+        get: operations["get_prompt_api_prompts__key__get"];
+        /**
+         * Save Prompt
+         * @description A new version (in-flight tasks keep the version they started with).
+         */
+        put: operations["save_prompt_api_prompts__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prompts/{key}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Prompt
+         * @description A new version holding the built-in default; the history is kept.
+         */
+        post: operations["reset_prompt_api_prompts__key__reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prompts/{key}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Prompt Version */
+        get: operations["get_prompt_version_api_prompts__key__versions__version__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reviews": {
         parameters: {
             query?: never;
@@ -616,6 +691,46 @@ export interface paths {
         /** Get Role */
         get: operations["get_role_api_roles__slug__get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/autonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Autonomy */
+        get: operations["get_autonomy_api_settings_autonomy_get"];
+        /** Put Autonomy */
+        put: operations["put_autonomy_api_settings_autonomy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Budgets */
+        get: operations["get_budgets_api_settings_budgets_get"];
+        /**
+         * Put Budgets
+         * @description Out-of-range values are refused by validation (422); so is a route override that names
+         *     a route without a choice or an entry not already in that route.
+         */
+        put: operations["put_budgets_api_settings_budgets_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -879,6 +994,26 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** Autonomy */
+        Autonomy: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "headless" | "risk_gated" | "approve_all";
+        };
+        /** AutonomyOut */
+        AutonomyOut: {
+            /** Hard Floor */
+            hard_floor: string[];
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "headless" | "risk_gated" | "approve_all";
+            /** Levels */
+            levels: string[];
+        };
         /** BackupStats */
         BackupStats: {
             /** Count */
@@ -991,6 +1126,50 @@ export interface components {
             overflow: number;
             /** Title */
             title: string;
+        };
+        /** Budgets */
+        Budgets: {
+            /**
+             * Coder Max Turns
+             * @default 30
+             */
+            coder_max_turns: number;
+            /**
+             * Coder Timeout S
+             * @default 900
+             */
+            coder_timeout_s: number;
+            /**
+             * Cos Rounds
+             * @default 1
+             */
+            cos_rounds: number;
+            /**
+             * Max Review Rounds
+             * @default 3
+             */
+            max_review_rounds: number;
+            /**
+             * Parallel Coders
+             * @default 2
+             */
+            parallel_coders: number;
+            /** Route Overrides */
+            route_overrides?: {
+                [key: string]: string;
+            };
+        };
+        /** BudgetsOut */
+        BudgetsOut: {
+            budgets: components["schemas"]["Budgets"];
+            /** Limits */
+            limits: {
+                [key: string]: components["schemas"]["Limit"];
+            };
+            /** Route Options */
+            route_options: {
+                [key: string]: string[];
+            };
         };
         /** ChatAction */
         ChatAction: {
@@ -1311,6 +1490,15 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Limit */
+        Limit: {
+            /** Default */
+            default: number;
+            /** Max */
+            max: number;
+            /** Min */
+            min: number;
+        };
         /** LimitGauge */
         LimitGauge: {
             /** Hard */
@@ -1544,6 +1732,78 @@ export interface components {
             reason: string;
             /** Reverted To */
             reverted_to: number | null;
+            /** Version */
+            version: number;
+        };
+        /** PromptDetail */
+        PromptDetail: {
+            current: components["schemas"]["PromptSummary"];
+            /** Default Text */
+            default_text: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Text */
+            text: string;
+            /** Versions */
+            versions: components["schemas"]["PromptVersionMeta"][];
+        };
+        /** PromptIn */
+        PromptIn: {
+            /** Text */
+            text: string;
+        };
+        /** PromptSummary */
+        PromptSummary: {
+            /** Actor */
+            actor: string;
+            /** Created At */
+            created_at: string | null;
+            /** Is Default */
+            is_default: boolean;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Source */
+            source: string;
+            /** Version */
+            version: number;
+        };
+        /** PromptVersionMeta */
+        PromptVersionMeta: {
+            /** Actor */
+            actor: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Source */
+            source: string;
+            /** Version */
+            version: number;
+        };
+        /** PromptVersionOut */
+        PromptVersionOut: {
+            /** Actor */
+            actor: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Diff Vs Current */
+            diff_vs_current: string;
+            /** Key */
+            key: string;
+            /** Sha256 */
+            sha256: string;
+            /** Source */
+            source: string;
+            /** Text */
+            text: string;
             /** Version */
             version: number;
         };
@@ -1823,6 +2083,8 @@ export interface components {
             events: components["schemas"]["EventOut"][];
             /** Id */
             id: string;
+            /** Plan Approval */
+            plan_approval?: string | null;
             /** Retry At */
             retry_at?: string | null;
             /** Status */
@@ -2860,6 +3122,155 @@ export interface operations {
             };
         };
     };
+    list_prompts_api_prompts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptSummary"][];
+                };
+            };
+        };
+    };
+    get_prompt_api_prompts__key__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_prompt_api_prompts__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVersionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_prompt_api_prompts__key__reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVersionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_prompt_version_api_prompts__key__versions__version__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVersionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_reviews_api_reviews_get: {
         parameters: {
             query?: {
@@ -3000,6 +3411,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoleDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_autonomy_api_settings_autonomy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutonomyOut"];
+                };
+            };
+        };
+    };
+    put_autonomy_api_settings_autonomy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Autonomy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutonomyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_budgets_api_settings_budgets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetsOut"];
+                };
+            };
+        };
+    };
+    put_budgets_api_settings_budgets_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Budgets"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetsOut"];
                 };
             };
             /** @description Validation Error */

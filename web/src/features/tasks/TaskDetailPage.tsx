@@ -28,6 +28,11 @@ export function TaskDetailPage() {
             <h1 className="text-page">{q.data.title}</h1>
             <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
               <Badge>{statusLabel(displayStatus(q.data))}</Badge> assigned to {q.data.assignee}
+              {(q.data.plan_approval === 'headless' || q.data.plan_approval === 'risk_gated') && (
+                <Badge className="bg-muted text-muted-foreground" title="The plan was approved by the autonomy setting, without a Board review or your approval">
+                  auto-approved ({q.data.plan_approval === 'headless' ? 'headless' : 'risk gated'})
+                </Badge>
+              )}
             </p>
             {taskNote(q.data) && <p className="mt-1 text-sm text-muted-foreground">{taskNote(q.data)}</p>}
             {q.data.description && <p className="mt-2 text-sm">{q.data.description}</p>}
