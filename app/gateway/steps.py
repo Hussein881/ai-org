@@ -50,10 +50,15 @@ class Step:
         return {"tool": self.tool, "target": self.target, "ms": self.ms, "ok": self.ok}
 
 
-# Secrets that redact.py's shapes do not see on a command line: a password glued to `-p` (mysql)
-# and a value after a long secret flag separated by a space.
+# Secrets that redact.py's shapes do not see on a command line: a password glued to `-p` (mysql;
+# not a port like `-p2222`) and the value of a long secret-named flag, quoted or not.
+_VALUE = r"""(?:"[^"]*"|'[^']*'|\S+)"""
 _ARG_SECRET = re.compile(
-    r"(?i)(?<=\s)-p(?=\S{4})\S+|(?<=\s)(--(?:password|passwd|token|secret|api-?key)[=\s]+)\S+"
+    rf"""(?ix)
+    (?<=\s)-p(?=[^\s\d]\S{{3,}}|["']){_VALUE}
+    |(?<=\s)(--[\w-]*(?:password|passwd|token|secret|api[-_]?key|access[-_]?key|credential)
+             [\w-]*[=\s]+){_VALUE}
+    """
 )
 
 

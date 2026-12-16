@@ -90,11 +90,19 @@ def test_command_is_first_line_only_redacted_and_cut():
         ("mysql -u root -pS3cretPassw0rd mydb", "mysql -u root -p[REDACTED:arg] mydb"),
         ("tool --password hunter22 run", "tool --password [REDACTED:arg] run"),
         ("tool --tok" + "en=abc123def456 run", "tool --tok" + "en=[REDACTED:assignment] run"),
+        ('tool --password "two words here" run', "tool --password [REDACTED:arg] run"),
+        ('mysql -p"S3cret pw" db', "mysql -p[REDACTED:arg] db"),
+        ("tool --api_key abc --access-token abc2 --client-secret abc3", None),
         ("mkdir -p build/out && cp -p a b", "mkdir -p build/out && cp -p a b"),  # not secrets
+        ("ssh -p2222 host", "ssh -p2222 host"),
     ],
 )
 def test_secret_flags_on_a_command_line_are_redacted(command, shown):
-    assert command_target(command) == shown
+    if shown is None:  # several flags at once: no value may survive
+        out = command_target(command)
+        assert not any(v in out for v in ("abc ", "abc2", "abc3")) and out.count("[REDACTED") == 3
+    else:
+        assert command_target(command) == shown
 
 
 def test_tool_calls_without_an_id_are_ignored_not_merged():

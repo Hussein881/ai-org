@@ -277,7 +277,8 @@ def _keep(
     """Read `stream` to EOF, keeping its first `limit` bytes and dropping the rest. `on_line`
     (S18) gets each complete line as soon as it arrives; its errors are ignored."""
     fd = stream.fileno()
-    tail = b""
+    parts: list[bytes] = []  # the unfinished line, joined only when its end arrives
+    size = 0
 
     def hand(raw: bytes) -> None:
         if on_line is not None:
@@ -288,14 +289,20 @@ def _keep(
         while chunk := os.read(fd, 65536):
             if (room := limit - len(buf)) > 0:
                 buf += chunk[:room]
-            if on_line is not None:
-                *lines, tail = (tail + chunk).split(b"\n")
-                for raw in lines:
-                    hand(raw)
-                if len(tail) > _MAX_LINE:
-                    tail = b""
-        if tail:
-            hand(tail)
+            if on_line is None:
+                continue
+            if b"\n" not in chunk:
+                parts.append(chunk)
+                size += len(chunk)
+                if size > _MAX_LINE:
+                    parts, size = [], 0
+                continue
+            *lines, rest = b"".join([*parts, chunk]).split(b"\n")
+            for raw in lines:
+                hand(raw)
+            parts, size = ([rest], len(rest)) if rest else ([], 0)
+        if parts:
+            hand(b"".join(parts))
     except OSError:
         pass
     finally:
