@@ -1,24 +1,20 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Active: Phase G (headless), S17 IN PROGRESS (checkpoint 1, branch `slice/S17-settings-autonomy`).
+## Active: Phase G (headless), S17 IN PROGRESS (checkpoint 2, branch `slice/S17-settings-autonomy`).
 - Founder approved the headless plan (`docs/state/plans/headless-plan.md`; D-054, D-055). Run slices in order;
   each reads only its own section + the plan section it names. Do not redeploy inside a slice (supervisor deploys the batch).
-- S17 plan + progress: `docs/state/slices/S17.md` (read it first; plan steps 1-3 done, 4-7 remain).
+- This file is an uncommitted copy on main: run `git checkout -- docs/state/HANDOFF.md` then
+  `git checkout slice/S17-settings-autonomy` (the branch holds the same text, committed).
+- S17: all code + tests are written and committed (plan steps 1-7). Read `docs/state/slices/S17.md` first.
   Next session, in order:
-  4. Budgets at call time: pipeline `_record` uses `org_settings.budgets(db).max_review_rounds` instead of
-     MAX_FAILED_ROUNDS; `_code` uses coder_max_turns/coder_timeout_s from budgets; supervisor
-     `ready_to_dispatch` slots = budgets.parallel_coders (host agent queue concurrency -> 4, RAM gate kept);
-     gateway `_candidates` applies `org_settings.apply_override(cands, budgets.route_overrides.get(key))`
-     where key = the route key route_for resolved (role.purpose or role).
-  5. `app/org/prompts.py`: DEFAULTS (coder/qa/answer from pipeline.py, ceo_plan + board_review instructions
-     from planning.py, chat from chat.py:664, corrections from corrections.py:144 with "he" -> "the founder");
-     seed v1 at startup next to constitution.load_file (app/api/main.py:41, app/workers/host.py:75);
-     save/reset audited; resolve(db, key, task_id) pins to the version the task's model_usage rows used.
-     Gateway.complete(prompt_versions=...) -> ledger.reserve stores it. fake_coder.py:52 matches on the
-     first 40 chars of the protocols: keep that working.
-  6. API (/api/settings/autonomy, /api/settings/budgets with route_options, /api/prompts...), regenerate
-     types, Settings tabs (no shadcn tabs.tsx yet; @base-ui/react/tabs is installed), task page badge.
-  7. Tests (see S17.md plan step 7), then /review-slice, then full suites once.
+  1. `/review-slice` round 1 (T2, Claude reviewer, whole diff `main...slice/S17-settings-autonomy`).
+     Acceptance: TASKS.md S17. Test summary: in S17.md "Test runs (session 2)".
+  2. Repairs (max 2 verify rounds, D-047), targeted tests only.
+  3. Full pytest once (`bash scripts/test-db.sh -q -n 4`), full Playwright once
+     (`bash scripts/e2e-stack.sh test`; web/ changed). Then merge to main, record, `[x]`.
+- Docker builds fail DNS inside compose (host DNS works). For e2e after a web/ or app/ change:
+  `docker build --network host -t aiorg-e2e-api .` then `bash scripts/e2e-stack.sh up --no-build`.
+  The e2e stack is currently UP (built from commit 6026599).
 - S16 merged to main (not deployed). Worker only watches CLI sign-in after a restart.
 - Flaky under `-n 4`: `tests/unit/test_sandbox.py::test_coder_network_cannot_reach_host_loopback`.
 
@@ -30,13 +26,14 @@
 ## Open findings (FINAL_REPORT)
 - F1 plan steps never start the coding pipeline (-> S20). F3 S04 H1/H2 timing items (accept or fix).
 - F5 chat name check rejects a capitalised sentence start ("Your") -> fallback reply. Low.
-- F6 engineering-director route uses paid anthropic_api first (-> S19/D-054).
+- F6 engineering-director route uses paid anthropic_api first (-> S19/D-054; S17 route override can reorder it).
 
 ## Founder next actions
 1. `claude auth login` before 2026-12-18..21 (CLI sign-in expires). After the S16 deploy run `claude auth status` once.
 2. Push `main` and tags to origin (plan H0). Accept or schedule F3 and F5.
 3. Phone check over Tailscale; outside-in port scan; off-machine backup destination.
 4. Notification setup: NOTION_FOUNDER_USER_ID + NTFY_* in /srv/aiorg/secrets/notify.env, restart worker.
+5. After the S17 deploy the org runs plans headless by default (D-054); Settings > Autonomy switches it.
 
 ## Facts the next session needs
 - Nothing pushed: main is ahead of origin. Tags phase-a..d-done local only.
