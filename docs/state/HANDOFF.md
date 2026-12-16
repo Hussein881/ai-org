@@ -1,6 +1,11 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## State 2026-12-16: all slices done and DEPLOYED. No slice queued. Fresh start.
+## Active: Phase G (headless), S16 to S23 queued 2026-12-16. Next slice: S16.
+- Founder approved the headless plan (`docs/state/plans/headless-plan.md`; D-054, D-055). Run slices in order;
+  each reads only its own section + the plan section it names. Do not redeploy inside a slice (supervisor deploys the batch).
+- The plan supersedes the F1/F6 founder decisions below (F1 -> S20, F6 -> S19/D-054).
+
+## State 2026-12-16: S00 to S15 done and DEPLOYED.
 - Live: everything on main (S00 to S15) since 2026-12-16 00:26 UTC; DB at migration 0010; worker runs main.
 - Live E2E (supervisor) after the S15 deploy: chat (incl. backup/health answers), CEO plan -> Board -> approval ->
   step with real model output, engineering pipeline (real coder + QA), corrections, stop/resume, weekly review all WORK.

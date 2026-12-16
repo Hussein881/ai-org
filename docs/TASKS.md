@@ -9,6 +9,7 @@ Rules: one fresh Claude Code session per slice (the runner starts it). Read only
 | C. Organization basics | S05, S05b, S07 | Constitution, status briefing and alerts in Notion; a Today dashboard; you can chat with the org |
 | D. Governs itself | S08 to S12 (S11 merged into S10) | CEO/Board debate, chain of command, coding+QA, corrections → policy with a weekly review, and the flow you use to add departments and projects |
 | E. Hardened and audited | S13 to S14 | Backups, private access, final evidence report |
+| G. Headless | S16 to S23 | Autonomy dial, Activity page, CEO + Codex CoS deliberation, loop-proof QA, real repos, context metrics |
 
 ---
 ## Phase A: See it
@@ -238,6 +239,98 @@ Found by the live E2E after the deploy (2026-12-15). The live stack is deployed 
 - Out of scope (D-053): the plan-risk floor's over-matching (security control; not narrowed), F1 wiring.
 **Acceptance:** with the live-style gateway faked, an approved plan's non-CEO step produces a real model reply; chat answers "when was the last backup" from a cited backup record; the bead4489 claim set renders without repeated stat lines; targeted + adversarial tests pass; full suites once before merge.
 **What you'll see:** an approved plan's steps show real output on their task pages; the chat can answer backup/health questions.
+
+## Phase G: Headless (evaluation 2026-12-16, D-054, D-055)
+Plan and rationale: `docs/state/plans/headless-plan.md` (read only the section your slice names, plus its "Global test and speed rules"). The live stack stays deployed; do NOT restart the worker or redeploy inside a slice unless the slice says so (the supervisor deploys the batch per RUNBOOK §4). Every slice applies the global test and speed rules.
+
+### S16: CLI sign-in watch `[ ]`
+Tier **T1** · Model `sonnet` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S15
+Read: plan §H0; `app/ops/health.py`, `app/ops/tick.py`, `app/org/alerts.py`, `web/src/features/health/HealthPage.tsx` (code, not docs)
+Skills: TDD · review K2 · finish K18  (IDs in SETUP §3)
+- [ ] Health tick checks `claude auth status` and `codex login status` (names and expiry only, never tokens; no secret file reads). An expiry date that can be read (or the first auth failure in the gateway ledger) is stored on the health snapshot.
+- [ ] Alert 72 h before expiry, and immediately on an auth failure; one alert per state change (no repeats).
+- [ ] Health page: a "CLI sign-in" card per CLI with days left / OK / FAILED.
+**Acceptance:** fake-clock tests for the thresholds and dedup; the parser copes with unknown output (shows "unknown", no crash); Playwright card test.
+**What you'll see:** Health > "CLI sign-in" shows days left for Claude and Codex.
+
+### S17: Settings for autonomy, budgets and prompts `[ ]`
+Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S16
+Read: plan §H1; `docs/DECISIONS.md` D-044, D-054, D-055 only; `app/policy/governance.py`, `config/governance.yaml`, `app/org/planning.py`, `app/engineering/pipeline.py`, `app/api/system.py`, `web/src/features/settings/SettingsPage.tsx` (code)
+Skills: plan K4 · TDD · review K2 K3 · finish K18
+- [ ] `autonomy_level` in `app_settings`: `headless` (default) | `risk_gated` | `approve_all`. Governance reads it (headless: no founder approval and no Board; risk_gated: founder + Board at high risk only; approve_all: today's D-044 behaviour). **Hard floor** (D-055), which always waits for the founder at every level: spend past a hard cap, reading secrets, root steps, deleting production data, sending anything outside under the founder's name. The risk-word floor stays as the high-risk labeller (not narrowed).
+- [ ] Budgets in Settings (validated, 422 when out of range): max review rounds (1-3), coder max turns, coder timeout, parallel coders (1-4, default 2), CoS deliberation rounds (1-2, default 1), per-role route override chosen from routes valid in `model_policy.yaml`. The pipeline and the gateway read these at call time.
+- [ ] Prompts as data: a versioned `prompts` table (migration) seeded from today's `CODER_PROTOCOL`, `QA_PROTOCOL`, `ANSWER_PROTOCOL` and the CEO/Board/chat/corrections instruction strings. Settings > Prompts shows the current text, history, a diff and reset to default; every save is audited; each ledger row records the prompt version it used; an in-flight run keeps its version. Replace "he" in the corrections prompt with "the founder".
+**Acceptance:** governance table test (every level × every risk + each hard-floor item); prompt version pinning test; budget validation tests; Playwright for the three Settings tabs; a headless-mode plan runs with no approval row created.
+**What you'll see:** Settings > Autonomy / Budgets / Prompts; tasks show "auto-approved (headless)".
+
+### S18: Activity page and live agent detail `[ ]`
+Tier **T1** · Model `sonnet` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S17
+Read: plan §H2; `app/gateway/providers/live.py`, `app/gateway/subproc.py`, `app/workers/echo.py` (`_emit`), `app/api/tasks.py`, `web/src/features/live/*`, `web/src/features/org/*` (code)
+Skills: TDD · react-best-practices · review K2 · finish K18
+- [ ] The Claude CLI uses `--output-format stream-json --verbose`; Codex parses its existing `--json` stream. Each tool use becomes a `run.step` event: tool, file path or command name (first word + args redacted through `redact.py`), duration, ok/fail. No file contents and no tool output. Batched at most once per second per run.
+- [ ] `/activity` page: a live log across all roles, tasks and runs, with filters (role, task, kind, severity) and paging; each line links to its record.
+- [ ] Org page: each role shows idle / working (task, current step, elapsed) / waiting with a reason (quota, approval, question, sandbox); running sub-steps (coder, QA, tests) are nested under the role. Task page: a timeline strip per run with durations and tokens.
+- [ ] Build runner visibility until S21: the runner script is root-installed, so instead an ops tick reads `/srv/aiorg/artifacts/logs/build-runner.log` start/end lines into a `build_runs` table shown on `/activity`.
+**Acceptance:** stream parser tests on recorded fixtures (Claude, Codex, malformed); a test that no file content reaches `run.step`; batching test; Playwright for `/activity` filters + live update and the Org waiting reason.
+**What you'll see:** open Activity and watch "coder · Edit app/x.py" / "Bash pytest … 4.1 s ok" as it happens.
+
+### S19: Claude CEO + Codex Chief of Staff deliberation `[ ]`
+Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S18
+Read: plan §H3; `docs/DECISIONS.md` D-054 only; `app/org/planning.py`, `app/policy/governance.py`, `config/model_policy.yaml`, `roles/*.yaml`, `app/org/seed.py`, `app/org/weekly.py`, `web/src/features/tasks/TaskDetailPage.tsx`, `web/src/features/usage/*` (code)
+Skills: plan K4 · TDD · review K2 K3 · finish K18
+- [ ] Routes: `ceo.plan` = `claude_cli:opus, claude_cli:sonnet, anthropic_api:claude-sonnet-5-5` (the API only as overflow, D-055); `chief-of-staff.review` = `codex_cli:default, claude_cli:sonnet` (the fallback is labelled "same-vendor"). Replace S08's pinned-provider check with these. Role cards, seed and Org chart: CEO = Claude Opus; Chief of Staff = Codex (sparring partner + briefings); Board runs only when the autonomy level asks for it (S17).
+- [ ] Protocol, structured JSON at every step: the CEO drafts (steps, owner role, risk, done-when) → the CoS critiques (at most 5 points `{severity: blocker|major|minor, step, issue, suggestion}`; its prompt is the request + draft only) → the CEO finalises, marking every point accepted/rejected with a one-line reason, and stamps. A stamp missing a point is refused (one retry, then stamp with the point marked "unanswered"). A second round only if a `blocker` was rejected and the budget allows. CoS timeout 120 s; CoS unavailable/quota/unreadable → the CEO stamps alone, marked "not reviewed by CoS"; never blocks.
+- [ ] Deliberation is stored (draft, critique, final, marks, latency, tokens per call) and shown on a "Deliberation" tab: a step diff, accepted/rejected chips with reasons, and a founder 👍/👎 per point.
+- [ ] Effectiveness card (Usage page) + a weekly review line: acceptance rate, share of plans changed, added latency p50/p95, Codex calls; downstream comparison (QA first-pass, failed steps, corrections) for CoS-changed vs unchanged plans; 👍 rate. Rule: after 30 or more plans with acceptance under 15% and no outcome difference, the weekly review recommends narrowing or turning off the CoS.
+**Acceptance:** fake-provider tests: happy path, CoS timeout, CoS quota, unreadable reply, CEO skips a point, second-round trigger, budget 1 blocks round 2; Codex ledger accounting; metric queries on seeded rows; Playwright for the Deliberation tab and the effectiveness card. Deliberation adds at most 2 model calls per plan by default.
+**What you'll see:** every plan shows the CEO–CoS exchange and whether the CoS changed anything; Usage shows if it's worth it.
+
+### S20: Loop-proof engineering pipeline and QA `[ ]`
+Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + sandbox tests · Depends S19
+Read: plan §H4 and "Global test and speed rules"; `app/engineering/pipeline.py`, `app/engineering/sandbox.py`, `app/gateway/providers/live.py`, `app/workers/echo.py`, `tests/integration/test_s14_scenario.py` (code)
+Skills: plan K4 · TDD · review K2 K3 K19 · finish K18
+- [ ] Cheap checks first: a sandboxed lint + targeted-test step before any QA model call; red goes back to the coder with the output and no QA call.
+- [ ] QA = `claude_cli:opus` in a fresh context with read-only tools over the clone (Read, Grep, Glob, running the test command, `git diff`/`git log`); route `qa: [claude_cli:opus, claude_cli:sonnet]`; Codex removed from QA (D-054).
+- [ ] Round 1 reviews the full diff; later rounds get the listed defects + the repair diff only (verify mode). Defect fingerprint (file + normalised issue): the same fingerprint failing twice → escalate (`failed_qa` + alert), not another round. An unchanged diff between rounds → stop. Defects outside the changed lines → a backlog task, not a fail. Round limit from S17 budgets.
+- [ ] Warm repair rounds: keep the coder session per task (`--session-id` on round 1, `--resume` on repair, inside the same sandbox clone; session data stays in the task's workspace and is deleted with it).
+- [ ] F1: an approved plan step owned by an engineering role becomes an `engineering` task (Director → coder → QA). In `approve_all` it waits for the founder like today.
+**Acceptance:** scenario tests: a repeated defect escalates; an unchanged diff stops; an out-of-scope defect in round 2 is filed in the backlog and doesn't fail; a QA tool denial is audited; resume uses the same session id (fake CLI); plan step → code task end to end with fakes. Record wall time and model calls of the S14 scenario before/after in the slice record (target 30% fewer calls).
+**What you'll see:** approved engineering steps start real coding; QA rounds show "verify" with the defects they check.
+
+### S21: One engine for real repositories `[ ]`
+Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + isolation tests · Depends S20
+Read: plan §H5; `docs/DECISIONS.md` D-050, D-055 only; `docs/RUNBOOK.md` §4; `app/engineering/workspace.py`, `app/engineering/sandbox.py`, `app/engineering/pipeline.py`, `scripts/build-runner.sh` (code)
+Skills: plan K4 · TDD · review K2 K3 K19 · finish K18
+Scope note: keep it the smallest version that works. ai-org is the only repo seeded; outside repos are added by the founder in Settings.
+- [ ] Repo registry (migration + Settings > Repositories): name, remote URL (SSH, per-repo deploy key path, never a key in the database), default branch, install/lint/test commands, merge mode `pr` (outside repos; never auto-merged) or `local-merge` (ai-org), deploy hook (ai-org only).
+- [ ] Workspace from a cached bare clone of the chosen repo with a worktree per task (replaces `ensure_toy_repo`; the toy repo stays as the test fixture). Install step: network to package indexes only (PyPI, npm). If that needs a host firewall change, write the exact root command to the slice record and exit `NEEDS_FOUNDER S21 root step`. Coding stays offline in bubblewrap.
+- [ ] The coder gets the repo's `CLAUDE.md` via `--append-system-prompt` (still `--setting-sources ""`: no hooks or permissions loaded). Parallel tasks capped by the S17 budget.
+- [ ] Result: `pr` → push the branch with the deploy key and open a PR (`gh`); `local-merge` → merge to main after QA pass. ai-org auto-deploy (D-055): only when no task is running; backup → rehearsal → deploy → health check → automatic rollback on failure; the founder can turn it off in Settings.
+- [ ] Importer: `aiorgctl import-slices` turns `[ ]` slices in `docs/TASKS.md` into engineering tasks for ai-org (dependencies kept). Once one imported slice has run end to end in the org, the slice record gives the founder the root step to disable `build-runner.service` (NEEDS_FOUNDER is not needed for that; it's a follow-up).
+**Acceptance:** isolation tests (no other task's branch reachable; deploy key readable only by the push step); install-step network allowlist test; a PR against a local bare "remote" fixture; the importer on today's TASKS.md; auto-deploy rollback on a forced failing health check (rehearsal env); one live smoke test on a throwaway repo, marked live.
+**What you'll see:** Tasks > New > pick a repository; the run ends with a PR link or a merged commit (ai-org deploys itself and shows it on Health).
+
+### S22: Context engineering `[ ]`
+Tier **T1** · Model `sonnet` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S21
+Read: plan §H6; `app/gateway/assemble.py`, `app/gateway/providers/live.py`, `app/gateway/ledger.py`, `app/engineering/pipeline.py`, `CLAUDE.md`, `docs/DECISIONS.md` headers only (code)
+Skills: TDD · review K2 · finish K18
+- [ ] Prompt caching on `anthropic_api`: `cache_control` at the end of the constitution/role_card/policy prefix; cache read/write tokens in the ledger.
+- [ ] Repo context pack: the repo's `CLAUDE.md` + a generated map (at most 2k tokens: modules, entry points, test layout) + lessons (at most 20 lines); rebuilt only when the default branch moves; given to the coder and QA.
+- [ ] Lessons: QA defect fingerprints seen 3 or more times become lesson suggestions; added automatically in headless mode, otherwise listed for approval.
+- [ ] Ledger logs prompt tokens per part kind; the estimator is tuned against real counts; a "Context" card on Usage shows average prompt size per role, cache hit rate and the top contributors.
+- [ ] Trim `CLAUDE.md` to standing rules only (move D-042 and history notes into DECISIONS references). Do not change any rule's meaning.
+**Acceptance:** byte-stable cache prefix snapshot test; ledger cache-token test; map size test; lessons limit + dedup test; Playwright for the Context card. Record the repair-round prompt size vs round 1 (target 40% smaller).
+**What you'll see:** Usage > Context shows prompt sizes and cache hit rate per role.
+
+### S23: Headless operations `[ ]`
+Tier **T1** · Model `sonnet` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S22
+Read: plan §H7; `app/ops/tick.py`, `app/org/briefing.py`, `app/org/notify.py`, `app/ops/backup.py` (code)
+Skills: TDD · review K2 · finish K18
+- [ ] Watchdog: a running task with no event for 2× its timeout → requeue once, then dead-letter + alert; shown on `/activity`.
+- [ ] Daily digest (dashboard + Notion/ntfy when configured): done, failed, waiting on the founder (hard-floor items), spend, CoS effectiveness, sign-in days left.
+- [ ] Nightly `git push origin main --tags` from the ops tick (existing SSH key; failure → alert, no retry storm).
+**Acceptance:** watchdog fake-clock tests; digest content from seeded rows; push step tested against a local bare remote.
+**What you'll see:** a daily digest in Briefings; stuck tasks flagged on Activity.
 
 ---
 ## Build runner (`scripts/build-runner.sh`, written in S00)
