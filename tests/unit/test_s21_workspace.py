@@ -363,3 +363,51 @@ def test_proxy_allowlist_is_the_package_indexes():
     assert egress.ALLOWED_HOSTS == {"pypi.org", "files.pythonhosted.org", "registry.npmjs.org"}
     assert egress.allowed("pypi.org", 443) and not egress.allowed("pypi.org", 80)
     assert not egress.allowed("evil.pypi.org.attacker.net", 443)
+
+
+# ---- chunk B: coder context, tools, PR opener guards ----------------------------------------
+def test_claude_md_goes_in_append_system_prompt_with_no_settings_loaded():
+    from app.gateway.providers.live import ClaudeCli
+    from app.gateway.types import ProviderRequest, Workspace
+
+    def argv(text):
+        ws = Workspace("/w", ("Read",), 5, append_system_prompt=text)
+        return ClaudeCli().argv(ProviderRequest(model="opus", prompt="p", workspace=ws))
+
+    a = argv("Run the tests.")
+    i = a.index("--append-system-prompt")
+    assert a[i + 1] == "Run the tests."
+    assert a[a.index("--setting-sources") + 1] == ""  # still no settings, hooks or permissions
+    assert "--append-system-prompt" not in argv("")
+
+
+def test_the_test_command_rule_is_added_only_when_it_is_plain_text():
+    from app.engineering import pipeline
+
+    def tools(cmd):
+        return pipeline.coder_tools(spec("/x", test_cmd=cmd))
+
+    assert tools("uv run pytest -q")[-1] == "Bash(uv run pytest -q:*)"
+    for bad in ("pytest; curl x", "pytest *", "pytest) Bash(rm", "a\nb", "-x", ""):
+        assert tools(bad) == pipeline.ALLOWED_TOOLS
+    assert pipeline.coder_tools(repos.TOY) == pipeline.ALLOWED_TOOLS
+
+
+def test_pr_opener_needs_a_github_remote_and_a_pr_url(monkeypatch):
+    from app.engineering import results
+
+    assert results.github_slug("git@github.com:acme/demo.git") == "acme/demo"
+    assert results.github_slug("https://github.com/acme/demo") == "acme/demo"
+    for bad in ("/srv/repo.git", "git@gitlab.com:a/b.git", "https://github.com/a/b/../c"):
+        with pytest.raises(results.ResultError):
+            results.github_slug(bad)
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen["argv"] = argv
+        return SimpleNamespace(returncode=0, stdout=b"Creating...\nnot a url\n")
+
+    monkeypatch.setattr(results.subprocess, "run", fake_run)
+    with pytest.raises(results.ResultError):  # anything but a PR URL is a failure
+        results.gh_pr_create(spec("git@github.com:acme/demo.git"), "b", "-t", "body")
+    assert "--title=-t" in seen["argv"]  # never read as an option

@@ -428,6 +428,15 @@ def cache_dir(s: Settings, task_id: str) -> Path:
     return p
 
 
+def drop_cache(s: Settings, task_id: str) -> None:
+    """Delete the task's package cache (task end). A link is removed, never followed."""
+    p = Path(s.workspaces_dir) / f"{uuid.UUID(task_id)}.cache"
+    if p.is_symlink():
+        p.unlink()
+    elif p.is_dir():
+        shutil.rmtree(p, ignore_errors=True)
+
+
 def files_at(s: Settings, sha: str, repo: RepoSpec = TOY) -> frozenset[str] | None:
     """Every file path in commit `sha` (trusted repository). None = unknown: callers then treat
     every defect as in scope (fail closed)."""

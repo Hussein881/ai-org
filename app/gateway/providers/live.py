@@ -164,6 +164,8 @@ class ClaudeCli:
                 "--setting-sources",
                 "",
             ]
+            if ws.append_system_prompt:
+                argv += ["--append-system-prompt", ws.append_system_prompt]
         if ws is not None and ws.session_id is not None:
             # S20 warm repair: the session is kept per task (its files live in ws.session_dir)
             argv += ["--resume" if ws.resume else "--session-id", ws.session_id]
