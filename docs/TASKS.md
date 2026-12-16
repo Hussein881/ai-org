@@ -297,7 +297,7 @@ Skills: plan K4 · TDD · review K2 K3 K19 · finish K18
 **Acceptance:** scenario tests: a repeated defect escalates; an unchanged diff stops; an out-of-scope defect in round 2 is filed in the backlog and doesn't fail; a QA tool denial is audited; resume uses the same session id (fake CLI); plan step → code task end to end with fakes. Record wall time and model calls of the S14 scenario before/after in the slice record (target 30% fewer calls).
 **What you'll see:** approved engineering steps start real coding; QA rounds show "verify" with the defects they check.
 
-### S21: One engine for real repositories `[ ]`
+### S21: One engine for real repositories `[~]`
 Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + isolation tests · Depends S20
 Read: plan §H5; `docs/DECISIONS.md` D-050, D-055 only; `docs/RUNBOOK.md` §4; `app/engineering/workspace.py`, `app/engineering/sandbox.py`, `app/engineering/pipeline.py`, `scripts/build-runner.sh` (code)
 Skills: plan K4 · TDD · review K2 K3 K19 · finish K18
