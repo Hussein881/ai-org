@@ -506,24 +506,24 @@ def _failing_tests(output: str) -> list[str]:
     return names or sorted(set(_TRACE_FILE.findall(output)))
 
 
-def _place(path: Any, files: frozenset[str] | None, roots: Sequence[str] = ()) -> str | None:
-    """QA's path as a file of the reviewed commit, or None when it names none. Only forms QA's
-    tools show are mapped: the checkout's absolute path (`roots`) and git's `a/` `b/` prefixes
-    (a real `a/` or `b/` directory wins). Never a guess by file name."""
+def _place(path: Any, files: frozenset[str] | None, roots: Sequence[str] = ()) -> tuple[str, ...]:
+    """Every file of the reviewed commit QA's path can mean (none: it names no file). Only forms
+    QA's tools show are mapped: the checkout's absolute path (`roots`) and git's `a/` `b/`
+    prefixes. Both readings are kept when both exist (a real `b/` directory): the caller counts
+    the defect as in scope if either lands on the change. Never a guess by file name."""
     p = str(path or "").strip()[:1000]
     if files is None or not p:
-        return None
+        return ()
     for root in roots:
         if root and p.startswith(root.rstrip("/") + "/"):
             p = p[len(root.rstrip("/")) + 1 :]
             break
     while p.startswith("./"):
         p = p[2:]
-    if p in files:
-        return p
+    readings = [p] if p in files else []
     if p[:2] in ("a/", "b/") and p[2:] in files:
-        return p[2:]
-    return None
+        readings.append(p[2:])
+    return tuple(readings)
 
 
 def _in_scope(
@@ -539,6 +539,17 @@ def _in_scope(
     if not isinstance(file, str) or file not in files:
         return True
     return any(lo - SCOPE_SLACK <= line <= hi + SCOPE_SLACK for lo, hi in ranges.get(file, []))
+
+
+def _outside_change(
+    d: dict[str, Any],
+    readings: Sequence[str],
+    ranges: workspace.Ranges | None,
+    files: frozenset[str] | None,
+) -> bool:
+    """A backlog defect: its path names a file of the commit, and every reading of it is placed
+    away from the change."""
+    return bool(readings) and not any(_in_scope({**d, "file": r}, ranges, files) for r in readings)
 
 
 def _listed(prior: QaReview | None) -> list[dict[str, Any]]:
@@ -657,14 +668,14 @@ def _review_call(
     for d in (raw if isinstance(raw, list) else [])[:20]:
         if not isinstance(d, dict):
             continue
-        placed = _place(d.get("file"), files, roots)
+        readings = _place(d.get("file"), files, roots)
         item = {
-            "file": placed if placed is not None else _norm_file(d.get("file")),
+            "file": readings[0] if readings else _norm_file(d.get("file")),
             "line": d["line"] if isinstance(d.get("line"), int) else None,
             "issue": str(d.get("issue") or "")[:500],
         }
         item["fp"] = fingerprint(item)
-        if not _in_scope(item, ranges, files):
+        if _outside_change(item, readings, ranges, files):
             item["backlog"] = True
         found.append(item)
     not_fixed: list[dict[str, Any]] = []

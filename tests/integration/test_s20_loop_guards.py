@@ -230,16 +230,25 @@ def test_qa_paths_are_placed_on_the_commit_files_or_count_as_in_scope():
     files = frozenset({"toy/slug.py", "b/real.py", "README"})
     root = "/srv/x/aiorg-review-abc/repo"
     place = pipeline._place
-    assert place("toy/slug.py", files, (root,)) == "toy/slug.py"
-    assert place("./toy/slug.py", files, (root,)) == "toy/slug.py"
-    assert place("b/toy/slug.py", files, (root,)) == "toy/slug.py"  # git diff's prefix
-    assert place("a/toy/slug.py", files, (root,)) == "toy/slug.py"
-    assert place(f"{root}/toy/slug.py", files, (root,)) == "toy/slug.py"  # QA's tools
-    assert place("b/real.py", files, (root,)) == "b/real.py"  # a real `b/` dir wins
+    assert place("toy/slug.py", files, (root,)) == ("toy/slug.py",)
+    assert place("./toy/slug.py", files, (root,)) == ("toy/slug.py",)
+    assert place("b/toy/slug.py", files, (root,)) == ("toy/slug.py",)  # git diff's prefix
+    assert place("a/toy/slug.py", files, (root,)) == ("toy/slug.py",)
+    assert place(f"{root}/toy/slug.py", files, (root,)) == ("toy/slug.py",)  # QA's tools
+    assert place("b/real.py", files, (root,)) == ("b/real.py",)  # a real `b/` dir
     # never a guess: another directory, a file name alone, a cut-off path, another root
     for raw in ("lib/toy/slug.py", "slug.py", "/elsewhere/toy/slug.py", "toy/slug.p", ""):
-        assert place(raw, files, (root,)) is None
-    assert place("toy/slug.py", None, (root,)) is None  # files unknown
+        assert place(raw, files, (root,)) == ()
+    assert place("toy/slug.py", None, (root,)) == ()  # files unknown
+    # both readings exist (`b/x` and `x`): both are kept, so either one on the change keeps
+    # the defect in scope (the security hook's parser-differential finding)
+    both = frozenset({"x.py", "b/x.py"})
+    assert place("b/x.py", both, ()) == ("b/x.py", "x.py")
+    d = {"file": "b/x.py", "line": 2, "issue": "i"}
+    changed_x = {"x.py": [(1, 3)]}
+    assert not pipeline._outside_change(d, ("b/x.py", "x.py"), changed_x, both)
+    assert pipeline._outside_change(d, ("b/x.py", "x.py"), {"x.py": [(50, 60)]}, both)
+    assert not pipeline._outside_change(d, (), changed_x, both)  # unplaced: in scope
     ranges = {"toy/slug.py": [(1, 5)]}
     for raw in ("x" * 250 + "/toy/slug.py", "lib/toy/slug.py", "/elsewhere/README"):
         d = {"file": pipeline._norm_file(raw), "line": 900, "issue": "i"}
