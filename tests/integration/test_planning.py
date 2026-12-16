@@ -86,11 +86,21 @@ def board_json(verdict="agree", rationale="Sound."):
     return json.dumps({"verdict": verdict, "rationale": rationale, "alternative": ""})
 
 
+def no_cos(g, provs):
+    """S19: the Chief of Staff is out of reach (no call is made), so the CEO stamps its draft
+    alone, as before S19. Deliberation itself is covered in test_s19_deliberation.py."""
+    g.policy.routes["chief-of-staff.review"] = ["codex_cli:default"]
+    provs["codex_cli"].is_available = False
+
+
 def scripted(plan=None, board=None):
+    """The CEO (claude_cli:opus since S19) and the Board (claude_cli:opus) share one script:
+    the plan reply is used first, the review reply after it."""
     g, provs = gw()
-    for name, reply in (("codex_cli", plan), ("claude_cli", board)):
+    no_cos(g, provs)
+    for reply in (plan, board):
         if reply is not None:
-            provs[name].script.append(
+            provs["claude_cli"].script.append(
                 reply if isinstance(reply, Exception) else ProviderResponse(text=reply)
             )
     return g, provs
@@ -262,7 +272,7 @@ def test_low_risk_plan_needs_board_and_founder_then_runs_in_dependency_order(org
     g, provs = scripted(plan=plan_json(), board=board_json("agree"))
     run_next(g, tid)
     plan = the_plan()
-    assert (plan.status, plan.risk, plan.ceo_model) == ("in_review", "low", "codex_cli:default")
+    assert (plan.status, plan.risk, plan.ceo_model) == ("in_review", "low", "claude_cli:opus")
     assert get(Task, tid).status == "completed" and calls(provs) == 1
     assert [c.status for c in children()] == ["draft", "draft"]
     assert claimable_ids() == [plan.review_task_id] and rows(Approval) == []
@@ -579,11 +589,16 @@ def test_a_fenced_json_reply_is_accepted(org):
     ],
 )
 def test_a_possibly_sent_or_empty_reply_is_not_sent_again(org, error, expected):
+    """S19: ceo.plan has a fallback (Opus, then Sonnet; the paid API only on quota), so both
+    subscription entries fail here; the task is then never run again."""
     tid = request_task()
     g, provs = scripted(plan=error)
+    provs["claude_cli"].script.append(error)
     run_next(g, tid)
     assert the_plan().error == expected
-    assert get(Task, tid).status == "failed_qa" and calls(provs) == 1
+    assert get(Task, tid).status == "failed_qa" and calls(provs) == 2
+    assert [c.model for c in provs["claude_cli"].calls] == ["opus", "sonnet"]
+    assert provs["anthropic_api"].calls == []  # overflow only: an error is not a quota
 
 
 def test_a_crash_mid_call_is_never_resent(org):
@@ -611,7 +626,7 @@ def test_a_saved_reply_is_applied_once_without_a_second_call(org, secrets, stora
     with Session(engine()) as db:
         task, run = echo.claim_one(db)
         row = effects.begin(db, task.id, run.id, effects.MODEL_ACK)
-        saved = {"text": plan_json(), "provider": "codex_cli", "model": "default"}
+        saved = {"text": plan_json(), "provider": "claude_cli", "model": "opus"}
         for key, mark in (("screen_hit", secrets), ("storable", storable)):
             if mark is not None:
                 saved[key] = mark
@@ -650,14 +665,21 @@ def test_a_failure_while_applying_rolls_everything_back_and_replays(org, monkeyp
     assert the_plan().status == "in_review" and len(children()) == 2 and calls(provs) == 1
 
 
-def test_only_the_pinned_provider_is_trusted(org):
+@pytest.mark.parametrize(
+    "route",
+    [
+        ["claude_cli:opus", "codex_cli:default"],  # S19: the CEO plans on Claude only
+        ["claude_cli:haiku"],
+        ["anthropic_api:claude-opus-5-5", "claude_cli:opus"],
+    ],
+)
+def test_only_the_allowed_providers_are_trusted(org, route):
     tid = request_task()
     g, provs = scripted()
-    g.policy.routes["ceo.plan"] = ["codex_cli:default", "claude_cli:sonnet"]
-    provs["codex_cli"].is_available = False
+    g.policy.routes["ceo.plan"] = route
     provs["claude_cli"].script.append(ProviderResponse(text=plan_json()))
     run_next(g, tid)
-    assert the_plan().error == "the planning route is not pinned" and children() == []
+    assert the_plan().error == "the planning route is not allowed" and children() == []
     assert calls(provs) == 0 and rows(ModelUsage) == []  # refused before anything is sent
 
 
@@ -666,10 +688,11 @@ def test_a_reply_from_another_provider_is_refused(org, monkeypatch):
     g, _ = scripted(plan=plan_json())
     real = g.complete
     monkeypatch.setattr(
-        g, "complete", lambda *a, **k: dataclasses.replace(real(*a, **k), provider="claude_cli")
+        g, "complete", lambda *a, **k: dataclasses.replace(real(*a, **k), provider="codex_cli")
     )
     run_next(g, tid)
-    assert the_plan().error == "reply came from an unpinned provider" and children() == []
+    error = "reply came from a provider the route does not allow"
+    assert the_plan().error == error and children() == []
 
 
 @pytest.mark.parametrize(
@@ -1205,7 +1228,7 @@ def test_r11_the_gateway_redacts_each_part_before_assembly(org, env_secret, monk
         db.commit()
     g, provs = scripted(plan=plan_json())
     run_next(g, tid)
-    (call,) = provs["codex_cli"].calls
+    (call,) = provs["claude_cli"].calls
     assert "Use " in call.prompt and ENV_TAIL not in call.prompt
 
 
@@ -1319,8 +1342,9 @@ def test_r12_a_secret_class_request_is_never_sent_to_the_board(org):
     review, g, provs = in_review()
     set_class(Task, the_plan().request_task_id, "secret")
     provs["claude_cli"].script.append(ProviderResponse(text=board_json()))
+    before = len(provs["claude_cli"].calls)  # the CEO's plan call (claude_cli since S19)
     run_next(g, review)
-    assert len(provs["claude_cli"].calls) == 0
+    assert len(provs["claude_cli"].calls) == before
     (approval,) = rows(Approval)
     assert approval.data_class == "secret"
     # the founder alert leaves the dashboard: it says nothing about a secret request

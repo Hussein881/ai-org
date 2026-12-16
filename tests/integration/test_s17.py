@@ -225,7 +225,7 @@ def test_budgets_api_saves_and_reports_limits_and_route_options(org):
     got = org.get("/api/settings/budgets").json()
     assert got["budgets"]["parallel_coders"] == 2
     assert got["limits"]["parallel_coders"] == {"min": 1, "max": 4, "default": 2}
-    assert "ceo.plan" not in got["route_options"] and "qa" in got["route_options"]
+    assert "board-advisor.review" not in got["route_options"] and "qa" in got["route_options"]
     body = {
         "max_review_rounds": 2,
         "parallel_coders": 3,

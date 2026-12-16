@@ -26,7 +26,7 @@ from app.gateway.types import (
     Queued,
     utcnow,
 )
-from app.org import planning
+from app.org import deliberation, planning
 from app.policy.chain import ChainOfCommandError
 from app.workers import crash
 from app.workers.lock import ExecutorLock
@@ -337,6 +337,7 @@ def _apply_planning(db: Session, task: Task, run: Run, output: dict[str, str]) -
         text = planning.reply_text(output)  # refused if the gateway had to redact it
         if task.kind == "plan_request":
             plan = planning.apply_plan(db, task, planning.parse_plan(text), model)
+            deliberation.store(db, task, plan, output.get("deliberation"))  # S19
             reply, check_name = plan.summary, "the plan is valid"
         else:
             verdict = planning.parse_board(text)
@@ -400,9 +401,9 @@ def finish_planning(db: Session, task: Task, run: Run, gateway: Gateway | None) 
         retryable, unknown = e.retryable, e.maybe_sent and not e.malformed
         failure = "malformed reply" if e.malformed else "planning unavailable"
     except planning.RouteNotPinned:
-        failure = "the planning route is not pinned"
+        failure = "the planning route is not allowed"
     except planning.WrongProvider:
-        failure = "reply came from an unpinned provider"
+        failure = "reply came from a provider the route does not allow"
     except GatewayError as e:
         failure = type(e).__name__
     if output:

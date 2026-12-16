@@ -59,12 +59,17 @@ class ModelPolicy(BaseModel):
     providers: dict[str, ProviderPolicy]
     routes: dict[str, list[str]]
     prompt_caps: dict[str, int] = Field(default_factory=lambda: {"default": 30000})
+    # D-055 (S19): route keys whose paid-API entries are overflow only, tried last and only when
+    # every subscription entry was blocked by its quota
+    overflow_only: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate(self) -> "ModelPolicy":
         unknown = set(self.providers) - KNOWN_PROVIDERS
         if unknown:
             raise ValueError(f"unknown providers: {sorted(unknown)}")
+        if missing := set(self.overflow_only) - set(self.routes):
+            raise ValueError(f"overflow_only: unknown routes {sorted(missing)}")
         for name, p in self.providers.items():
             if "secret" in p.allowed_data_classes:
                 raise ValueError(f"{name}: `secret` can never be sent to any provider")
@@ -86,6 +91,10 @@ class ModelPolicy(BaseModel):
             prov, _, model = entry.partition(":")
             out.append((prov, model))
         return out
+
+    def route_key(self, role: str, purpose: str = "default") -> str:
+        """The routes key `route_for` reads for this role and purpose."""
+        return f"{role}.{purpose}" if f"{role}.{purpose}" in self.routes else role
 
     def cap_for(self, role: str) -> int:
         return self.prompt_caps.get(role, self.prompt_caps.get("default", 30000))

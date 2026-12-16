@@ -260,7 +260,9 @@ def test_route_options_never_list_a_pinned_route():
     for key, entries in POLICY.routes.items():
         if len(entries) == 1:
             assert key not in options
-    assert "ceo.plan" not in options and "board-advisor.review" not in options
+    assert "board-advisor.review" not in options
+    # S19: ceo.plan has a choice now (Opus, Sonnet; the paid API stays overflow only)
+    assert options["ceo.plan"] == POLICY.routes["ceo.plan"]
 
 
 def test_an_override_can_only_reorder_its_own_route():
@@ -278,7 +280,9 @@ def test_an_override_can_only_reorder_its_own_route():
     with pytest.raises(org_settings.InvalidOverride):
         org_settings.check_overrides(POLICY, {key: outside})  # would widen the route
     with pytest.raises(org_settings.InvalidOverride):
-        org_settings.check_overrides(POLICY, {"ceo.plan": POLICY.routes["ceo.plan"][0]})
+        org_settings.check_overrides(
+            POLICY, {"board-advisor.review": POLICY.routes["board-advisor.review"][0]}
+        )
     with pytest.raises(org_settings.InvalidOverride):
         org_settings.check_overrides(POLICY, {"no-such-role": entries[0]})
 

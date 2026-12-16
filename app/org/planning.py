@@ -20,19 +20,25 @@ from app.core import tasks
 from app.db.models import Alert, Approval, AuditLog, Plan, Role, RoleVersion, Task, TaskDependency
 from app.gateway.redact import redact_json, redact_text
 from app.gateway.router import Gateway, TaskRef
-from app.gateway.types import DataClass, PromptPart, check_class, max_class, utcnow
+from app.gateway.types import DataClass, PromptPart, Result, check_class, max_class, utcnow
 from app.org import org_settings, policies, prompts
 from app.org.alerts import raise_alert
 from app.policy import chain, governance
 
 log = logging.getLogger("aiorg.planning")
 
-# planning calls are pinned: no fallback to another provider or model, whatever the policy file says
-PINNED = {
-    "plan_request": ("ceo", "plan", "codex_cli", "default"),
-    "board_review": ("board-advisor", "review", "claude_cli", "opus"),
+# (role, purpose) of each planning task kind
+ROUTES = {"plan_request": ("ceo", "plan"), "board_review": ("board-advisor", "review")}
+# S19 (D-054/D-055): the only providers and models a planning call may use, whatever the policy
+# file says. The policy route may reorder these (Settings override) but never add to them.
+ALLOWED: dict[str, frozenset[tuple[str, str]]] = {
+    "ceo.plan": frozenset(
+        {("claude_cli", "opus"), ("claude_cli", "sonnet"), ("anthropic_api", "claude-sonnet-5-5")}
+    ),
+    "chief-of-staff.review": frozenset({("codex_cli", "default"), ("claude_cli", "sonnet")}),
+    "board-advisor.review": frozenset({("claude_cli", "opus")}),
 }
-PLANNING_KINDS = tuple(PINNED)
+PLANNING_KINDS = tuple(ROUTES)
 DEAD_REVIEW = ("failed_execution", "failed_qa", "cancelled", "completed")
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.S)
 
@@ -215,8 +221,17 @@ def reply_text(output: dict[str, str]) -> str:
     return output["text"]
 
 
+def parse_reply[T: BaseModel](schema: type[T], text: str) -> T:
+    """A reply parsed into `schema` with every planning screen. Raises MalformedPlan."""
+    return _parse(schema, text)
+
+
 def parse_plan(text: str) -> PlanOut:
-    plan = _parse(PlanOut, text)
+    return check_plan(_parse(PlanOut, text))
+
+
+def check_plan[P: PlanOut](plan: P) -> P:
+    """The checks a plan needs beyond its schema: size, keys, assignees, dependencies."""
     limit = governance.get().planning.max_tasks
     if len(plan.tasks) > limit:
         raise MalformedPlan(f"more than {limit} tasks")
@@ -302,23 +317,61 @@ def _board_parts(db: Session, review_task: Task) -> tuple[list[PromptPart], prom
 
 
 class WrongProvider(Exception):
-    """The reply did not come from the pinned route; it is not trusted."""
+    """The reply came from a provider or model the route does not allow; it is not trusted."""
 
 
 class RouteNotPinned(Exception):
-    """The model policy no longer pins planning to its one provider and model: send nothing."""
+    """The model policy routes a planning call outside ALLOWED: send nothing."""
 
 
-def call(
-    db: Session, task: Task, run_id: str, gateway: Gateway, cancelled: Callable[[], bool]
-) -> dict[str, str]:
-    """One model call for a plan_request or board_review task."""
-    role, purpose, provider, model = PINNED[task.kind]
-    if gateway.policy.route_for(role, purpose) != [(provider, model)]:
-        raise RouteNotPinned(f"{role}.{purpose}")  # before anything is sent or spent
-    parts, base = _plan_parts(db, task) if task.kind == "plan_request" else _board_parts(db, task)
-    ref = TaskRef(task.id, run_id)
-    expected = gateway.policy.providers[provider].models[model].id
+def check_route(gateway: Gateway, role: str, purpose: str) -> None:
+    """Raises RouteNotPinned unless every entry of the effective route is allowed."""
+    key = f"{role}.{purpose}"
+    try:
+        route = gateway.policy.route_for(role, purpose)
+    except KeyError:
+        raise RouteNotPinned(key) from None
+    if not route or not set(route) <= ALLOWED[key]:
+        raise RouteNotPinned(key)
+
+
+def check_reply(gateway: Gateway, role: str, purpose: str, res: Result) -> None:
+    """Raises WrongProvider unless the reply came from an allowed provider and model."""
+    providers = gateway.policy.providers
+    ids = {
+        (p, providers[p].models[m].id)
+        for p, m in ALLOWED[f"{role}.{purpose}"]
+        if p in providers and m in providers[p].models
+    }
+    if (res.provider, res.model) not in ids:
+        raise WrongProvider(f"{res.provider}:{res.model}")
+
+
+def output_of(res: Result) -> dict[str, str]:
+    """The reply as the worker keeps it: cleaned text plus the two screens `reply_text` reads."""
+    text = _clean(res.text)
+    return {
+        "text": text,
+        "provider": res.provider,
+        "model": res.model,
+        # judged on the raw reply: the cleaned copy is kept, never parsed (reply_text)
+        "storable": "yes" if text == res.text else "no",
+        "screen_hit": screen(text, res.redactions),
+    }
+
+
+def complete(
+    gateway: Gateway,
+    db: Session,
+    role: str,
+    purpose: str,
+    ref: TaskRef,
+    parts: list[PromptPart],
+    versions: dict[str, int],
+    cancelled: Callable[[], bool],
+    timeout_s: float = 300.0,
+) -> Result:
+    """One planning model call on an allowed route; the reply's provider is checked."""
     # declared as the highest class of any part: the gateway refuses a secret task outright
     declared = reduce(max_class, (p.data_class for p in parts))
     db.rollback()  # never hold a transaction open across a model call
@@ -330,21 +383,29 @@ def call(
         declared,
         purpose=purpose,
         max_output_tokens=4000,
-        timeout_s=300.0,
+        timeout_s=timeout_s,
         cancelled=cancelled,
-        prompt_versions={base.key: base.version},
+        prompt_versions=versions,
     )
-    if (res.provider, res.model) != (provider, expected):
-        raise WrongProvider(f"{res.provider}:{res.model}")
-    text = _clean(res.text)
-    return {
-        "text": text,
-        "provider": res.provider,
-        "model": res.model,
-        # judged on the raw reply: the cleaned copy is kept, never parsed (reply_text)
-        "storable": "yes" if text == res.text else "no",
-        "screen_hit": screen(text, res.redactions),
-    }
+    check_reply(gateway, role, purpose, res)
+    return res
+
+
+def call(
+    db: Session, task: Task, run_id: str, gateway: Gateway, cancelled: Callable[[], bool]
+) -> dict[str, str]:
+    """A board_review's one model call, or a plan_request's deliberation (S19): the CEO drafts,
+    the Chief of Staff critiques, the CEO stamps the final plan."""
+    role, purpose = ROUTES[task.kind]
+    check_route(gateway, role, purpose)  # before anything is sent or spent
+    if task.kind == "plan_request":
+        from app.org import deliberation  # deferred: deliberation builds on this module
+
+        return deliberation.run(db, task, run_id, gateway, cancelled)
+    parts, base = _board_parts(db, task)
+    ref = TaskRef(task.id, run_id)
+    res = complete(gateway, db, role, purpose, ref, parts, {base.key: base.version}, cancelled)
+    return output_of(res)
 
 
 # ---- applying results (all inside the caller's transaction) ---------------------

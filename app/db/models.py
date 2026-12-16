@@ -162,6 +162,28 @@ class Plan(_Row, Base):
     approval_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
+class Deliberation(_Row, Base):
+    """The CEO and Chief of Staff exchange behind one plan (S19, D-054). Every text in it comes
+    from a validated reply and is redacted; nothing raw is kept."""
+
+    __tablename__ = "deliberations"
+    request_task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), unique=True)
+    plan_id: Mapped[str | None] = mapped_column(ForeignKey("plans.id"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16))  # reviewed|not_reviewed
+    # not_reviewed: quota|timeout|unavailable|unreadable|cancelled
+    reason: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    rounds: Mapped[int] = mapped_column(Integer, default=0)
+    changed: Mapped[bool] = mapped_column(Boolean, default=False)
+    cos_vendor: Mapped[str | None] = mapped_column(String(16), nullable=True)  # codex|same-vendor
+    draft: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    critique: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    final: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    marks: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    calls: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    added_ms: Mapped[int] = mapped_column(Integer, default=0)  # CoS and finalise calls
+    ratings: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)  # point -> up|down
+
+
 class TaskDependency(Base):
     __tablename__ = "task_dependencies"
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), primary_key=True)

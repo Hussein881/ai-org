@@ -1,6 +1,11 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Active: Phase G (headless), S18 done 2026-12-16 (merged to main, not deployed). Next slice: S19.
+## Active: S19 IN PROGRESS on branch `slice/S19-ceo-cos-deliberation` (checkpoint 1 committed).
+- Backend done and tested (363 targeted pass). Remaining: web Deliberation tab, `/usage` page with the effectiveness card,
+  API type regen, vitest, Playwright s19, review, full suites, merge. Exact list: `docs/state/slices/S19.md` "Remaining".
+- Deploying S19 also needs migration 0013 (deliberations).
+
+## Previous: Phase G (headless), S18 done 2026-12-16 (merged to main, not deployed).
 - Founder approved the headless plan (`docs/state/plans/headless-plan.md`; D-054, D-055). Run slices in order;
   each reads only its own section + the plan section it names. Do not redeploy inside a slice (supervisor deploys the batch).
 - S18 (record slices/S18.md): Claude CLI now runs `--output-format stream-json --verbose`; the gateway turns tool use into
