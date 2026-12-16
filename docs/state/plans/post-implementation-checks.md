@@ -133,5 +133,13 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - PRE-EXISTING flake: `tests/unit/test_sandbox.py::test_coder_network_cannot_reach_host_loopback` fails under `-n 4` with
   SandboxUnavailable (slirp4netns not ready); passes alone (15/15). Seen again in the S17 full run.
 
+## S19 accepted lows (D-043, 2026-12-16; Claude reviewer r1 PASS_WITH_NOTES -> r2 PASS_WITH_NOTES)
+- `app/org/deliberation.py` finalise: `except GatewayError: break` also catches `Halted`/`Queued`. A build pause (or quota)
+  between the CoS critique and the CEO finalise stamps the draft with every point "unanswered" instead of requeueing. The plan
+  is still valid and gated by the autonomy level; stop/cancel is handled later by the worker. Fix: requeue on Queued/Halted.
+- Settings > route override offers `anthropic_api:claude-sonnet-5-5` for `ceo.plan`, but the overflow-only rule (D-055) always
+  moves the paid entry last, so choosing it has no visible effect. `overflow_only` lives in `config/model_policy.yaml` while the
+  ALLOWED set is hard-coded in `planning.py`. Fix: hide paid entries from overflow-only route options or label them "overflow".
+
 ## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.
