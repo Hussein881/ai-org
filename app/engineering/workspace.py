@@ -27,7 +27,7 @@ from pathlib import Path
 
 from app.config import Settings
 from app.engineering import sandbox
-from app.engineering.repos import TOY, RepoSpec, remote_kind
+from app.engineering.repos import TOY, RepoError, RepoSpec, check_key_path, remote_kind
 from app.gateway.redact import redact_text
 from app.gateway.subproc import scrubbed_env
 from app.gateway.types import ProviderError
@@ -90,9 +90,15 @@ def git(
     return r.stdout
 
 
-def remote_env(repo: RepoSpec) -> dict[str, str]:
+def remote_env(repo: RepoSpec, workspaces_dir: str) -> dict[str, str]:
     """Trusted git's environment for talking to the repository's remote. Only the allowed
-    transports; SSH uses the repo's own deploy key and nothing else (no agent, no user config)."""
+    transports; SSH uses the repo's own deploy key and nothing else (no agent, no user config).
+    The key path is checked again at every use (it may have been moved or loosened since)."""
+    if repo.deploy_key_path:
+        try:
+            check_key_path(repo.deploy_key_path, workspaces_dir)
+        except RepoError as e:
+            raise WorkspaceError(str(e)) from None
     env = {**_env(), "GIT_ALLOW_PROTOCOL": ALLOWED_PROTOCOLS}
     ssh = [
         "ssh",
@@ -118,8 +124,8 @@ def remote_url(repo: RepoSpec) -> str:
     return repo.remote_url
 
 
-def remote_git(repo: RepoSpec, args: list[str], cwd: Path) -> bytes:
-    return git(args, cwd, env=remote_env(repo), timeout=REMOTE_TIMEOUT_S)
+def remote_git(s: Settings, repo: RepoSpec, args: list[str], cwd: Path) -> bytes:
+    return git(args, cwd, env=remote_env(repo, s.workspaces_dir), timeout=REMOTE_TIMEOUT_S)
 
 
 def branch_for(task_id: str) -> str:
@@ -158,6 +164,7 @@ def ensure_bare(s: Settings, repo: RepoSpec = TOY, refresh: bool = True) -> Path
     if refresh:
         tracking = f"refs/remotes/origin/{b}"
         remote_git(
+            s,
             repo,
             [
                 "-c",
@@ -587,7 +594,8 @@ def push_branch(s: Settings, task_id: str, repo: RepoSpec) -> str:
     never merges these; the PR is opened separately and left for a person."""
     bare, branch = bare_for(s, repo), branch_for(task_id)
     sha = git(["rev-parse", f"refs/heads/{branch}"], bare).decode().strip()
-    remote_git(repo, ["push", "-q", "--", remote_url(repo), f"+{sha}:refs/heads/{branch}"], bare)
+    push = ["push", "-q", "--", remote_url(repo), f"+{sha}:refs/heads/{branch}"]
+    remote_git(s, repo, push, bare)
     return sha
 
 
@@ -619,15 +627,16 @@ def merge_local(s: Settings, task_id: str, repo: RepoSpec) -> str:
         )
     git(["update-ref", f"refs/heads/{main}", new, old], bare)  # refused if main moved meanwhile
     if not repo.is_toy:
-        publish(repo, bare, new)
+        publish(s, repo, bare, new)
     return new
 
 
-def publish(repo: RepoSpec, bare: Path, sha: str) -> bool:
+def publish(s: Settings, repo: RepoSpec, bare: Path, sha: str) -> bool:
     """Push the merged default branch to the remote (never forced). False when the remote
     refused it (a local working copy that has the branch checked out)."""
     try:
         remote_git(
+            s,
             repo,
             ["push", "-q", "--", remote_url(repo), f"{sha}:refs/heads/{repo.default_branch}"],
             bare,

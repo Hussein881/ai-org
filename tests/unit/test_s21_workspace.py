@@ -188,12 +188,35 @@ def test_unsafe_remote_urls_are_refused(url):
         repos.remote_kind(url)
 
 
-def test_git_is_limited_to_safe_transports_and_the_repos_own_key(tmp_path):
+def test_git_is_limited_to_safe_transports_and_the_repos_own_key(tmp_path, s):
     key = tmp_path / "k"
-    env = workspace.remote_env(spec("git@github.com:o/r.git", deploy_key_path=str(key)))
+    key.write_text("x")
+    key.chmod(0o600)
+    repo = spec("git@github.com:o/r.git", deploy_key_path=str(key))
+    env = workspace.remote_env(repo, s.workspaces_dir)
     assert env["GIT_ALLOW_PROTOCOL"] == "file:ssh:https"
     for want in ("IdentitiesOnly=yes", "IdentityAgent=none", "BatchMode=yes", str(key)):
         assert want in env["GIT_SSH_COMMAND"]
+    key.chmod(0o644)  # loosened after registration: checked again at use, refused
+    with pytest.raises(workspace.WorkspaceError, match="mode 600"):
+        workspace.remote_env(repo, s.workspaces_dir)
+
+
+def test_a_key_where_the_coders_cli_runtime_is_bound_is_refused(tmp_path, s, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for rel in (".claude/k", ".local/bin/k", ".local/share/claude/k"):
+        key = tmp_path / "home" / rel
+        key.parent.mkdir(parents=True, exist_ok=True)
+        key.write_text("x")
+        key.chmod(0o600)
+        with pytest.raises(RepoError, match="sandbox can see"):
+            repos.check_key_path(str(key), s.workspaces_dir)
+
+
+def test_the_install_step_keeps_a_memory_cap(tmp_path):
+    a = sandbox.argv(tmp_path, ["true"], network=False, address_space=egress.INSTALL_ADDRESS_SPACE)
+    assert f"--as={egress.INSTALL_ADDRESS_SPACE}" in a
+    assert f"--as={sandbox.MAX_ADDRESS_SPACE}" in sandbox.argv(tmp_path, ["true"], network=False)
 
 
 def test_deploy_key_path_rules(tmp_path, s):

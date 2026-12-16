@@ -157,7 +157,7 @@ def argv(
     egress_dir: str | Path | None = None,
     cache_dir: str | Path | None = None,
     env: dict[str, str] | None = None,
-    cap_memory: bool = True,
+    address_space: int = MAX_ADDRESS_SPACE,
 ) -> list[str]:
     """The bwrap command line that runs `inner` with `workdir` as its only project directory.
 
@@ -166,7 +166,8 @@ def argv(
     `sessions_dir` (S20, Claude runtime only) keeps the CLI's session files across runs.
     S21 install step (no network of its own): `egress_dir` holds the package-index proxy's
     socket (bound at /egress), `cache_dir` is the task's package cache (bound at /cache), `env`
-    names the proxy; `cap_memory=False` drops the address-space cap (Node)."""
+    names the proxy; `address_space` raises the address-space cap (Node reserves far more than
+    it uses), it is never dropped for code from a task."""
     wd = _workdir(workdir)
     home = home or Path.home()
     sessions = None
@@ -228,16 +229,16 @@ def argv(
         "GIT_CONFIG_NOSYSTEM",
         "1",
         "--",
-        *_limits(claude_runtime or not cap_memory),
+        *_limits(claude_runtime, address_space),
         *inner,
     ]
     return a
 
 
-def _limits(no_memory_cap: bool) -> list[str]:
+def _limits(claude_runtime: bool, address_space: int = MAX_ADDRESS_SPACE) -> list[str]:
     caps = [f"--nproc={MAX_PROCS}"]
-    if not no_memory_cap:
-        caps.append(f"--as={MAX_ADDRESS_SPACE}")
+    if not claude_runtime:
+        caps.append(f"--as={address_space}")
     return [PRLIMIT, *caps, "--"]
 
 
@@ -418,7 +419,7 @@ def run(
     egress_dir: str | Path | None = None,
     cache_dir: str | Path | None = None,
     env: dict[str, str] | None = None,
-    cap_memory: bool = True,
+    address_space: int = MAX_ADDRESS_SPACE,
 ) -> tuple[int, bytes, bytes]:
     """Run `inner` in the sandbox; killed (whole process group) on timeout or a stop. With
     `network`, the program starts only after its user-mode network is up (fails closed). Each
@@ -440,7 +441,7 @@ def run(
             egress_dir=egress_dir,
             cache_dir=cache_dir,
             env=env,
-            cap_memory=cap_memory,
+            address_space=address_space,
         )
         fds: list[int] = []
         info_r = info_w = blk_r = blk_w = -1

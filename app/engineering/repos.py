@@ -24,6 +24,7 @@ _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _SCP = re.compile(r"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._/~-]+$")
 # directories every sandbox mounts read-only (sandbox.argv): a key there would be readable inside
 _SANDBOX_VISIBLE = ("/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/proc", "/dev")
+_HOME_VISIBLE = (".claude", ".claude.json", ".local/bin", ".local/share/claude")
 
 
 class RepoError(ValueError):
@@ -124,9 +125,12 @@ def check_key_path(path: str, workspaces_dir: str) -> str:
     ws = Path(os.path.realpath(workspaces_dir))
     if real == ws or ws in real.parents:
         raise RepoError("deploy key must not live under the workspaces directory")
-    for top in _SANDBOX_VISIBLE:
-        if real == Path(top) or Path(top) in real.parents:
-            raise RepoError("deploy key must not live in a system directory")
+    home = Path(os.path.realpath(Path.home()))
+    # what the coder's Claude runtime binds from HOME (sandbox._claude_runtime) is visible too
+    visible = [Path(t) for t in _SANDBOX_VISIBLE] + [home / h for h in _HOME_VISIBLE]
+    for top in visible:
+        if real == top or top in real.parents:
+            raise RepoError("deploy key must not live where a sandbox can see it")
     try:
         st = os.lstat(p)
     except OSError:

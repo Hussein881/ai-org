@@ -33,6 +33,9 @@ HEADER_TIMEOUT_S = 10.0
 CONNECT_TIMEOUT_S = 15.0
 IDLE_TIMEOUT_S = 300.0
 MAX_CONNECTIONS = 32
+# Node (npm) reserves far more address space than it uses, so the install step gets a larger
+# cap than the 2 GB test cap; it still runs code from the task, so it is never uncapped
+INSTALL_ADDRESS_SPACE = 16_000_000_000
 PROXY_URL = f"http://127.0.0.1:{FORWARD_PORT}"
 PROXY_ENV = {
     "HTTPS_PROXY": PROXY_URL,
@@ -250,5 +253,5 @@ def run_install(
             egress_dir=p.dir,
             cache_dir=cache_dir,
             env=PROXY_ENV,
-            cap_memory=False,  # Node (npm) reserves far more address space than it uses
+            address_space=INSTALL_ADDRESS_SPACE,
         )
