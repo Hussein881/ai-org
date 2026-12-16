@@ -2162,8 +2162,33 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * QaCheckOut
+         * @description S20: one earlier defect a verify round checked (fixed is null when QA did not say).
+         */
+        QaCheckOut: {
+            /** Fixed */
+            fixed?: boolean | null;
+            /** Id */
+            id: string;
+            /**
+             * Issue
+             * @default
+             */
+            issue: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** QaRoundOut */
         QaRoundOut: {
+            /**
+             * Checked
+             * @default []
+             */
+            checked: components["schemas"]["QaCheckOut"][];
             /** Commit Sha */
             commit_sha: string | null;
             /**
@@ -2177,6 +2202,12 @@ export interface components {
             }[];
             /** Diff */
             diff: string;
+            /**
+             * Mode
+             * @default full
+             * @enum {string}
+             */
+            mode: "full" | "verify";
             /** Reviewer */
             reviewer: string;
             /** Round */

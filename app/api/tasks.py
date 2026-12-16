@@ -3,7 +3,7 @@ import json
 import time
 from collections.abc import AsyncIterator
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -52,16 +52,28 @@ class EventOut(BaseModel):
     created_at: datetime
 
 
+class QaCheckOut(BaseModel):
+    """S20: one earlier defect a verify round checked (fixed is null when QA did not say)."""
+
+    id: str
+    issue: str = ""
+    fixed: bool | None = None
+    note: str = ""
+
+
 class QaRoundOut(BaseModel):
     round: int
     verdict: str
     commit_sha: str | None
     tests_passed: bool
     tests_output: str
+    # each defect: file, line, issue; `backlog: true` = outside the change, filed, not failed
     defects: list[dict[str, Any]]
     reviewer: str
     diff: str
     created_at: datetime
+    mode: Literal["full", "verify"] = "full"  # S20: full review or verify round
+    checked: list[QaCheckOut] = []
 
 
 class LinkedTaskOut(BaseModel):

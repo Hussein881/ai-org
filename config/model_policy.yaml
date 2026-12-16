@@ -77,7 +77,8 @@ routes:
   chief-of-staff.quick: [claude_cli:haiku, anthropic_api:claude-haiku-5-5]
   engineering-director: [anthropic_api:claude-sonnet-5-5, claude_cli:sonnet]
   coding-workers: [claude_cli:sonnet, claude_cli:opus]
-  qa: [codex_cli:default, claude_cli:opus]
+  # S20 (D-054): QA is Claude in a fresh context with read-only tools over a checkout; no Codex
+  qa: [claude_cli:opus, claude_cli:sonnet]
   qa.narrative: [claude_cli:haiku, anthropic_api:claude-haiku-5-5]
   efficiency-assurance: [claude_cli:haiku, claude_cli:sonnet]
   news-scout: [anthropic_api:claude-haiku-5-5, gemini_api:flash, openrouter_free:free]

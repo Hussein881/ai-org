@@ -51,8 +51,39 @@ function Diff({ diff, round }: { diff: string; round: number }) {
   )
 }
 
+function DefectList({ title, items }: { title: string; items: Round['defects'] }) {
+  return (
+    <div>
+      <h4 className="font-medium">{title}</h4>
+      <ul className="mt-1 list-disc space-y-1 pl-5">
+        {items.map((d, i) => (
+          <li key={i}>
+            {d.file ? (
+              <code className="mr-1 text-xs">
+                {String(d.file)}
+                {d.line ? `:${String(d.line)}` : ''}
+              </code>
+            ) : null}
+            {String(d.issue ?? '')}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function checkLabel(fixed: boolean | null | undefined): string {
+  if (fixed === true) return 'fixed'
+  if (fixed === false) return 'not fixed'
+  return 'not checked'
+}
+
 function RoundCard({ r, latest }: { r: Round; latest: boolean }) {
   const pass = r.verdict === 'pass'
+  const verify = r.mode === 'verify'
+  const failing = r.defects.filter((d) => d.backlog !== true)
+  const backlog = r.defects.filter((d) => d.backlog === true)
+  const checked = r.checked ?? []
   return (
     <Card size="sm" data-testid={`qa-round-${r.round}`}>
       <CardHeader>
@@ -60,6 +91,11 @@ function RoundCard({ r, latest }: { r: Round; latest: boolean }) {
           Round {r.round}
           <Badge variant={pass ? 'default' : 'destructive'}>QA {pass ? 'passed' : 'failed'}</Badge>
           <Badge variant="outline">tests {r.tests_passed ? 'passed' : 'failed'}</Badge>
+          {r.reviewer !== 'deterministic' && (
+            <Badge variant="secondary" data-testid={`qa-mode-${r.round}`}>
+              {verify ? 'verify' : 'full review'}
+            </Badge>
+          )}
         </CardTitle>
         <p className="text-xs text-muted-foreground">
           {r.commit_sha ? `commit ${r.commit_sha.slice(0, 8)}` : 'no commit'} · reviewer {r.reviewer} ·{' '}
@@ -67,24 +103,26 @@ function RoundCard({ r, latest }: { r: Round; latest: boolean }) {
         </p>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {r.defects.length > 0 && (
+        {verify && checked.length > 0 && (
           <div>
-            <h4 className="font-medium">Defects</h4>
-            <ul className="mt-1 list-disc space-y-1 pl-5">
-              {r.defects.map((d, i) => (
-                <li key={i}>
-                  {d.file ? (
-                    <code className="mr-1 text-xs">
-                      {String(d.file)}
-                      {d.line ? `:${String(d.line)}` : ''}
-                    </code>
-                  ) : null}
-                  {String(d.issue ?? '')}
+            <h4 className="font-medium">Defects checked</h4>
+            <ul className="mt-1 space-y-1">
+              {checked.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-baseline gap-2">
+                  <Badge variant={c.fixed === true ? 'default' : c.fixed === false ? 'destructive' : 'outline'}>
+                    {checkLabel(c.fixed)}
+                  </Badge>
+                  <span>
+                    <span className="font-medium">{c.id}</span> {c.issue}
+                    {c.note ? <span className="text-muted-foreground"> ({c.note})</span> : null}
+                  </span>
                 </li>
               ))}
             </ul>
           </div>
         )}
+        {failing.length > 0 && <DefectList title="Defects" items={failing} />}
+        {backlog.length > 0 && <DefectList title="Outside this change (filed in the backlog)" items={backlog} />}
         <details open={latest}>
           <summary className="cursor-pointer font-medium">Diff</summary>
           <div className="mt-2">
@@ -132,7 +170,9 @@ export function EngineeringSection({ eng, status }: { eng: Engineering; status: 
         )}
         {eng.children.map((c) => (
           <div key={c.id} className="contents">
-            <dt className="text-muted-foreground">{c.kind === 'answer' ? 'Asked' : 'Dispatched'}</dt>
+            <dt className="text-muted-foreground">
+              {c.kind === 'answer' ? 'Asked' : c.kind === 'engineering' ? 'Backlog' : 'Dispatched'}
+            </dt>
             <dd>
               <TaskLink t={c} /> <span className="text-muted-foreground">({statusLabel(c.status)})</span>
             </dd>

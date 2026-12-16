@@ -18,6 +18,7 @@ import json
 import os
 import select
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -99,9 +100,28 @@ def _claude_json_copy(home: Path, dest: Path) -> None:
         f.write(text)
 
 
-def _claude_runtime(home: Path) -> list[str]:
+def _sessions_dir(path: str | Path, wd: Path) -> Path:
+    """The host directory a task's CLI session lives in (S20). It must be a real directory with
+    no symlink anywhere in its path, and outside the work directory: a directory the coder can
+    reach could be swapped for a symlink, and the next run's bind would mount whatever it names
+    (secrets) into the sandbox."""
+    p = Path(os.path.abspath(path))
+    try:
+        st = os.lstat(p)
+        real = p.resolve(strict=True)
+    except OSError:
+        raise ValueError("the session directory is missing") from None
+    if not stat.S_ISDIR(st.st_mode) or real != p:
+        raise ValueError("the session directory must be a real directory, not a link")
+    if real == wd or wd in real.parents or real in wd.parents:
+        raise ValueError("the session directory must be outside the work directory")
+    return real
+
+
+def _claude_runtime(home: Path, sessions: Path | None = None) -> list[str]:
     """The CLI binary (read-only) and its config dir behind a throwaway overlay, with other
-    sessions' records covered."""
+    sessions' records covered. `sessions` (S20) is bound as the CLI's `projects` dir, so this
+    task's own session survives the run; every other session stays hidden."""
     a = [
         "--ro-bind-try",
         str(home / ".local/bin"),
@@ -114,11 +134,13 @@ def _claude_runtime(home: Path) -> list[str]:
     if cfg.is_dir():
         a += ["--overlay-src", str(cfg), "--tmp-overlay", str(cfg)]
         for d in _CLAUDE_HIDDEN_DIRS:
-            if (cfg / d).is_dir():
+            if (cfg / d).is_dir() and not (sessions is not None and d == "projects"):
                 a += ["--tmpfs", str(cfg / d)]
         for f in _CLAUDE_HIDDEN_FILES:
             if (cfg / f).is_file():
                 a += ["--ro-bind", "/dev/null", str(cfg / f)]
+    if sessions is not None:
+        a += ["--bind", str(sessions), str(cfg / "projects")]
     return a
 
 
@@ -131,13 +153,20 @@ def argv(
     claude_runtime: bool = False,
     home: Path | None = None,
     run_dir: Path | None = None,
+    sessions_dir: str | Path | None = None,
 ) -> list[str]:
     """The bwrap command line that runs `inner` with `workdir` as its only project directory.
 
     `network` gives the sandbox its own network namespace for slirp4netns (see `run`); without a
-    `run_dir` (made by `run`) HOME is an empty tmpfs and DNS is the host's (unreachable)."""
+    `run_dir` (made by `run`) HOME is an empty tmpfs and DNS is the host's (unreachable).
+    `sessions_dir` (S20, Claude runtime only) keeps the CLI's session files across runs."""
     wd = _workdir(workdir)
     home = home or Path.home()
+    sessions = None
+    if sessions_dir is not None:
+        if not claude_runtime:
+            raise ValueError("a session directory needs the Claude runtime")
+        sessions = _sessions_dir(sessions_dir, wd)
     a = [BWRAP, "--die-with-parent", "--new-session", "--unshare-all"]
     a += ["--ro-bind", "/usr", "/usr"]
     for link, target in _MERGED:
@@ -155,7 +184,7 @@ def argv(
     else:
         a += ["--size", str(TMPFS_BYTES), "--tmpfs", str(home)]
     if claude_runtime:
-        a += _claude_runtime(home)
+        a += _claude_runtime(home, sessions)
     a += ["--bind" if writable else "--ro-bind", str(wd), str(wd)]
     a += [
         "--chdir",
@@ -359,6 +388,7 @@ def run(
     home: Path | None = None,
     max_output: int = _MAX_OUTPUT,
     on_line: Callable[[str], None] | None = None,
+    sessions_dir: str | Path | None = None,
 ) -> tuple[int, bytes, bytes]:
     """Run `inner` in the sandbox; killed (whole process group) on timeout or a stop. With
     `network`, the program starts only after its user-mode network is up (fails closed). Each
@@ -376,6 +406,7 @@ def run(
             claude_runtime=claude_runtime,
             home=home,
             run_dir=run_dir,
+            sessions_dir=sessions_dir,
         )
         fds: list[int] = []
         info_r = info_w = blk_r = blk_w = -1

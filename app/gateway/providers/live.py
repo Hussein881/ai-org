@@ -74,6 +74,18 @@ def _precheck() -> None:
 
 # Built-in tools a coding worker gets; what each may do is narrowed by its allowlist (S09)
 CODER_TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
+READ_ONLY_TOOLS = "Read,Glob,Grep,Bash"  # QA (S20): no editing tools; Bash narrowed by allowlist
+
+
+def _denials(data: dict[str, Any]) -> tuple[str, ...]:
+    """Tool names from the result event's `permission_denials` (never their inputs)."""
+    raw = data.get("permission_denials")
+    names: list[str] = []
+    for d in raw if isinstance(raw, list) else []:
+        name = d.get("tool_name") if isinstance(d, dict) else None
+        if isinstance(name, str) and name:
+            names.append(name[:64])
+    return tuple(names[:50])
 
 
 def _claude_result(out: str) -> tuple[dict[str, Any] | None, bool]:
@@ -140,7 +152,7 @@ class ClaudeCli:
             # user/project settings (hooks, plugins, wider permissions) are loaded
             argv += [
                 "--tools",
-                CODER_TOOLS,
+                CODER_TOOLS if ws.writable else READ_ONLY_TOOLS,
                 "--allowedTools",
                 *ws.allowed_tools,
                 "--permission-mode",
@@ -152,7 +164,12 @@ class ClaudeCli:
                 "--setting-sources",
                 "",
             ]
-        argv += ["--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config"]
+        if ws is not None and ws.session_id is not None:
+            # S20 warm repair: the session is kept per task (its files live in ws.session_dir)
+            argv += ["--resume" if ws.resume else "--session-id", ws.session_id]
+        else:
+            argv += ["--no-session-persistence"]
+        argv += ["--disable-slash-commands", "--strict-mcp-config"]
         if req.schema is not None:
             argv += ["--json-schema", json.dumps(req.schema)]
         return argv
@@ -179,7 +196,9 @@ class ClaudeCli:
                     self.argv(req),
                     timeout_s=req.timeout_s,
                     network=True,
+                    writable=ws.writable,
                     claude_runtime=True,
+                    sessions_dir=ws.session_dir if ws.session_id else None,
                     stdin=req.prompt.encode(),
                     on_line=on_line,
                 )
@@ -218,7 +237,10 @@ class ClaudeCli:
         raw_usage = data.get("usage")
         usage: dict[str, Any] = raw_usage if isinstance(raw_usage, dict) else {}
         return ProviderResponse(
-            text, _int_or_none(usage.get("input_tokens")), _int_or_none(usage.get("output_tokens"))
+            text,
+            _int_or_none(usage.get("input_tokens")),
+            _int_or_none(usage.get("output_tokens")),
+            _denials(data),
         )
 
 

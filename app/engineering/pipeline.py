@@ -7,9 +7,11 @@ Model calls go through the gateway with no row locks held; every outcome is writ
 transaction under the ownership lock again, the way echo does it.
 """
 
+import hashlib
 import json
 import re
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from sqlalchemy import func, select
@@ -17,11 +19,12 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.core import control, effects, tasks
-from app.db.models import Message, QaReview, Run, Task, TaskDependency
+from app.db.models import AuditLog, Message, QaReview, Run, Task, TaskDependency
 from app.engineering import sandbox, workspace
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import (
     CODER_ROLE,
+    QA_ROLE,
     AllRoutesFailed,
     GatewayError,
     Halted,
@@ -32,11 +35,12 @@ from app.gateway.types import (
     utcnow,
 )
 from app.org import org_settings, prompts
+from app.org.alerts import raise_alert
 from app.policy import chain
 from app.policy.chain import ChainOfCommandError
 from app.workers import echo
 
-DIRECTOR, CODER, QA = "engineering-director", CODER_ROLE, "qa"
+DIRECTOR, CODER, QA = "engineering-director", CODER_ROLE, QA_ROLE
 KINDS = frozenset({"engineering", "code", "answer"})
 # review rounds (the first review + repair rounds; then failed_qa), coder turns and timeout come
 # from Settings > Budgets at call time (app/org/org_settings.py, S17)
@@ -54,7 +58,29 @@ ALLOWED_TOOLS = (
     "Bash(git log:*)",
     "Bash(python3 -m unittest:*)",
 )
+# S20: QA reads a trusted checkout of the branch (read-only mount) and may run the tests
+QA_TOOLS = (
+    "Read",
+    "Grep",
+    "Glob",
+    "Bash(git diff:*)",
+    "Bash(git log:*)",
+    "Bash(python3 -m unittest:*)",
+)
+QA_MAX_TURNS = 30
+QA_TIMEOUT_S = 600.0
+MAX_BACKLOG = 5  # out-of-scope defects filed per code task
+SCOPE_SLACK = 3  # lines around a changed hunk that still count as the change
+# the coder's CLI session id is derived from the task id (one session per task, S20)
+_SESSION_NS = uuid.UUID("5d0f3e1a-7c2b-4e8f-9a61-2b3c4d5e6f70")
+UNREADABLE = "the independent review reply was unreadable"
+UNAVAILABLE = "the independent review was unavailable"
+NO_PROGRESS = "nothing changed since the last reviewed round"
+_INFRA = frozenset({UNREADABLE, UNAVAILABLE})  # not the coder's defects: never fingerprinted
+_STOPS = {"repeat": "the same defect failed twice", "no_progress": "no progress between rounds"}
 _JSON_OBJ = re.compile(r"\{.*\}", re.S)
+_TEST_NAME = re.compile(r"^(?:FAIL|ERROR): (\S+ \([^)]*\))", re.M)
+_TRACE_FILE = re.compile(r'File "\./([^"]+)"')
 
 
 class _Fail(Exception):
@@ -196,6 +222,11 @@ def _dispatch(db: Session, task: Task, run: Run) -> None:
             echo._fail(db, task, run, f"refused by policy: {e.detail}")
         return
     child.parent_id = task.id
+    # F1 (S20): a plan step's dependents wait for the code task (its QA), not just the hand-off
+    for (dependent,) in db.execute(
+        select(TaskDependency.task_id).where(TaskDependency.depends_on_id == task.id)
+    ).all():
+        db.add(TaskDependency(task_id=dependent, depends_on_id=child.id))
     # the card names the child's branch: rewrite it now that the child has an id
     msg = db.scalar(select(Message).where(Message.task_id == child.id))
     if msg is not None:
@@ -253,20 +284,30 @@ def _resume_at_qa(db: Session, task: Task, run: Run) -> bool:
     return db.scalar(select(QaReview.id).where(QaReview.run_id == prev.id)) is None
 
 
-def _coder_parts(db: Session, task: Task) -> tuple[list[PromptPart], dict[str, int]]:
-    """The coder's prompt and the prompt versions it uses (pinned per task, S17)."""
+def session_id(task_id: str) -> str:
+    """The coder's CLI session for this task (the same id every round)."""
+    return str(uuid.uuid5(_SESSION_NS, str(uuid.UUID(task_id))))
+
+
+def _coder_parts(
+    db: Session, task: Task, warm: bool = False
+) -> tuple[list[PromptPart], dict[str, int]]:
+    """The coder's prompt and the prompt versions it uses (pinned per task, S17). `warm` (S20):
+    the CLI resumes the task's session, which already holds the protocol and the card, so a
+    repair round sends only what is new (the failure, the answers)."""
     protocol = prompts.resolve(db, "coder", task.id)
-    parts = [
-        PromptPart("role_card", echo._card_text(db, CODER), "public"),
+    head = [PromptPart("role_card", echo._card_text(db, CODER), "public")]
+    full = [
         PromptPart("policy", protocol.text, "public"),
         PromptPart("task", _card(db, task), "founder_private", untrusted=True),
     ]
+    extra: list[PromptPart] = []
     qa = answers(db, task)
     if qa:
         lines = [f"Q: {q}\nA: {a or '(no answer)'}" for q, a in qa]
         if len(qa) >= MAX_QUESTIONS:
             lines.append("You may not ask more questions: use your best judgment.")
-        parts.append(
+        extra.append(
             PromptPart(
                 "memory",
                 "Questions you asked and the Director's answers:\n" + "\n".join(lines),
@@ -274,12 +315,11 @@ def _coder_parts(db: Session, task: Task) -> tuple[list[PromptPart], dict[str, i
                 untrusted=True,
             )
         )
-    last = db.scalar(
-        select(QaReview).where(QaReview.task_id == task.id).order_by(QaReview.round.desc()).limit(1)
-    )
+    last = _last_review(db, task)
     if last is not None and last.verdict == "fail":
-        defects = "\n".join(f"- {_defect_line(d)}" for d in last.defects) or "- (none listed)"
-        parts.append(
+        failing = [d for d in last.defects if not _is_backlog(d)]
+        defects = "\n".join(f"- {_defect_line(d)}" for d in failing) or "- (none listed)"
+        extra.append(
             PromptPart(
                 "failure",
                 f"QA rejected your previous attempt (round {last.round}). Fix these defects on "
@@ -289,7 +329,18 @@ def _coder_parts(db: Session, task: Task) -> tuple[list[PromptPart], dict[str, i
                 untrusted=True,
             )
         )
+    parts = head + extra if warm and extra else head + full + extra
     return parts, {protocol.key: protocol.version}
+
+
+def _last_review(db: Session, task: Task) -> QaReview | None:
+    return db.scalar(
+        select(QaReview).where(QaReview.task_id == task.id).order_by(QaReview.round.desc()).limit(1)
+    )
+
+
+def _is_backlog(d: Any) -> bool:
+    return isinstance(d, dict) and d.get("backlog") is True
 
 
 def _defect_line(d: Any) -> str:
@@ -305,12 +356,17 @@ def _code(db: Session, task: Task, run: Run, gateway: Gateway, s: Settings) -> N
     if not sandbox.available():
         raise _Fail("the coding sandbox (bubblewrap) is unavailable")
     resume = _resume_at_qa(db, task, run)
-    parts, versions = _coder_parts(db, task)
+    sid = session_id(task.id)
+    # warm repair (S20): resume the session a previous round left; a first round (or a lost
+    # session) starts it under the same id
+    warm = workspace.has_session(s, task.id, sid)
+    parts, versions = _coder_parts(db, task, warm)
     asked = len(answers(db, task))
     budget = org_settings.budgets(db)  # Settings > Budgets, read at call time (S17)
     db.rollback()  # never hold row locks across a model call or a test run
     try:
         wd = workspace.ensure_clone(s, task.id)
+        sessions = workspace.session_dir(s, task.id)
     except (workspace.WorkspaceError, OSError, ValueError):
         raise _Fail("the task workspace could not be created") from None
     reply: Result | None = None
@@ -327,7 +383,14 @@ def _code(db: Session, task: Task, run: Run, gateway: Gateway, s: Settings) -> N
                 max_output_tokens=4096,
                 timeout_s=float(budget.coder_timeout_s),
                 cancelled=_canceller(db, run),
-                workspace=Workspace(str(wd), ALLOWED_TOOLS, budget.coder_max_turns),
+                workspace=Workspace(
+                    str(wd),
+                    ALLOWED_TOOLS,
+                    budget.coder_max_turns,
+                    session_id=sid,
+                    resume=warm,
+                    session_dir=str(sessions),
+                ),
                 prompt_versions=versions,
             )
         except AllRoutesFailed as e:
@@ -338,18 +401,26 @@ def _code(db: Session, task: Task, run: Run, gateway: Gateway, s: Settings) -> N
         except GatewayError as e:
             _gateway_outcome(db, task, run, e)
             return
+    denied = reply.denials if reply is not None else ()
     if reply is not None and reply.redactions == 0:
         said = _last_json(reply.text) or {}
         question = said.get("question")
         if said.get("status") == "question" and isinstance(question, str) and question.strip():
             if asked < MAX_QUESTIONS:
-                _ask(db, task, run, question.strip())
+                _ask(db, task, run, question.strip(), denied)
                 return
             stopped_early = "the coding worker asked again after its question budget"
-    _qa(db, task, run, gateway, s, stopped_early)
+    _qa(db, task, run, gateway, s, stopped_early, denied)
 
 
-def _ask(db: Session, task: Task, run: Run, question: str) -> None:
+def _audit_denials(db: Session, actor: str, task: Task, names: Sequence[str]) -> None:
+    """A tool the allowlist refused (S20): audited by name, never with its input."""
+    if names:
+        detail = {"tools": sorted(set(names))[:20], "count": len(names)}
+        db.add(AuditLog(actor=actor, action=f"{actor}.tool_denied", task_id=task.id, detail=detail))
+
+
+def _ask(db: Session, task: Task, run: Run, question: str, denied: Sequence[str] = ()) -> None:
     """awaiting_info: the question goes to the Director as an `answer` task this one waits on."""
     if not echo._lock_owned(db, task, run):
         return
@@ -357,6 +428,7 @@ def _ask(db: Session, task: Task, run: Run, question: str) -> None:
     if stop is not None:
         echo._cancel_for_stop(db, task, run, stop)
         return
+    _audit_denials(db, CODER, task, denied)
     try:
         answer = tasks.create_task(
             db,
@@ -388,62 +460,234 @@ def _ask(db: Session, task: Task, run: Run, question: str) -> None:
     db.commit()
 
 
-def _review_call(
-    db: Session, task: Task, run: Run, gateway: Gateway, card: str, diff: str, tests_out: str
-) -> tuple[str, list[dict[str, Any]], str]:
-    """(verdict, defects, reviewer). Anything but a clean, parsed pass is a fail."""
-    protocol = prompts.resolve(db, "qa", task.id)
-    parts = [
+# ---- loop guards (S20): fingerprints, scope, verify rounds -------------------------------------
+def _norm_file(path: Any) -> str:
+    p = str(path or "").strip()
+    for prefix in ("./", "b/", "a/"):
+        if p.startswith(prefix):
+            p = p[len(prefix) :]
+    return p[:200]
+
+
+def fingerprint(d: dict[str, Any]) -> str | None:
+    """file + normalised issue (case, punctuation and numbers ignored, so a reworded line number
+    is the same defect). A test failure is fingerprinted on the failing tests' names."""
+    issue = str(d.get("issue") or "")
+    if issue in _INFRA:
+        return None
+    names = d.get("tests")
+    if isinstance(names, list) and names:
+        key = "tests|" + ",".join(sorted(str(n) for n in names))
+    else:
+        norm = " ".join(re.sub(r"[^a-z]+", " ", issue.lower()).split())
+        key = f"{_norm_file(d.get('file'))}|{norm}"
+    return hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()[:12]
+
+
+def _failing_tests(output: str) -> list[str]:
+    """`FAIL:`/`ERROR:` test names from unittest output, or the files a syntax check named."""
+    names = sorted(set(_TEST_NAME.findall(output)))
+    return names or sorted(set(_TRACE_FILE.findall(output)))
+
+
+def _in_scope(d: dict[str, Any], ranges: dict[str, list[tuple[int, int]]]) -> bool:
+    """A defect without a file and line can't be placed: it counts as the change's own."""
+    file, line = _norm_file(d.get("file")), d.get("line")
+    if not file or not isinstance(line, int):
+        return True
+    return any(lo - SCOPE_SLACK <= line <= hi + SCOPE_SLACK for lo, hi in ranges.get(file, []))
+
+
+def _listed(prior: QaReview | None) -> list[dict[str, Any]]:
+    """The defects a verify round checks: the previous model review's failing defects."""
+    if prior is None or prior.verdict != "fail" or prior.reviewer == "deterministic":
+        return []
+    return [
+        d
+        for d in prior.defects
+        if isinstance(d, dict) and not _is_backlog(d) and str(d.get("issue")) not in _INFRA
+    ]
+
+
+def _review_parts(
+    db: Session,
+    task: Task,
+    protocol: prompts.Resolved,
+    mode: str,
+    diff: str,
+    tests_out: str,
+    listed: list[dict[str, Any]],
+) -> list[PromptPart]:
+    where = (
+        "You have read-only tools over a fresh checkout of the branch in your working directory "
+        "(Read, Grep, Glob, `git diff`, `git log`, `python3 -m unittest`): check claims there "
+        "instead of guessing from the diff. `git diff main...HEAD` shows the whole change."
+    )
+    if mode == "verify":
+        how = (
+            "This is a VERIFY round. An earlier round listed the defects below (ids D1..Dn). For "
+            "each, decide from the repair diff and the checkout whether it is fixed. Raise a new "
+            "defect only for code the repair diff changed. Reply with only a JSON object: "
+            '{"verdict": "pass" | "fail", "checked": [{"id": "D1", "fixed": true | false, '
+            '"note": "<short>"}], "defects": [{"file": "<path>", "line": <number or null>, '
+            '"issue": "<what is wrong>"}]}.'
+        )
+        lines = "\n".join(f"D{i}: {_defect_line(d)}" for i, d in enumerate(listed, 1))
+        data = f"Defects to verify:\n{lines}\n\nRepair diff:\n{diff}\n\nTest output:\n{tests_out}"
+    else:
+        how = "This is a FULL review of the whole change."
+        data = f"Diff:\n{diff}\n\nTest output:\n{tests_out}"
+    return [
         PromptPart("role_card", echo._card_text(db, QA), "public"),
         PromptPart("policy", protocol.text, "public"),
-        PromptPart("task", card, "founder_private", untrusted=True),
-        PromptPart(
-            "memory",
-            f"Diff:\n{diff}\n\nTest output:\n{tests_out}",
-            "founder_private",
-            untrusted=True,
-        ),
+        PromptPart("policy", f"{where}\n{how}", "public"),
+        PromptPart("task", _card(db, task), "founder_private", untrusted=True),
+        PromptPart("memory", data, "founder_private", untrusted=True),
     ]
-    res = gateway.complete(
-        QA,
-        TaskRef(task.id, run.id),
-        parts,
-        None,
-        "founder_private",
-        purpose="review",
-        max_output_tokens=2000,
-        timeout_s=600.0,
-        cancelled=_canceller(db, run),
-        prompt_versions={protocol.key: protocol.version},
-    )
-    reviewer = f"{res.provider}:{res.model}"[:80]
+
+
+class _Review:
+    """One model review's outcome."""
+
+    def __init__(self, reviewer: str, mode: str) -> None:
+        self.reviewer, self.mode = reviewer, mode
+        self.verdict = "fail"
+        self.defects: list[dict[str, Any]] = []
+        self.checked: list[dict[str, Any]] = []
+        self.denials: tuple[str, ...] = ()
+
+
+def _review_call(
+    db: Session,
+    task: Task,
+    run: Run,
+    gateway: Gateway,
+    s: Settings,
+    sha: str,
+    diff: str,
+    tests_out: str,
+    prior: QaReview | None,
+) -> _Review:
+    """QA in a fresh context over a trusted read-only checkout. Round 1 (or after a
+    deterministic fail) reviews the whole diff; after a model fail it verifies the listed defects
+    against the repair diff. Anything but a clean, parsed pass is a fail; defects outside the
+    changed lines are marked `backlog` and never fail the round."""
+    listed, mode, scope_diff = _listed(prior), "full", diff
+    if listed and prior is not None and prior.commit_sha:
+        try:
+            scope_diff, mode = workspace.repair_diff(s, prior.commit_sha, sha), "verify"
+        except workspace.WorkspaceError:  # the old commit is gone: review the whole change
+            listed = []
+    protocol = prompts.resolve(db, "qa", task.id)
+    parts = _review_parts(db, task, protocol, mode, scope_diff, tests_out, listed)
+    db.rollback()
+    with workspace.review_checkout(s, task.id, sha) as repo:
+        res = gateway.complete(
+            QA,
+            TaskRef(task.id, run.id),
+            parts,
+            None,
+            "founder_private",
+            purpose="review",
+            max_output_tokens=2000,
+            timeout_s=QA_TIMEOUT_S,
+            cancelled=_canceller(db, run),
+            workspace=Workspace(str(repo), QA_TOOLS, QA_MAX_TURNS, writable=False),
+            prompt_versions={protocol.key: protocol.version},
+        )
+    out = _Review(f"{res.provider}:{res.model}"[:80], mode)
+    out.denials = res.denials
     said = _last_json(res.text) if res.redactions == 0 else None
     if said is None:
-        return "fail", [{"issue": "the independent review reply was unreadable"}], reviewer
+        out.defects = [{"issue": UNREADABLE}]
+        return out
     raw = said.get("defects")
-    defects = [
-        {
-            "file": str(d.get("file") or "")[:200],
+    ranges = workspace.changed_lines(scope_diff)
+    found: list[dict[str, Any]] = []
+    for d in (raw if isinstance(raw, list) else [])[:20]:
+        if not isinstance(d, dict):
+            continue
+        item = {
+            "file": _norm_file(d.get("file")),
             "line": d["line"] if isinstance(d.get("line"), int) else None,
             "issue": str(d.get("issue") or "")[:500],
         }
-        for d in (raw if isinstance(raw, list) else [])[:20]
-        if isinstance(d, dict)
-    ]
-    if said.get("verdict") == "pass" and not defects:
-        return "pass", [], reviewer
-    return "fail", defects or [{"issue": "the reviewer rejected the change"}], reviewer
+        item["fp"] = fingerprint(item)
+        if not _in_scope(item, ranges):
+            item["backlog"] = True
+        found.append(item)
+    not_fixed: list[dict[str, Any]] = []
+    if mode == "verify":
+        raw_checked = said.get("checked")
+        by_id = {
+            str(c.get("id")): c
+            for c in (raw_checked if isinstance(raw_checked, list) else [])
+            if isinstance(c, dict)
+        }
+        for i, d in enumerate(listed, 1):
+            c = by_id.get(f"D{i}", {})
+            fixed = c.get("fixed") if isinstance(c.get("fixed"), bool) else None
+            out.checked.append(
+                {
+                    "id": f"D{i}",
+                    "issue": _defect_line(d),
+                    "fixed": fixed,
+                    "note": str(c.get("note") or "")[:300],
+                }
+            )
+            if fixed is False:  # still there: the same defect, so the same fingerprint
+                not_fixed.append(
+                    {
+                        **{k: d.get(k) for k in ("file", "line", "issue")},
+                        "fp": d.get("fp") or fingerprint(d),
+                    }
+                )
+    failing = not_fixed + [d for d in found if not d.get("backlog")]
+    backlog = [d for d in found if d.get("backlog")]
+    if said.get("verdict") == "pass" and not failing:
+        out.verdict, out.defects = "pass", backlog
+    elif failing:
+        out.defects = failing + backlog
+    elif backlog:  # a fail whose every defect is outside the change: filed, not failed
+        out.verdict, out.defects = "pass", backlog
+    else:
+        rejected = {"issue": "the reviewer rejected the change"}
+        out.defects = [{**rejected, "fp": fingerprint(rejected)}]
+    return out
+
+
+def _same_tree(s: Settings, prior: QaReview | None, sha: str) -> bool:
+    """The new commit's files equal the last failed round's, after a coder-caused failure: the
+    repair changed nothing, so another round would repeat the last one."""
+    if prior is None or prior.verdict != "fail" or not prior.commit_sha:
+        return False
+    if not any(isinstance(d, dict) and fingerprint(d) for d in prior.defects):
+        return False  # the last round failed for reasons the coder can't fix (infra)
+    try:
+        return workspace.tree_of(s, sha) == workspace.tree_of(s, prior.commit_sha)
+    except workspace.WorkspaceError:
+        return False
 
 
 def _qa(
-    db: Session, task: Task, run: Run, gateway: Gateway, s: Settings, stopped_early: str
+    db: Session,
+    task: Task,
+    run: Run,
+    gateway: Gateway,
+    s: Settings,
+    stopped_early: str,
+    coder_denied: Sequence[str] = (),
 ) -> None:
-    """Deterministic gates first (export, branch, tests); the model review only on green."""
+    """Cheap deterministic gates first (export, branch, no-progress, syntax check, tests); the
+    model review only on green (S20: a red check goes back to the coder with no QA call)."""
     defects: list[dict[str, Any]] = []
     if stopped_early:
         defects.append({"issue": stopped_early})
     sha: str | None = None
-    diff, tests_ok, tests_out, reviewer = "", False, "", "deterministic"
+    diff, tests_ok, tests_out = "", False, ""
+    review = _Review("deterministic", "full")
+    stop: str | None = None
+    prior = _last_review(db, task)
     try:
         sha = workspace.export_head(s, task.id)
         based, ahead = workspace.ahead_of_main(s, sha)
@@ -452,39 +696,60 @@ def _qa(
             defects.append({"issue": "the branch is not based on main"})
         if ahead == 0:
             defects.append({"issue": "nothing was committed on the task branch"})
-        tests_ok, tests_out = workspace.run_tests(s, sha)
-        if not tests_ok:
-            defects.append({"issue": "the tests failed", "file": "tests/"})
+        if _same_tree(s, prior, sha):
+            stop = "no_progress"
+            defects.append({"issue": NO_PROGRESS})
+        else:
+            tests_ok, tests_out = workspace.run_tests(s, sha)
+            if not tests_ok:
+                failed = {"issue": "the tests failed", "file": "tests/"}
+                names = _failing_tests(tests_out)
+                defects.append({**failed, "tests": names} if names else failed)
     except workspace.WorkspaceError as e:
         defects.append({"issue": str(e)})
     except GatewayError as e:  # a stop or cancel killed the export or test run
         _gateway_outcome(db, task, run, Halted() if e.args[:1] == ("killed",) else e)
         return
+    for d in defects:
+        d["fp"] = fingerprint(d)
 
-    verdict = "fail"
-    if not defects:
+    if not defects and sha is not None:
         # mark the commit as coded first: a parked review resumes here, never re-runs the coder
         if not _mark_coded(db, task, run, sha):
             return
         _set_qa_status(db, "working", task.id)
         try:
-            verdict, defects, reviewer = _review_call(
-                db, task, run, gateway, _card(db, task), diff, tests_out
-            )
+            review = _review_call(db, task, run, gateway, s, sha, diff, tests_out, prior)
             db.rollback()
+        except workspace.WorkspaceError:
+            db.rollback()
+            review.defects = [{"issue": UNAVAILABLE}]
         except AllRoutesFailed as e:
             db.rollback()
             if e.retryable:
                 _set_qa_status(db, "idle", task.id)
                 _gateway_outcome(db, task, run, e)
                 return
-            verdict, defects = "fail", [{"issue": "the independent review was unavailable"}]
+            review.defects = [{"issue": UNAVAILABLE}]
         except GatewayError as e:
             db.rollback()
             _set_qa_status(db, "idle", task.id)
             _gateway_outcome(db, task, run, e)
             return
-    _record(db, task, run, sha, verdict, defects, tests_ok, tests_out, diff, reviewer)
+        defects = review.defects
+    _record(
+        db,
+        task,
+        run,
+        sha,
+        review,
+        defects,
+        tests_ok,
+        tests_out,
+        diff,
+        stop,
+        {CODER: tuple(coder_denied), QA: review.denials},
+    )
 
 
 def _mark_coded(db: Session, task: Task, run: Run, sha: str | None) -> bool:
@@ -509,14 +774,16 @@ def _record(
     task: Task,
     run: Run,
     sha: str | None,
-    verdict: str,
+    outcome: _Review,
     defects: list[dict[str, Any]],
     tests_ok: bool,
     tests_out: str,
     diff: str,
-    reviewer: str,
+    loop_stop: str | None,
+    denied: dict[str, tuple[str, ...]],
 ) -> None:
-    """One transaction: the review row, the hand-off messages, and the gate decision."""
+    """One transaction: the review row, the hand-off messages, the loop guards (S20) and the
+    gate decision."""
     if not echo._lock_owned(db, task, run):
         return
     stop = control.stop_reason(db)
@@ -526,8 +793,15 @@ def _record(
     if task.status != "running":
         echo._abandon(db, task, run, "task changed while running")
         return
+    verdict, reviewer = outcome.verdict, outcome.reviewer
     if verdict == "pass" and not tests_ok:  # belt and braces (the DB refuses it too)
         verdict = "fail"
+    for actor, names in denied.items():
+        _audit_denials(db, actor, task, names)
+    if verdict == "fail" and loop_stop is None:
+        seen = _earlier_fingerprints(db, task)
+        if any(d.get("fp") in seen for d in defects if d.get("fp") and not _is_backlog(d)):
+            loop_stop = "repeat"
     rnd = (db.scalar(select(func.max(QaReview.round)).where(QaReview.task_id == task.id)) or 0) + 1
     review = QaReview(
         task_id=task.id,
@@ -541,10 +815,16 @@ def _record(
         defects=defects,
         reviewer=reviewer,
         diff=diff,
+        mode=outcome.mode,
+        checked=outcome.checked,
         data_class="founder_private",
     )
     db.add(review)
     db.flush()
+    for d in defects:
+        if _is_backlog(d):
+            _file_backlog(db, task, d)
+    failing = sum(1 for d in defects if not _is_backlog(d))
     short = (sha or "no commit")[:8]
     chain.send(db, CODER, DIRECTOR, "report", f"Round {rnd}: committed {short}.", task_id=task.id)
     chain.send(
@@ -555,7 +835,8 @@ def _record(
         QA,
         DIRECTOR,
         "review_result",
-        f"Round {rnd}: {verdict.upper()}, {len(defects)} defect(s).",
+        f"Round {rnd}: {verdict.upper()}, {failing} defect(s)"
+        + (f", {len(defects) - failing} filed in the backlog." if len(defects) > failing else "."),
         task_id=task.id,
     )
     run.status, run.finished_at = "succeeded", utcnow()
@@ -565,14 +846,34 @@ def _record(
         "qa_review_id": review.id,
         "verdict": verdict,
     }
-    echo._emit(
-        db, "qa.review", task, run, {"round": rnd, "verdict": verdict, "defects": len(defects)}
-    )
+    payload = {"round": rnd, "verdict": verdict, "defects": failing, "mode": outcome.mode}
+    if loop_stop:
+        payload["stop"] = loop_stop
+    echo._emit(db, "qa.review", task, run, payload)
     tasks.transition(db, task, "verifying", actor=QA, commit=False)
     record = {"kind": "qa", "qa_review_id": review.id, "passed": verdict == "pass"}
     max_rounds = org_settings.budgets(db).max_review_rounds  # Settings > Budgets (S17)
+    ended = True
     if verdict == "pass":
         tasks.transition(db, task, "completed", actor=QA, check_record=record, commit=False)
+    elif loop_stop is not None:
+        why = _STOPS[loop_stop]
+        tasks.transition(
+            db, task, "failed_qa", actor=QA, check_record=record, commit=False, reason=why
+        )
+        raise_alert(
+            db,
+            kind="qa_escalated",
+            severity="warning",
+            title=f"QA stopped ({why}): {task.title}"[:200],
+            body=f"Round {rnd}. " + "; ".join(_defect_line(d) for d in defects[:3]),
+            role=QA,
+            link=f"/tasks/{task.id}",
+            evidence_kind="qa_review",
+            evidence_id=review.id,
+            action_needed=True,
+            dedupe_key=f"qa_stop:{review.id}",
+        )
     elif _failed_since_retry(db, task) >= max_rounds:
         tasks.transition(
             db,
@@ -584,6 +885,7 @@ def _record(
             reason=f"QA failed {max_rounds} round(s)",
         )
     else:
+        ended = False
         tasks.transition(
             db,
             task,
@@ -596,6 +898,53 @@ def _record(
     control.set_idle_if_free(db, task.assignee, task.id)
     control.set_idle_if_free(db, QA, task.id)
     db.commit()
+    if ended:  # the warm session ends with the task (a Retry starts a fresh one)
+        workspace.drop_session(get_settings(), task.id)
+
+
+def _earlier_fingerprints(db: Session, task: Task) -> set[str]:
+    """Fingerprints of the failing defects of earlier failed rounds since the last Retry."""
+    q = [QaReview.task_id == task.id, QaReview.verdict == "fail"]
+    since = effects.last_retry_at(db, task.id)
+    if since is not None:
+        q.append(QaReview.created_at > since)
+    seen: set[str] = set()
+    for defects in db.scalars(select(QaReview.defects).where(*q)):
+        for d in defects or []:
+            if isinstance(d, dict) and isinstance(d.get("fp"), str) and not _is_backlog(d):
+                seen.add(d["fp"])
+    return seen
+
+
+def _file_backlog(db: Session, task: Task, d: dict[str, Any]) -> None:
+    """A defect outside the change (S20): a draft task for the Director, never a fail. One per
+    fingerprint, at most MAX_BACKLOG per code task."""
+    fp = str(d.get("fp") or "")
+    mine = list(
+        db.scalars(
+            select(Task.description).where(Task.parent_id == task.id, Task.kind == "engineering")
+        )
+    )
+    if len(mine) >= MAX_BACKLOG or any(f"Fingerprint: {fp}" in (m or "") for m in mine):
+        return
+    line = _defect_line(d)
+    child = tasks.create_task(
+        db,
+        title=f"Backlog: {line}"[:200],
+        description=(
+            f"QA found this outside the lines changed by '{task.title}', so it did not block "
+            f"that task.\n{line}\nFingerprint: {fp}"
+        ),
+        assignee=DIRECTOR,
+        actor=QA,
+        sender=QA,
+        purpose="review_result",
+        status="draft",
+        kind="engineering",
+        commit=False,
+        data_class=task.data_class,
+    )
+    child.parent_id = task.id
 
 
 # ---- Director: answer a question --------------------------------------------------------

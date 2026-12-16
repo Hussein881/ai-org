@@ -39,6 +39,7 @@ ALLOWED: dict[str, frozenset[tuple[str, str]]] = {
     "board-advisor.review": frozenset({("claude_cli", "opus")}),
 }
 PLANNING_KINDS = tuple(ROUTES)
+ENGINEERING_DIRECTOR = "engineering-director"  # its plan steps run the coding pipeline (F1, S20)
 DEAD_REVIEW = ("failed_execution", "failed_qa", "cancelled", "completed")
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.S)
 
@@ -518,6 +519,9 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
             actor="ceo",
             sender="ceo",
             status="draft",
+            # F1 (S20): an engineering step becomes the Director's engineering task (Director ->
+            # coder -> QA) instead of a text answer; it still waits for approval like any step
+            kind="engineering" if item["assignee"] == ENGINEERING_DIRECTOR else None,
             plan_id=plan.id,
             commit=False,
             data_class=cls,  # text derived from the request
