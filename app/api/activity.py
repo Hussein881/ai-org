@@ -19,7 +19,7 @@ router = APIRouter(
 
 Severity = Literal["info", "warn", "error"]
 _ERROR_SUFFIX = (".failed", ".error")
-_ERROR_KINDS = ("ops.step_failed",)
+_ERROR_KINDS = ("ops.step_failed", "task.dead_lettered")
 _WARN_SUFFIX = (".rejected", ".refused", ".blocked")
 _WARN_KINDS = (
     "gateway.queued",
@@ -27,6 +27,7 @@ _WARN_KINDS = (
     "control.stopped",
     "alert.created",
     "run.abandoned",
+    "task.stuck",
 )
 _LINKS = (
     ("approval", "/approvals"),
@@ -34,6 +35,8 @@ _LINKS = (
     ("briefing", "/briefings"),
     ("backup.", "/health"),
     ("restore_test.", "/health"),
+    ("push.", "/health"),
+    ("digest.", "/briefings"),
     ("ops.", "/health"),
 )
 

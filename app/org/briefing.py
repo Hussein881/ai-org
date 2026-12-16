@@ -491,17 +491,21 @@ def build(
                 )
             )
         n_decisions = sum(1 for k, _ in good if k == "decisions")
+        # S23: the digest is the body's first paragraph: the phone push sends only that
+        numbers = next((i.text for k, i in good if k == "digest"), "No digest numbers today.")
+        rest = summary or f"{len(good)} item(s). Open the dashboard for the full briefing."
         alerts.raise_alert(
             db,
             kind="briefing",
             severity="warning" if problems else "info",
             title=f"Status briefing {day:%a %d %b}"
             + (f": {n_decisions} decision(s) needed" if n_decisions else ""),
-            body=summary or f"{len(good)} item(s). Open the dashboard for the full briefing.",
+            body=f"{numbers}\n\n{rest}",
             link=f"/briefings/{b.id}",
             evidence_kind="briefing",
             evidence_id=b.id,
             action_needed=n_decisions > 0,
+            push=trigger == "scheduler",
         )
         tasks.emit(db, "briefing.written", ROLE, payload={"id": b.id, "trigger": trigger})
         chain.authorize(db, ROLE, "founder", "briefing")
@@ -546,3 +550,5 @@ def tick(db: Session, now: datetime, gateway: Gateway | None) -> Briefing | None
 
 
 EVIDENCE["briefing"] = Briefing
+
+from app.org import digest  # noqa: E402, F401 (registers the daily digest section, S23)

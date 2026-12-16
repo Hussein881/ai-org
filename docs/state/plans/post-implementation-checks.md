@@ -183,5 +183,15 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - `app/engineering/context_pack.py`: default-branch file names (charset-limited) reach the system prompt unwrapped, for the
   coder and QA. Only merged content is mapped, the same trust as the repo's CLAUDE.md.
 
+## S23 accepted lows (D-043, 2026-12-16; Claude reviewer r1 PASS_WITH_NOTES -> r2 PASS)
+- `app/workers/supervisor.py` `health()`: a thread's held time is monotonic and compared with the wall-clock `finished_at`; a large
+  NTP step could miss or cause one worker restart. Never wrong data.
+- The ops tick runs one step after another: during the nightly backup/restore test the watchdog waits (it catches up after).
+- PRE-EXISTING: with two coders at once, freeing the QA card (`control.set_idle_if_free(db, QA, ...)`, pipeline and watchdog)
+  counts only tasks assigned to QA, so it can show idle while another task's review still runs. Display only.
+- Flake seen once: `tests/integration/test_s22_context.py::test_outside_headless_a_lesson_waits_for_the_founder` under `-n 4`
+  (no lesson row); passed alone and in a rerun of the same set. Cause not established; print the three reviews' reviewer and
+  verdict if it recurs.
+
 ## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.

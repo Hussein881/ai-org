@@ -24,7 +24,7 @@ from app.gateway import ledger
 from app.gateway.procs import ProcRegistry
 from app.gateway.router import Gateway
 from app.gateway.types import utcnow
-from app.ops import deploy
+from app.ops import deploy, watchdog
 from app.org import org_settings, planning
 from app.workers import echo
 from app.workers.queue import conninfo, run_task
@@ -81,7 +81,8 @@ class Supervisor:
         self._chat: asyncio.Task[None] | None = None
         from app.ops.tick import OpsState
 
-        self._ops = OpsState(cli_watch=True)  # S13 streaks for health alerts; S16 CLI sign-in
+        # S13 streaks for health alerts; S16 CLI sign-in; S23 nightly push
+        self._ops = OpsState(cli_watch=True, git_push=True)
 
     def _ram_ok(self) -> bool:
         ok = self.free_mb() >= self.settings.min_free_ram_mb
@@ -315,6 +316,11 @@ class Supervisor:
         lost = self.orphans(db, time.monotonic())
         if lost:  # recovery happens only at startup: restart to do it
             return f"{len(lost)} running task(s) with no execution"
+        clock = time.monotonic()  # dict(): a copy, read before the query
+        held = {task_id: clock - since for task_id, since in dict(self.active).items()}
+        stuck = watchdog.hung(db, held, utcnow())
+        if stuck:  # a worker thread that did not return after the watchdog killed its CLIs
+            return f"{len(stuck)} worker thread(s) stuck after the watchdog"
         return ""
 
     def beat(self, db: Session) -> None:

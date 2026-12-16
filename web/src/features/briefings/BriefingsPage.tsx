@@ -128,7 +128,7 @@ export function BriefingDetailPage() {
               <ul className="grid gap-1.5">
                 {s.items.map((i) => (
                   <li key={i.id} className="flex flex-wrap items-baseline gap-x-2">
-                    <span>{i.text}</span>
+                    <span className="whitespace-pre-line">{i.text}</span>
                     <Link to={evidenceHref(i.evidence_kind, i.evidence_id)} className="text-xs text-muted-foreground underline hover:text-foreground">
                       evidence
                     </Link>
