@@ -1,12 +1,10 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Next: S20 CONTINUE on branch `slice/S20-loop-proof-pipeline` (checkpoint commit 32ec907).
-- Session 1 (2026-12-16) read the slice code and wrote the T2 plan + "before" speed record into
-  `docs/state/slices/S20.md` on that branch. No code changed yet. Next session: `git checkout slice/S20-loop-proof-pipeline`,
-  read slices/S20.md (plan steps 1-11), implement in order, targeted tests, `/review-slice`, full suites once, merge.
-  Don't re-read code files the plan already summarises unless you are editing them.
-- Key design facts: QA reviews a trusted fresh checkout (never the coder's clone); the coder's session dir is a host-owned
-  sibling `<workspaces_dir>/<uuid>.session/` (inside the clone it would be a symlink/bind escape); migration 0014.
+## Next: S20 CONTINUE on branch `slice/S20-loop-proof-pipeline` (checkpoint commit 9b5da87). IMPLEMENTED, not reviewed.
+- Session 2 (2026-12-16) implemented all plan steps; targeted tests pass (279). Do NOT re-implement.
+  `git checkout slice/S20-loop-proof-pipeline`, then read THAT branch's `docs/state/HANDOFF.md` and `docs/state/slices/S20.md`
+  (deviations marked ⚠). Remaining: `/review-slice` round 1, fixes, full pytest once, Playwright once (rebuild the e2e
+  image first), merge, `[x]`. Switch the tree back to `main` before exiting (the live worker runs from it).
 
 ## S19 DONE 2026-12-16 (merged to main, not deployed; record slices/S19.md).
 - The Claude CEO drafts a plan, the Codex CoS critiques it (falling back to Claude sonnet, labelled "same-vendor"), and the CEO

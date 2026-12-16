@@ -285,7 +285,7 @@ Skills: plan K4 · TDD · review K2 K3 · finish K18
 **Acceptance:** fake-provider tests: happy path, CoS timeout, CoS quota, unreadable reply, CEO skips a point, second-round trigger, budget 1 blocks round 2; Codex ledger accounting; metric queries on seeded rows; Playwright for the Deliberation tab and the effectiveness card. Deliberation adds at most 2 model calls per plan by default.
 **What you'll see:** every plan shows the CEO–CoS exchange and whether the CoS changed anything; Usage shows if it's worth it.
 
-### S20: Loop-proof engineering pipeline and QA `[ ]`
+### S20: Loop-proof engineering pipeline and QA `[~]`
 Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + sandbox tests · Depends S19
 Read: plan §H4 and "Global test and speed rules"; `app/engineering/pipeline.py`, `app/engineering/sandbox.py`, `app/gateway/providers/live.py`, `app/workers/echo.py`, `tests/integration/test_s14_scenario.py` (code)
 Skills: plan K4 · TDD · review K2 K3 K19 · finish K18
