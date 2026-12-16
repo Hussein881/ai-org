@@ -115,7 +115,13 @@ def _rotate_one(log: Path, keep: int) -> None:
     tmp.rename(log.with_name(f"{log.name}.1.gz"))
 
 
-def snapshot(*, backup_dir: Path, log_dir: Path, now: datetime) -> dict[str, Any]:
+def snapshot(
+    *,
+    backup_dir: Path,
+    log_dir: Path,
+    now: datetime,
+    cli_auth: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     disk = shutil.disk_usage(backup_dir if backup_dir.exists() else Path("/"))
     sets = list_sets(backup_dir)
     logs = []
@@ -126,6 +132,7 @@ def snapshot(*, backup_dir: Path, log_dir: Path, now: datetime) -> dict[str, Any
             if p.is_file() and not p.is_symlink()
         ]
     return {
+        "cli_auth": cli_auth or [],  # S16: CLI sign-in cards (names, states and dates only)
         "taken_at": now.isoformat(),
         "disk": {"total_mb": disk.total >> 20, "free_mb": disk.free >> 20},
         "memory": meminfo(),

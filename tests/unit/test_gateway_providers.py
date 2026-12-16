@@ -222,3 +222,46 @@ def test_successful_reply_mentioning_rate_limits_is_not_a_rate_limit(tmp_path, m
         tmp_path, monkeypatch, "claude", json.dumps({"result": "I will watch the rate limit."})
     )
     assert ClaudeCli().call(REQ).text.startswith("I will watch")
+
+
+# ---------- S16: a CLI the vendor refuses to sign in is its own error kind ----------
+@pytest.mark.parametrize(
+    "result",
+    ["Invalid API key · Please run /login", "OAuth token has expired", "Not logged in"],
+)
+def test_claude_auth_failure_is_its_own_kind(tmp_path, monkeypatch, result):
+    fake_cli(tmp_path, monkeypatch, "claude", json.dumps({"is_error": True, "result": result}))
+    with pytest.raises(ProviderError) as e:
+        ClaudeCli().call(REQ)
+    assert e.value.kind == "auth_failed" and not e.value.not_sent
+
+
+def test_claude_auth_failure_without_json_body(tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch, "claude", "", code=1, stderr="Error: not logged in")
+    with pytest.raises(ProviderError) as e:
+        ClaudeCli().call(REQ)
+    assert e.value.kind == "auth_failed"
+
+
+def test_codex_auth_failure_is_its_own_kind(tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch, "codex", "", code=1, stderr="401 Unauthorized: token expired")
+    with pytest.raises(ProviderError) as e:
+        CodexCli().call(REQ)
+    assert e.value.kind == "auth_failed"
+
+
+def test_auth_words_in_a_good_reply_or_a_limit_error_do_not_count(tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch, "claude", json.dumps({"result": "Your token expired: 401."}))
+    assert ClaudeCli().call(REQ).text.startswith("Your token")
+    fake_cli(
+        tmp_path,
+        monkeypatch,
+        "claude",
+        json.dumps({"is_error": True, "result": "usage limit reached, not logged in elsewhere"}),
+    )
+    with pytest.raises(RateLimited):  # limit wording is checked first, as before
+        ClaudeCli().call(REQ)
+    fake_cli(tmp_path, monkeypatch, "claude", json.dumps({"is_error": True, "result": "boom"}))
+    with pytest.raises(ProviderError) as e:
+        ClaudeCli().call(REQ)
+    assert e.value.kind == "cli_error"

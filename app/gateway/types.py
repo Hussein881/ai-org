@@ -89,6 +89,9 @@ class RateLimited(GatewayError):
         self.reset_at = reset_at
 
 
+AUTH_FAILED = "auth_failed"  # a CLI the vendor refused to sign in (S16 watches the ledger for it)
+
+
 class ProviderError(GatewayError):
     """Provider failed. `kind` is a short code; raw bodies are never kept."""
 

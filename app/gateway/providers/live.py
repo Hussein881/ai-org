@@ -12,6 +12,7 @@ import httpx
 from app.gateway.providers.base import Provider
 from app.gateway.subproc import env_is_clean, run_cli
 from app.gateway.types import (
+    AUTH_FAILED,
     MalformedOutput,
     ProviderDisabled,
     ProviderError,
@@ -23,6 +24,15 @@ from app.gateway.types import (
 _LIMIT_TEXT = re.compile(
     r"(?i)usage limit|rate.?limit|limit reached|too many requests|resets? (at|in)"
 )
+_AUTH_TEXT = re.compile(
+    r"(?i)not logged in|please run\W+/?login|invalid (?:api key|credentials)|oauth token"
+    r"|authentication[_ ](?:failed|error)|token (?:has )?expired|unauthori[sz]ed|\b401\b"
+)
+
+
+def _auth_failure(*texts: str) -> bool:
+    """A failed CLI call whose own error text says the sign-in is gone (checked on errors only)."""
+    return any(_AUTH_TEXT.search(t[:2000]) for t in texts)
 
 
 def _int_or_none(v: Any) -> int | None:
@@ -103,6 +113,8 @@ class ClaudeCli:
         except json.JSONDecodeError:
             if failed_diag:
                 raise RateLimited(None) from None
+            if code != 0 and _auth_failure(out, err):
+                raise ProviderError(AUTH_FAILED) from None
             raise MalformedOutput() from None
         if not isinstance(data, dict):
             raise MalformedOutput()
@@ -110,6 +122,8 @@ class ClaudeCli:
         if data.get("is_error") or code != 0:
             if failed_diag or _LIMIT_TEXT.search(str(data.get("result", ""))[:2000]):
                 raise RateLimited(None)
+            if _auth_failure(str(data.get("result", "")), err):
+                raise ProviderError(AUTH_FAILED)
             raise ProviderError("cli_error")
         text = data.get("result")
         if code != 0 or not isinstance(text, str) or not text.strip():
@@ -142,6 +156,8 @@ class CodexCli:
         code, out, err = run_cli(argv, req.prompt, req.timeout_s)
         if code != 0 and _LIMIT_TEXT.search(err[:2000] + out[:2000]):
             raise RateLimited(None)
+        if code != 0 and _auth_failure(err, out):
+            raise ProviderError(AUTH_FAILED)
         text, tin, tout = "", None, None
         for line in out.splitlines():
             try:

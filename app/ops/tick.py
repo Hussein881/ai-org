@@ -6,7 +6,7 @@ Events are the history: `backup.completed|failed`, `restore_test.completed|faile
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db.models import Alert, Event
-from app.ops import backup, health
+from app.ops import backup, cli_auth, health
 from app.org import alerts
 
 log = logging.getLogger("aiorg.ops")
@@ -34,6 +34,9 @@ DISK_LOW_FRACTION = 0.10
 class OpsState:
     ram_low_streak: int = 0
     started_at: datetime | None = None  # first tick: the staleness clock while no set exists
+    cli_watch: bool = False  # S16: the worker turns it on; tests and the e2e stack leave it off
+    cli_cache: dict[str, dict[str, Any]] = field(default_factory=dict)  # last status probes
+    cli_entries: list[dict[str, Any]] = field(default_factory=list)  # for the post-backup refresh
 
 
 class StepError(Exception):
@@ -235,6 +238,35 @@ def check(
         )
 
 
+def cli_auth_alerts(
+    db: Session, entries: list[dict[str, Any]], previous: list[dict[str, Any]], now: datetime
+) -> None:
+    """One alert per sign-in state change: into `failed` (at once, critical) or into `expiring`
+    (72 h before the end, or when the end date moves). A state that holds raises nothing more."""
+    before = {p.get("cli"): p for p in previous if isinstance(p, dict)}
+    for e in entries:
+        state, old = e["state"], before.get(e["cli"])
+        if state not in ("failed", "expiring"):
+            continue
+        if old and old.get("state") == state and old.get("expires_at") == e["expires_at"]:
+            continue
+        payload = {k: e[k] for k in ("cli", "state", "expires_at", "days_left")}
+        ev = _event(db, "health.cli_auth", payload, now)
+        failed = state == "failed"
+        days = e["days_left"]
+        when = f" ({days:g} days left)" if days is not None else ""
+        _alert(
+            db,
+            ev,
+            kind=f"ops.cli_auth_{state}",
+            title=f"{e['label']} sign-in {'failed' if failed else 'ends soon'}",
+            body=f"{e['reason']}{when}. Run `{e['cli'].split('_')[0]} "
+            f"{'auth login' if e['cli'] == 'claude_cli' else 'login'}` on the server.",
+            day=f"{e['cli']}:{now.isoformat()}",
+            severity="critical" if failed else "warning",
+        )
+
+
 STEP_TITLES = {
     "log_rotation": "Log rotation failed",
     "health": "Health snapshot failed",
@@ -286,13 +318,27 @@ def tick(engine: Engine, settings: Settings, state: OpsState, now: datetime | No
             raise StepError(f"could not rotate {', '.join(failed)} (not writable, or disk full)")
 
     def observe() -> None:
-        snap = health.snapshot(backup_dir=backup_dir, log_dir=log_dir, now=now)
+        previous = (health.load(db) or {}).get("cli_auth", []) if state.cli_watch else []
+        if state.cli_watch:
+            try:
+                state.cli_entries = cli_auth.watch(db, state.cli_cache, now)
+            except Exception as e:  # noqa: BLE001 (the sign-in watch never costs the snapshot)
+                log.warning("cli sign-in watch failed: %s", type(e).__name__)
+                db.rollback()
+        snap = health.snapshot(
+            backup_dir=backup_dir, log_dir=log_dir, now=now, cli_auth=state.cli_entries
+        )
         health.store(db, snap)
         check(db, snap, state, settings, now)
+        if state.cli_entries:
+            cli_auth_alerts(db, state.cli_entries, previous, now)
         db.commit()
 
     def refresh() -> None:  # the page shows the new set right away
-        health.store(db, health.snapshot(backup_dir=backup_dir, log_dir=log_dir, now=now))
+        snap = health.snapshot(
+            backup_dir=backup_dir, log_dir=log_dir, now=now, cli_auth=state.cli_entries
+        )
+        health.store(db, snap)
         db.commit()
 
     with Session(engine) as db:

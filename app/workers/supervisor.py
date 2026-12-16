@@ -80,7 +80,7 @@ class Supervisor:
         self._chat: asyncio.Task[None] | None = None
         from app.ops.tick import OpsState
 
-        self._ops = OpsState()  # S13: in-memory streaks for health alerts
+        self._ops = OpsState(cli_watch=True)  # S13 streaks for health alerts; S16 CLI sign-in
 
     def _ram_ok(self) -> bool:
         ok = self.free_mb() >= self.settings.min_free_ram_mb

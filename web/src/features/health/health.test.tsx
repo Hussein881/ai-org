@@ -7,6 +7,7 @@ import { HealthPage, size } from './HealthPage'
 const now = new Date().toISOString()
 const base: SystemHealth = {
   snapshot: {
+    cli_auth: [],
     taken_at: now,
     stale: false,
     disk: { total_mb: 100_000, free_mb: 60_000 },
@@ -67,6 +68,49 @@ describe('HealthPage', () => {
     expect(screen.getByText('Failed')).toBeInTheDocument()
     expect(screen.getByText('Not running')).toBeInTheDocument()
     expect(screen.getByText(/out of date/)).toBeInTheDocument()
+  })
+
+  it('shows a sign-in card per CLI: days left, OK without a date, FAILED, unknown, not checked', async () => {
+    const card = { checked_at: now, expires_at: null, days_left: null, reason: '' }
+    const spy = vi.spyOn(api, 'systemHealth')
+    spy.mockResolvedValue({
+      ...base,
+      snapshot: {
+        ...base.snapshot!,
+        cli_auth: [
+          { ...card, cli: 'claude_cli', label: 'Claude', state: 'expiring', days_left: 2.5, expires_at: now },
+          { ...card, cli: 'codex_cli', label: 'Codex', state: 'failed', reason: 'Codex CLI is signed out' },
+        ],
+      },
+    })
+    const view = wrap()
+    const claude = await screen.findByLabelText('Claude CLI sign-in')
+    expect(claude).toHaveTextContent('Ends soon')
+    expect(claude).toHaveTextContent('2 days left')
+    const codex = screen.getByLabelText('Codex CLI sign-in')
+    expect(codex).toHaveTextContent('FAILED')
+    expect(codex).toHaveTextContent('Run codex login on the server.')
+    expect(codex).not.toHaveTextContent('days left')
+    view.unmount()
+    spy.mockResolvedValue({
+      ...base,
+      snapshot: {
+        ...base.snapshot!,
+        cli_auth: [
+          { ...card, cli: 'claude_cli', label: 'Claude', state: 'ok' },
+          { ...card, cli: 'codex_cli', label: 'Codex', state: 'something-new' },
+        ],
+      },
+    })
+    wrap()
+    expect(await screen.findByLabelText('Claude CLI sign-in')).toHaveTextContent('Expiry date not reported by the CLI.')
+    expect(screen.getByLabelText('Codex CLI sign-in')).toHaveTextContent('Unknown') // a state we don't know never crashes
+  })
+
+  it('says so when sign-in has not been checked yet', async () => {
+    vi.spyOn(api, 'systemHealth').mockResolvedValue(base)
+    wrap()
+    expect(await screen.findByText('CLI sign-in has not been checked yet.')).toBeInTheDocument()
   })
 
   it('has an empty state before the first measurement', async () => {

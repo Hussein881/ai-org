@@ -21,8 +21,9 @@ export const forgetDepartments = () =>
 
 /** S13: the e2e worker never measures the host (operations are off), so the spec writes what the
  *  live worker would: a fresh health snapshot and one completed backup + restore test. */
-export const seedHealth = () => {
+export const seedHealth = (cliAuth: object[] = []) => {
   const snap = {
+    cli_auth: cliAuth,
     taken_at: new Date().toISOString(),
     disk: { total_mb: 236_000, free_mb: 180_000 },
     memory: { MemTotal: 15_800, MemAvailable: 9_200, SwapTotal: 4_000, SwapFree: 3_900 },

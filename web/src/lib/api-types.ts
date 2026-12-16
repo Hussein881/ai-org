@@ -1044,6 +1044,29 @@ export interface components {
             /** Label */
             label: string;
         };
+        /**
+         * CliAuth
+         * @description S16: one vendor CLI's sign-in. `state` is ok | expiring | failed | unknown | missing.
+         */
+        CliAuth: {
+            /** Checked At */
+            checked_at?: string | null;
+            /** Cli */
+            cli: string;
+            /** Days Left */
+            days_left?: number | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Label */
+            label: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** State */
+            state: string;
+        };
         /** ConstitutionIn */
         ConstitutionIn: {
             /** Text */
@@ -1738,6 +1761,8 @@ export interface components {
         /** Snapshot */
         Snapshot: {
             backups: components["schemas"]["BackupStats"];
+            /** Cli Auth */
+            cli_auth: components["schemas"]["CliAuth"][];
             /** Cpus */
             cpus: number;
             disk: components["schemas"]["Disk"];
