@@ -1,6 +1,8 @@
 """S17 (D-054/D-055): autonomy levels decide plans at decision time, budgets are read at call
 time, and prompts are versioned data that an in-flight task keeps. Providers are faked."""
 
+import json
+
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -12,6 +14,7 @@ from app.gateway.types import utcnow
 from app.org import org_settings, prompts
 from app.org.org_settings import Autonomy, Budgets
 from app.org.seed import seed_roles
+from app.policy import governance
 from app.policy.model_policy import load_model_policy
 from tests.integration.test_api import _csrf
 from tests.integration.test_echo_gateway import gw
@@ -134,6 +137,29 @@ def test_a_hard_floor_plan_waits_for_the_founder_even_in_headless(org, item, tit
 def test_a_hard_floor_phrase_inside_a_step_also_waits(org):
     plan_with(cards=[card("a", title="Tidy the docs"), card("b", title="then wipe the backups")])
     assert_founder_path()
+
+
+@pytest.mark.parametrize("item", governance.HARD_FLOOR_ITEMS)
+def test_a_floor_item_the_ceo_declares_waits_whatever_the_wording(org, item):
+    plan_with("Tidy the box", hard_floor=[item])  # no listed word anywhere
+    assert_founder_path()
+    assert f"hard floor: {item} (declared by the CEO)" in the_plan().risk_reasons
+
+
+def test_a_plan_without_the_ceo_declaration_waits(org):
+    tid = request_task("Improve the docs")
+    body = json.loads(plan_json())
+    del body["hard_floor"]
+    run_next(scripted(plan=json.dumps(body), board=board_json("agree"))[0], tid)
+    assert_founder_path()
+    assert "hard floor: not declared by the CEO" in the_plan().risk_reasons
+
+
+def test_an_unknown_declared_floor_item_is_refused_not_ignored(org):
+    tid = request_task("Improve the docs")
+    run_next(scripted(plan=plan_json(hard_floor=["nothing"]), board=board_json("agree"))[0], tid)
+    assert rows(Plan) == [] or the_plan().status != "approved"
+    assert all(c.status == "draft" for c in children())
 
 
 def test_a_floor_pair_split_over_a_steps_title_and_description_waits(org):

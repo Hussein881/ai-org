@@ -77,7 +77,7 @@ planning:
       - price
       - pricing
       - cost
-      - quota
+      - re:\bquotas?\b
       - usage limit
       - spending limit
       - ceiling

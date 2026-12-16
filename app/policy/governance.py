@@ -257,23 +257,29 @@ def _compile_floor(entry: str) -> re.Pattern[str] | tuple[tuple[str, ...], tuple
     return sides[0], sides[1]
 
 
-def _floor_hit(entry: str, plain: str, blob: str, parts: list[str]) -> bool:
-    """Phrase: prose (`_mentions`: a few words may sit between) or an identifier spelling of a
+def _floor_hit(entry: str, plain: str, blob: str, parts: list[str]) -> str | None:
+    """What a plan matched of `entry` (for the card), or None.
+    Phrase: prose (`_mentions`: a few words may sit between) or an identifier spelling of a
     phrase made of plain words (`_names`: DropTable, drop_table, apikey); phrases with
     punctuation (rm -rf, /etc/) match as written only, so "etc." in prose is not "/etc/".
-    Regex: anywhere in the plan. Word pair: both groups in one of `parts` (one text each)."""
+    Regex: anywhere in the plan. Word pair: both groups in one of `parts`."""
     rule = _compile_floor(entry)
     if isinstance(rule, re.Pattern):
-        return rule.search(plain) is not None
+        m = rule.search(plain)
+        return m.group(0).strip()[:40] if m is not None else None
     if isinstance(rule, tuple):
         left, right = rule
-        return any(
-            any(_names(w, part) for w in left) and any(_names(w, part) for w in right)
-            for part in parts
-        )
+        for part in parts:
+            a = next((w for w in left if _names(w, part)), None)
+            b = next((w for w in right if _names(w, part)), None) if a else None
+            if a and b:
+                return f"{a.rstrip('*')} + {b.rstrip('*')}"
+        return None
     if _mentions(entry, blob):
-        return True
-    return re.fullmatch(r"[a-z0-9 ]+", entry.lower()) is not None and _names(entry, plain)
+        return entry
+    if re.fullmatch(r"[a-z0-9 ]+", entry.lower()) is not None and _names(entry, plain):
+        return entry
+    return None
 
 
 def hard_floor(gov: Governance, texts: list[str], blocks: list[str] | None = None) -> list[str]:
@@ -293,7 +299,7 @@ def hard_floor(gov: Governance, texts: list[str], blocks: list[str] | None = Non
         if not entries:
             out.append(f"hard floor: {item} (not configured)")
             continue
-        hit = next((e for e in entries if _floor_hit(e, plain, blob, parts)), None)
+        hit = next((h for e in entries if (h := _floor_hit(e, plain, blob, parts))), None)
         if hit is not None:
             out.append(f"hard floor: {item} ({hit})")
     return out

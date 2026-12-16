@@ -77,6 +77,7 @@ def plan_json(cards=None, risk="low", change="minor", summary="Do it in two step
         "risk": risk,
         "change": change,
         "tasks": cards if cards is not None else [card("a"), card("b", "a")],
+        "hard_floor": [],  # S17: the CEO's declaration (none touched)
     }
     return json.dumps({**body, **extra})
 

@@ -197,6 +197,24 @@ def test_a_word_pair_split_over_a_steps_title_and_description_is_on_the_floor():
     assert any(r.startswith("hard floor: delete_production_data (") for r in reasons), reasons
 
 
+def test_the_ceo_declaration_covers_exactly_the_floor_items():
+    from typing import get_args
+
+    from app.org.planning import FloorItem
+
+    assert set(get_args(FloorItem)) == set(governance.HARD_FLOOR_ITEMS)
+
+
+def test_a_word_pair_reason_names_the_words_not_the_whole_entry():
+    (reason,) = governance.hard_floor(GOV, ["Clear all rows"])
+    assert reason == "hard floor: delete_production_data (clear + row)"  # "row" also reads "rows"
+
+
+def test_quotation_is_not_quota():
+    assert governance.hard_floor(GOV, ["Show a quotation mark in the title"]) == []
+    assert governance.hard_floor(GOV, ["Check the quota"])
+
+
 def test_a_floor_emptied_after_loading_still_waits():
     gov = GOV.model_copy(deep=True)
     gov.planning.hard_floor = {}

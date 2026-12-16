@@ -51,7 +51,12 @@ DEFAULTS: dict[str, str] = {
         "Turn the founder's request below into a plan. Reply with ONE JSON object and nothing "
         'else: {"summary": str, "risk": "low"|"medium"|"high", "change": "minor"|"major", '
         '"tasks": [{"key": str, "title": str, "description": str, "assignee": str, '
-        '"depends_on": [key]}]}.'
+        '"depends_on": [key]}], "hard_floor": [item]}. In hard_floor list every item any '
+        'step touches, in any wording: "spend" (money, paid plans, quotas, caps), "secrets" '
+        '(keys, tokens, passwords, login details), "root" (the host machine, system packages, '
+        'users, services, ports), "delete_production_data" (removing or overwriting real data '
+        'or backups), "send_as_founder" (anything sent or posted outside under the founder\'s '
+        "name). When unsure, list it; [] only when no step touches any of them."
     ),
     "board_review": (
         "Review the CEO's plan independently. Reply with ONE JSON object and nothing else: "

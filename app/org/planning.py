@@ -53,11 +53,30 @@ class TaskCard(_Strict):
     depends_on: list[str] = Field(default_factory=list, max_length=20)
 
 
+FloorItem = Literal["spend", "secrets", "root", "delete_production_data", "send_as_founder"]
+
+
 class PlanOut(_Strict):
     summary: str = Field(min_length=1, max_length=2000)
     risk: Risk
     change: Change
     tasks: list[TaskCard] = Field(min_length=1, max_length=50)
+    # D-055: the hard-floor items the CEO says the plan touches. None (not declared) waits for
+    # the founder like a declared item: the word lists alone cannot read every wording.
+    hard_floor: list[FloorItem] | None = Field(default=None, max_length=5)
+
+
+def declared_floor(out: PlanOut, found: list[str]) -> list[str]:
+    """The CEO's own hard-floor declaration added to the word matches `found`."""
+    if out.hard_floor is None:
+        return [*found, "hard floor: not declared by the CEO"]
+    have = {r.split(" (", 1)[0] for r in found}
+    extra = [
+        f"hard floor: {i} (declared by the CEO)"
+        for i in dict.fromkeys(out.hard_floor)
+        if f"hard floor: {i}" not in have
+    ]
+    return [*found, *extra]
 
 
 class BoardOut(_Strict):
@@ -395,7 +414,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
     blocks = ["\n".join(texts[:3])] + [
         "\n".join([c.key, c.title, c.description]) for c in out.tasks
     ]  # a step's verb and its object may sit in its title and description
-    hard = governance.hard_floor(gov, texts, blocks)
+    hard = declared_floor(out, governance.hard_floor(gov, texts, blocks))
     to_founder = governance.needs_founder(level, floor.risk, hard)
     summary = redact_text(out.summary)
     cards: list[dict[str, Any]] = [
