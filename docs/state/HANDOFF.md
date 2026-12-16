@@ -1,7 +1,16 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Next: no open slice. S00 to S23 are all done (S06, S11 `[-]`). Phase G is complete; what remains is the founder's deploy.
-## S23 DONE 2026-12-16, merged to main, not deployed (record slices/S23.md).
+## Next: no open slice. S00 to S23 are all done (S06, S11 `[-]`). Phase G DEPLOYED 2026-12-16 19:36 UTC.
+## Deploy 2026-12-16 (supervisor, RUNBOOK §4): backup `20261216T193310Z`; rehearsal OK (0010->0016, rollback OK);
+  live image = the rehearsed `aiorg-rehearse:new` re-tagged `ai-org-api:latest` (`compose up -d`, no rebuild); rollback
+  image `ai-org-api:pre-deploy`. DB at 0016. Builds need `docker build --network host` (G8 blocks bridge DNS);
+  `docker compose up --build` fails on DNS. The worker's first ops tick pushed main to origin (a79c9bd).
+- **Incident (fixed by the deploy):** the old worker runs from this working tree, so it read S17's new
+  `config/governance.yaml` (`planning.hard_floor`) with old code: the daily briefing failed to save after its model call,
+  every minute from 06:30 to 19:35: 747 anthropic_api calls ($3.88) + 40 claude_cli. Lessons: the worker must not read
+  config from a tree that moves ahead of its code; a briefing must not re-call the model when only the save fails;
+  the $1/day API limit is soft and did not stop it.
+## S23 DONE 2026-12-16, merged to main (record slices/S23.md).
 - Stuck-task watchdog (ops tick), "Daily digest" briefing section, nightly `git push origin main --tags`. No migration.
 - Review R1 PASS_WITH_NOTES, R2 PASS; full pytest 1570 + 2 skip; Playwright 79 + 1 skip.
 - **After the deploy the worker pushes to GitHub every night** (`AIORG_GIT_PUSH_ENABLED=false` stops it). Never tried
