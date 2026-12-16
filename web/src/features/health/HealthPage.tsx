@@ -57,6 +57,57 @@ function StatusCard({ title, ev, empty }: { title: string; ev: OpsEvent | null |
   )
 }
 
+type CliAuth = Snap['cli_auth'][number]
+
+const SIGN_IN: Record<string, { label: string; tone: string }> = {
+  ok: { label: 'OK', tone: OK },
+  expiring: { label: 'Ends soon', tone: WARN },
+  failed: { label: 'FAILED', tone: BAD },
+  missing: { label: 'Not installed', tone: WARN },
+}
+const UNKNOWN = { label: 'Unknown', tone: WARN }
+
+function daysText(c: CliAuth): string {
+  if (c.state === 'failed' || c.days_left == null) return c.state === 'ok' ? 'Expiry date not reported by the CLI.' : ''
+  const d = Math.max(0, c.days_left)
+  return `${d < 1 ? 'Less than a day' : `${Math.floor(d)} day${Math.floor(d) === 1 ? '' : 's'}`} left`
+}
+
+function SignIn({ s }: { s: Snap }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="CLI sign-in">
+      {s.cli_auth.length === 0 && (
+        <p className="text-sm text-muted-foreground sm:col-span-2">CLI sign-in has not been checked yet.</p>
+      )}
+      {s.cli_auth.map((c) => {
+        const b = SIGN_IN[c.state] ?? UNKNOWN
+        return (
+          <Card size="sm" key={c.cli} aria-label={`${c.label} CLI sign-in`}>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-sm">
+                {c.label} CLI sign-in
+                <Badge className={b.tone}>{b.label}</Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-1 text-sm">
+              {daysText(c) && <p className="font-medium">{daysText(c)}</p>}
+              {c.expires_at && (
+                <p className="text-muted-foreground">
+                  Ends <time dateTime={c.expires_at}>{exact(c.expires_at)}</time>
+                </p>
+              )}
+              {c.reason && <p className="break-words text-muted-foreground">{c.reason}</p>}
+              {c.state === 'failed' && (
+                <p className="break-words">Run {c.cli === 'claude_cli' ? 'claude auth login' : 'codex login'} on the server.</p>
+              )}
+            </CardContent>
+          </Card>
+        )
+      })}
+    </div>
+  )
+}
+
 function Meter({ label, used, total, text }: { label: string; used: number; total: number; text: string }) {
   const pct = total > 0 ? Math.round((100 * used) / total) : 0
   return (
@@ -242,6 +293,7 @@ export function HealthPage() {
                   Measured <When iso={d.snapshot.taken_at} />
                   {d.snapshot.stale && ': out of date, the worker has stopped measuring.'}
                 </p>
+                <SignIn s={d.snapshot} />
                 <div className="grid gap-3 md:grid-cols-2">
                   <Resources s={d.snapshot} />
                   <Listeners s={d.snapshot} />

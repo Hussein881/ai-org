@@ -53,7 +53,20 @@ class BackupStats(BaseModel):
     total_bytes: int
 
 
+class CliAuth(BaseModel):
+    """S16: one vendor CLI's sign-in. `state` is ok | expiring | failed | unknown | missing."""
+
+    cli: str
+    label: str
+    state: str
+    expires_at: datetime | None = None
+    days_left: float | None = None
+    reason: str = ""
+    checked_at: datetime | None = None
+
+
 class Snapshot(BaseModel):
+    cli_auth: list[CliAuth]
     taken_at: datetime
     stale: bool
     disk: Disk
@@ -106,6 +119,7 @@ def _snapshot(raw: dict[str, Any] | None) -> Snapshot | None:
     mem = raw.get("memory", {})
     taken = datetime.fromisoformat(raw["taken_at"])
     return Snapshot(
+        cli_auth=[CliAuth(**x) for x in raw.get("cli_auth", [])],
         taken_at=taken,
         stale=utcnow() - taken > SNAPSHOT_STALE,
         disk=Disk(**raw["disk"]),

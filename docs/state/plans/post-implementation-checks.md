@@ -89,5 +89,20 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - Cost: every approved non-CEO plan step now makes one model call (up to 800 output tokens) when `AIORG_CEO_LIVE_REPLY=true`;
   engineering-director's route lists paid anthropic_api (Sonnet) first. Watch the API fuel gauge after the deploy.
 
+## S16 accepted lows and pre-existing (D-043, 2026-12-16; Claude reviewer r1 FAIL -> r2 PASS_WITH_NOTES)
+- Sign-in card: a gateway `auth_failed` row keeps the CLI's card FAILED after a re-login until a gateway call to it succeeds, even if
+  the status probe says OK (deliberate: a CLI whose status says "logged in" but whose calls are refused would otherwise flap and re-alert).
+- Gateway: non-JSON output with sign-in wording on a failed call is now `auth_failed`, not `malformed_output` (the router no longer sets
+  `malformed` on `AllRoutesFailed` for it). Intended.
+- Gateway: codex stdout that is not JSON is not checked for sign-in wording (stderr and `error`/`turn.failed` events only).
+- Ops: if the sign-in watch crashes on the first tick after a worker restart, the card shows the last stored state (may be old).
+- Expiry: `codex login status` prints no expiry and `claude auth status` was not run in the build session, so "days left" shows only
+  when a CLI reports a date (JSON `expiresAt` family or `expires on <date>` text); otherwise the card says "Expiry date not reported by
+  the CLI." Check `claude auth status` once as the founder after the deploy; if it prints no date, the 72 h warning comes only from a
+  gateway auth failure. (Reading a credentials file for the date is out of scope: no secret file reads.)
+- PRE-EXISTING: `_LIMIT_TEXT` rate-limit detection in `app/gateway/providers/live.py` (claude `result` when not `is_error`, codex whole
+  stdout) reads model/tool text in a failed call, so text like "usage limit" in a reply can mark a provider rate-limited. Same class as
+  the S16 sign-in fix: use only CLI-authored text.
+
 ## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.
