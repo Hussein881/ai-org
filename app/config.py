@@ -29,7 +29,8 @@ class Settings(BaseSettings):
     briefing_enabled: bool = True  # crash tests turn it off: they count model calls
     public_base_url: str = ""  # dashboard URL for links in Notion/ntfy (Tailscale name)
     # durable worker (S04)
-    agent_concurrency: int = 2
+    # agent queue size; the slots in use are Settings > Budgets "parallel coders" (1-4) within it
+    agent_concurrency: int = 4
     min_free_ram_mb: int = 1536
     stop_grace_s: float = 30.0
     orphan_after_s: float = 60.0
@@ -44,6 +45,8 @@ class Settings(BaseSettings):
     # S09 engineering pipeline: one toy repo, one coding worker at a time (D-047)
     workspaces_dir: str = "/srv/aiorg/workspaces"
     toy_repo_seed: str = "fixtures/toy_repo"
+    # superseded by Settings > Budgets (S17, read at call time); kept so an env file naming them
+    # still loads
     coder_timeout_s: float = 900.0
     coder_max_turns: int = 30
     qa_test_timeout_s: float = 120.0

@@ -26,7 +26,7 @@ from app.api import (
 )
 from app.config import get_settings
 from app.db.session import engine
-from app.org import constitution
+from app.org import constitution, prompts
 from app.org.seed import seed_roles
 from app.workers import echo
 
@@ -39,6 +39,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     with Session(engine()) as db:
         n = seed_roles(db, settings.roles_dir)
         constitution.load_file(db, settings.constitution_path)
+        prompts.seed(db)
     log.info("seeded/updated %d roles", n)
     worker = asyncio.create_task(echo.loop()) if settings.worker_enabled else None
     yield

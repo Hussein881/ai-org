@@ -32,7 +32,7 @@ from app.gateway.redact import redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import GatewayError, Halted, PromptPart, utcnow
 from app.ops import health
-from app.org import briefing, corrections, departments
+from app.org import briefing, corrections, departments, prompts
 from app.policy import chain
 
 log = logging.getLogger("aiorg.chat")
@@ -658,6 +658,7 @@ def answer(
     role = db.scalar(select(Role).where(Role.slug == reply.sender))
     name = role.name if role else reply.sender
     history = _history(db, ask.seq)
+    instructions = prompts.current(db, "chat")  # Settings > Prompts (S17)
     parts = [
         PromptPart(
             "role_card",
@@ -666,16 +667,7 @@ def answer(
         ),
         PromptPart(
             "task",
-            "Answer the founder's message using ONLY the records in the memory block. Write the "
-            "answer as short claims; every claim lists in `cites` the refs (the part in square "
-            "brackets at the start of a record line, e.g. task:ab12cd34ef or stats:tasks) of the "
-            "records it rests on. A claim may only state numbers, times and names that appear in "
-            "the records it cites. If the records do not answer the question, say so in a claim "
-            "that cites stats:window. You cannot create tasks, approve or change anything in "
-            "this reply; if asked to, tell the founder to write “ask <role> to <what>” or "
-            "“approve <task id>”. Reply as JSON: "
-            '{"claims": [{"text": string, "cites": [refs]}]}.\n\n'
-            f"Founder's message: {body}",
+            f"{instructions.text}\n\nFounder's message: {body}",
             "founder_private",
         ),
         PromptPart(
@@ -697,6 +689,7 @@ def answer(
             max_output_tokens=700 if purpose == "chat" else 350,
             timeout_s=90,
             cancelled=cancelled,
+            prompt_versions={instructions.key: instructions.version},
         )
     except Halted:
         raise

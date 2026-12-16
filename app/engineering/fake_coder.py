@@ -7,8 +7,9 @@ defects) fixes it. It commits inside the sandbox, exactly like a real worker wou
 
 import json
 
-from app.engineering import pipeline, sandbox
+from app.engineering import sandbox
 from app.gateway.types import ProviderRequest
+from app.org import prompts
 
 _TEST = """import unittest
 
@@ -49,8 +50,9 @@ def _shq(s: str) -> str:
 def reply(req: ProviderRequest) -> str | None:
     if req.workspace is not None:
         return _code(req)
-    if pipeline.QA_PROTOCOL[:40] in req.prompt:
+    # matches the built-in default texts (an edited prompt in Settings > Prompts gets None)
+    if prompts.DEFAULTS["qa"][:40] in req.prompt:
         return json.dumps({"verdict": "pass", "defects": []})
-    if pipeline.ANSWER_PROTOCOL[:40] in req.prompt:
+    if prompts.DEFAULTS["answer"][:40] in req.prompt:
         return "Use the simplest option that meets the task card."
     return None

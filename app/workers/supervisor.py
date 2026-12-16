@@ -24,7 +24,7 @@ from app.gateway import ledger
 from app.gateway.procs import ProcRegistry
 from app.gateway.router import Gateway
 from app.gateway.types import utcnow
-from app.org import planning
+from app.org import org_settings, planning
 from app.workers import echo
 from app.workers.queue import conninfo, run_task
 
@@ -203,7 +203,9 @@ class Supervisor:
                 "where queue_name = 'agent' and status in ('todo', 'doing')"
             )
         ).scalar_one()
-        slots = self.settings.agent_concurrency - busy
+        # Settings > Budgets "parallel coders" (S17), within the worker's queue concurrency
+        cap = min(self.settings.agent_concurrency, org_settings.budgets(db).parallel_coders)
+        slots = cap - busy
         if slots <= 0:
             return []
         queued = set(

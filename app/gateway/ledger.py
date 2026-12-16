@@ -135,6 +135,7 @@ def reserve(
     now: datetime,
     prompt: str,
     max_output_tokens: int,
+    prompt_versions: dict[str, int] | None = None,
 ) -> str | Blocked:
     """Check block + limits and insert a `reserved` row in one transaction under a row lock."""
     pp = policy.providers[provider]
@@ -175,6 +176,7 @@ def reserve(
         pricing_basis=pp.pricing_basis,
         reserved_at=now,
         reserved_cost_usd=bound,
+        prompt_versions=dict(prompt_versions) if prompt_versions else None,
     )
     db.add(row)
     db.flush()
