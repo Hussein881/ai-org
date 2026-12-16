@@ -30,7 +30,6 @@
 
 ## State 2026-12-16: S00 to S15 done and DEPLOYED; S16 to S20 merged, not deployed.
 - Live: everything on main up to S15; DB at migration 0010 (S17 adds 0011, S18 0012, S19 0013); worker runs main.
-- Run history wiped 2026-12-16 02:19 UTC after backup `20261216T021919Z`.
 - Project verdict PARTIAL (docs/FINAL_REPORT.md).
 
 ## Open findings (FINAL_REPORT)
