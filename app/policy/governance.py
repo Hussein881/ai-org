@@ -37,16 +37,18 @@ class Planning(BaseModel):
     # naming one of these is high risk, whatever is to be done with it (spellings: see `_names`)
     security_topics: list[str] = []
     # D-055 hard floor: a plan naming any of these waits for the founder at every autonomy level.
-    # category -> phrases (matched like high_keywords)
-    hard_floor: dict[str, list[str]] = {}
+    # category -> entries (see `_floor_hit`). Required: no default, so a policy file without it
+    # does not load (a missing floor must never mean "no floor").
+    hard_floor: dict[str, list[str]]
 
     @model_validator(mode="after")
     def _whole_floor(self) -> "Planning":
         """A floor with an item missing or empty would silently stop guarding it."""
-        if self.hard_floor and (
-            set(self.hard_floor) != set(HARD_FLOOR_ITEMS) or not all(self.hard_floor.values())
-        ):
+        if set(self.hard_floor) != set(HARD_FLOOR_ITEMS) or not all(self.hard_floor.values()):
             raise ValueError(f"hard_floor needs non-empty lists for exactly {HARD_FLOOR_ITEMS}")
+        for entries in self.hard_floor.values():
+            for e in entries:
+                _compile_floor(e)  # a malformed entry refuses to load, never matches nothing
         return self
 
 
@@ -232,25 +234,65 @@ def floor_risk(
     return Floor(risk, reasons[:12])
 
 
-def _floor_hit(phrase: str, plain: str, blob: str) -> bool:
-    """Prose (`_mentions`: a few words may sit between) or an identifier spelling of a phrase made
-    of plain words (`_names`: DropTable, drop_table, apikey). Phrases with punctuation (rm -rf,
-    /etc/) match as written only, so "etc." in prose is not "/etc/"."""
-    if _mentions(phrase, blob):
+_FLOOR_WORD = re.compile(r"[a-z0-9]+\*?")
+
+
+@lru_cache(maxsize=1024)
+def _compile_floor(entry: str) -> re.Pattern[str] | tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """A hard-floor entry: `re:<pattern>` (a regex, case-insensitive), `a|b* + c|d` (a word of
+    each group in the same text; words as in `_names`: whole word, `*` = start of a word), or a
+    phrase (None). Raises ValueError for a malformed entry."""
+    if entry.startswith("re:"):
+        try:
+            return re.compile(entry[3:], re.I)
+        except re.error as e:
+            raise ValueError(f"hard_floor entry {entry!r}: {e}") from None
+    if "+" not in entry:
+        if not entry.strip():
+            raise ValueError("empty hard_floor entry")
+        return None
+    sides = [tuple(w.strip() for w in side.split("|")) for side in entry.lower().split("+")]
+    if len(sides) != 2 or not all(_FLOOR_WORD.fullmatch(w) for side in sides for w in side):
+        raise ValueError(f"hard_floor entry {entry!r}: want `word|word* + word|word*`")
+    return sides[0], sides[1]
+
+
+def _floor_hit(entry: str, plain: str, blob: str, parts: list[str]) -> bool:
+    """Phrase: prose (`_mentions`: a few words may sit between) or an identifier spelling of a
+    phrase made of plain words (`_names`: DropTable, drop_table, apikey); phrases with
+    punctuation (rm -rf, /etc/) match as written only, so "etc." in prose is not "/etc/".
+    Regex: anywhere in the plan. Word pair: both groups in one of `parts` (one text each)."""
+    rule = _compile_floor(entry)
+    if isinstance(rule, re.Pattern):
+        return rule.search(plain) is not None
+    if isinstance(rule, tuple):
+        left, right = rule
+        return any(
+            any(_names(w, part) for w in left) and any(_names(w, part) for w in right)
+            for part in parts
+        )
+    if _mentions(entry, blob):
         return True
-    return re.fullmatch(r"[a-z0-9 ]+", phrase.lower()) is not None and _names(phrase, plain)
+    return re.fullmatch(r"[a-z0-9 ]+", entry.lower()) is not None and _names(entry, plain)
 
 
 def hard_floor(gov: Governance, texts: list[str]) -> list[str]:
-    """D-055: the hard-floor items a plan names ("hard floor: <item> (<phrase>)"). Text the
-    English lists cannot read (letters outside a-z) is on the floor too: fail closed."""
+    """D-055: the hard-floor items a plan names ("hard floor: <item> (<entry>)"). Fails closed:
+    text the English lists cannot read (letters outside a-z) and an item with no entries are on
+    the floor too."""
     plain = _plain("\n".join(texts))
     blob = plain.lower()
+    parts = [_plain(t) for t in texts]
     out: list[str] = []
     if _unreadable(plain):
         out.append("hard floor: letters outside a-z, not checked")
-    for item, phrases in gov.planning.hard_floor.items():
-        hit = next((p for p in phrases if _floor_hit(p, plain, blob)), None)
+    floor = gov.planning.hard_floor
+    for item in HARD_FLOOR_ITEMS:
+        entries = floor.get(item) or []
+        if not entries:
+            out.append(f"hard floor: {item} (not configured)")
+            continue
+        hit = next((e for e in entries if _floor_hit(e, plain, blob, parts)), None)
         if hit is not None:
             out.append(f"hard floor: {item} ({hit})")
     return out

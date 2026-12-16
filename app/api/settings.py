@@ -229,6 +229,8 @@ def save_prompt(
     _key(key)
     try:
         row = prompts.save(db, key, body.text, session["email"])
+    except prompts.PromptConflict as e:
+        raise HTTPException(409, str(e)) from None
     except prompts.PromptError as e:
         db.rollback()
         raise HTTPException(422, str(e)) from None
@@ -243,4 +245,8 @@ def reset_prompt(
 ) -> PromptVersionOut:
     """A new version holding the built-in default; the history is kept."""
     _key(key)
-    return _version_out(db, prompts.reset(db, key, session["email"]))
+    try:
+        row = prompts.reset(db, key, session["email"])
+    except prompts.PromptConflict as e:
+        raise HTTPException(409, str(e)) from None
+    return _version_out(db, row)

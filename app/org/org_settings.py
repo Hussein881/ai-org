@@ -23,7 +23,7 @@ LEVELS: tuple[Level, ...] = ("headless", "risk_gated", "approve_all")
 
 class Autonomy(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    level: Level = "headless"
+    level: Level  # required: a body or stored row without it is invalid, never the loosest level
 
 
 class Budgets(BaseModel):
@@ -75,7 +75,7 @@ def _raw(db: Session, key: str) -> dict[str, object] | None:
 def autonomy(db: Session) -> Autonomy:
     raw = _raw(db, AUTONOMY_KEY)
     if raw is None:
-        return Autonomy()
+        return Autonomy(level="headless")  # D-054 default when the founder never chose
     try:
         return Autonomy.model_validate(raw)
     except ValidationError:

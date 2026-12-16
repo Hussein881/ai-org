@@ -998,7 +998,6 @@ export interface components {
         Autonomy: {
             /**
              * Level
-             * @default headless
              * @enum {string}
              */
             level: "headless" | "risk_gated" | "approve_all";

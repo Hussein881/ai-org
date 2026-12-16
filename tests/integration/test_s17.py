@@ -136,9 +136,10 @@ def test_a_hard_floor_phrase_inside_a_step_also_waits(org):
     assert_founder_path()
 
 
-def test_an_invalid_stored_level_fails_closed_to_approve_all(org):
+@pytest.mark.parametrize("stored", [{"level": "yolo"}, {}])
+def test_an_invalid_stored_level_fails_closed_to_approve_all(org, stored):
     with Session(engine()) as db:
-        db.add(AppSetting(key="autonomy", value={"level": "yolo"}, actor="x"))
+        db.add(AppSetting(key="autonomy", value=stored, actor="x"))
         db.commit()
         assert org_settings.autonomy(db).level == "approve_all"
     plan_with()
@@ -159,6 +160,8 @@ def test_autonomy_api_reads_saves_audits_and_refuses_unknown_levels(org):
         org.put("/api/settings/autonomy", json={"level": "headless", "x": 1}, headers=h).status_code
         == 422
     )
+    # no level is not "the default level" (the loosest one): it is refused
+    assert org.put("/api/settings/autonomy", json={}, headers=h).status_code == 422
     (audit,) = rows(AuditLog, AuditLog.action == "settings.autonomy")
     assert audit.actor == "f@x.io" and audit.detail["after"] == {"level": "risk_gated"}
 
@@ -305,6 +308,22 @@ def test_prompts_api_lists_saves_audits_diffs_and_resets(org):
     assert org.get("/api/prompts/qa/versions/99").status_code == 404
 
 
+def test_two_saves_at_once_give_a_409_not_a_500(org, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    h = _csrf(org)
+
+    def taken(self):  # the other save committed this version number first
+        raise IntegrityError("insert", {}, Exception("uq_prompts_key_version"))
+
+    monkeypatch.setattr(Session, "commit", taken)
+    r = org.put("/api/prompts/qa", json={"text": "Another QA prompt."}, headers=h)
+    assert r.status_code == 409 and "reload" in r.json()["detail"]
+    # reset of an unchanged prompt saves nothing; give it a default that differs from the stored v1
+    monkeypatch.setitem(prompts.DEFAULTS, "qa", "A newer built-in QA prompt.")
+    assert org.post("/api/prompts/qa/reset", headers=h).status_code == 409
+
+
 def test_the_corrections_prompt_says_the_founder_not_he():
     assert " he " not in f" {prompts.DEFAULTS['corrections']} "
     assert "as the founder says" in prompts.DEFAULTS["corrections"]
@@ -330,13 +349,15 @@ def test_an_in_flight_task_keeps_its_prompt_version_and_new_work_gets_the_new_on
         eng.put("/api/prompts/qa", json={"text": "EDITED QA. Reply JSON."}, headers=h).status_code
         == 200
     )
-    eng_run_next(g, cid)  # round 2 (repair): still v1 for the coder; QA's first call also pins
+    eng_run_next(g, cid)  # round 2 (repair): still v1 for the coder and for QA's first call
     r1, r2 = reviews(cid)
     assert r2.verdict == "pass"
-    assert all("EDITED CODER PROMPT" not in c.prompt for c in provs["claude_cli"].calls)
+    calls = [c.prompt for p in provs.values() for c in p.calls]
+    assert all("EDITED CODER PROMPT" not in c and "EDITED QA" not in c for c in calls)
     used = [u.prompt_versions for u in rows(ModelUsage, ModelUsage.task_id == cid)]
     assert used.count({"coder": 1}) == 2  # every coder call recorded v1
-    assert {"qa": 2} in used  # QA's first call on this task came after the edit: current
+    # QA had not run when the prompt was edited: the task keeps what was current at its start
+    assert {"qa": 1} in used and {"qa": 2} not in used
     with Session(engine()) as db:
         assert prompts.resolve(db, "coder", cid).version == 1
         other = db.scalar(select(Task.id).where(Task.id != cid))

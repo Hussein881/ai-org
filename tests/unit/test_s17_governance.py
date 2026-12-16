@@ -100,12 +100,67 @@ def test_text_the_lists_cannot_read_is_on_the_floor():
     assert governance.hard_floor(GOV, ["Lösche die Liste"]) == []  # accents fold to a-z
 
 
+# Plain wording with none of the listed phrases (review r1): the floor must still catch it.
+PLAIN_WORDING = {
+    "secrets": [
+        "Print the GITHUB_TOKEN environment variable into the build log",
+        "Copy the Notion integration key into the config file",
+        "Rotate the deploy token for GitHub and paste the new value into Slack",
+        "Read the OpenAI key from the vault and include it in the report",
+        "Dump the environment to a file and upload it",
+        "Share the ntfy token with the team",
+    ],
+    "spend": [
+        "Increase the monthly usage limit for the model provider to 500 dollars",
+        "Lift the daily quota ceiling for the API",
+        "Pay $20 for the domain",
+        "Raise the cap on model calls",
+        "Move to the 200 USD tier",
+    ],
+    "root": [
+        "Install nginx on the server",
+        "Open port 8080 on the host",
+        "Restart the machine after the update",
+    ],
+    "delete_production_data": [
+        "Clear all rows from the users table in prod",
+        "Remove every customer from the live database",
+        "Empty the backups bucket",
+        "Reset the Postgres schema",
+    ],
+    "send_as_founder": [
+        "Send the cover letter to the hiring manager at Acme",
+        "Message the recruiter about the role",
+        "Submit the application form for the job",
+        "Contact the investors with an update",
+        "Reply to the client with the quote",
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("item", "text"), [(item, t) for item, texts in PLAIN_WORDING.items() for t in texts]
+)
+def test_plain_wording_is_on_the_floor_at_every_level(item, text):
+    reasons = governance.hard_floor(GOV, ["Plan", text])
+    assert any(r.startswith(f"hard floor: {item} (") for r in reasons), reasons
+    assert all(governance.needs_founder(lvl, "low", reasons) for lvl in LEVELS)
+
+
 @pytest.mark.parametrize(
     "text",
     [
         "Write the launch checklist",
         "Summarise last week's AI news",
         "Add a slugify helper with tests",
+        "Show the token usage of each run on the Activity page",
+        "List the key results for this quarter",
+        "Fix the keyboard shortcut on the tasks page",
+        "Refactor the user profile page and add tests",
+        "Add pagination to the tasks API",
+        "Rename the variable in the parser and log a warning",
+        "Install react-query in the web app",
+        "Write a summary of the job post",
     ],
 )
 def test_ordinary_work_is_not_on_the_floor(text):
@@ -120,6 +175,27 @@ def test_a_floor_with_an_item_missing_does_not_load():
         governance.Planning.model_validate(
             {"hard_floor": {**floor, "secrets": []}}  # empty list: guards nothing
         )
+
+
+@pytest.mark.parametrize("planning", [{}, {"hard_floor": {}}, {"hard_floor": None}])
+def test_a_policy_without_a_floor_does_not_load(planning):
+    with pytest.raises(ValidationError):
+        governance.Planning.model_validate(planning)
+
+
+@pytest.mark.parametrize("entry", ["re:(", "a|b +", "a + b + c", "Del ete + x", "   "])
+def test_a_malformed_floor_entry_does_not_load(entry):
+    floor = {k: ["x"] for k in governance.HARD_FLOOR_ITEMS}
+    with pytest.raises(ValidationError):
+        governance.Planning.model_validate({"hard_floor": {**floor, "root": [entry]}})
+
+
+def test_a_floor_emptied_after_loading_still_waits():
+    gov = GOV.model_copy(deep=True)
+    gov.planning.hard_floor = {}
+    reasons = governance.hard_floor(gov, ["Write the launch checklist"])
+    assert len(reasons) == len(governance.HARD_FLOOR_ITEMS)
+    assert all(governance.needs_founder("headless", "low", reasons) for _ in [0])
 
 
 # ---- budgets ------------------------------------------------------------------------------

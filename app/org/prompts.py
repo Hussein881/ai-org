@@ -98,6 +98,10 @@ class PromptError(ValueError):
     pass
 
 
+class PromptConflict(PromptError):
+    """Two saves of one prompt at the same moment: the other one stands."""
+
+
 @dataclass(frozen=True)
 class Resolved:
     key: str
@@ -168,8 +172,33 @@ def pinned_version(db: Session, key: str, task_id: str) -> int | None:
     return None
 
 
+def _at_run_start(db: Session, key: str, task_id: str) -> Resolved | None:
+    """For a task that has started (it has a ledger row) but not used `key` yet: the version of
+    `key` that was current when its first model call was made, so a later edit waits for the
+    next task. None when the task has not started."""
+    started = db.scalar(
+        select(ModelUsage.reserved_at)
+        .where(ModelUsage.task_id == task_id)
+        .order_by(ModelUsage.reserved_at)
+        .limit(1)
+    )
+    if started is None:
+        return None
+    row = db.scalar(
+        select(PromptVersion)
+        .where(PromptVersion.key == key, PromptVersion.created_at <= started)
+        .order_by(PromptVersion.version.desc())
+        .limit(1)
+    )
+    if row is None:  # the key was not seeded yet when the task started: v1, the default
+        return Resolved(key, 1, DEFAULTS[key])
+    return Resolved(key, row.version, row.text)
+
+
 def resolve(db: Session, key: str, task_id: str | None = None) -> Resolved:
-    """The text to send: the task's pinned version, else the current one."""
+    """The text to send. An in-flight task keeps its versions: the one its ledger recorded for
+    `key`, else the one current when the task's first model call was made. A new task gets the
+    current version."""
     _check_key(key)
     if task_id is not None:
         v = pinned_version(db, key, task_id)
@@ -178,6 +207,8 @@ def resolve(db: Session, key: str, task_id: str | None = None) -> Resolved:
             return Resolved(key, row.version, row.text)
         if v == 1:
             return Resolved(key, 1, DEFAULTS[key])  # pinned to the unseeded default
+        if (started := _at_run_start(db, key, task_id)) is not None:
+            return started
     return current(db, key)
 
 
@@ -236,7 +267,11 @@ def _add(db: Session, key: str, text: str, source: str, actor: str) -> PromptVer
             data_class="founder_private",
         )
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # another save took this version number first
+        db.rollback()
+        raise PromptConflict("someone saved this prompt at the same moment: reload") from None
     return row
 
 

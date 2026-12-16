@@ -41,9 +41,13 @@ planning:
   # Who approves a plan follows Settings > Autonomy (D-054): headless (default) approves it at once,
   # risk_gated sends high-risk plans to the Board and the founder, approve_all sends every plan
   # (old D-044). The risk rating below labels the card and drives risk_gated.
-  # Hard floor (D-055): a plan naming any phrase below waits for the Board and the founder at
-  # every level. Phrases match like high_keywords (a few words may sit between the words).
-  # Over-matching costs the founder a click; a missed phrase lets a plan run unattended, so keep
+  # Hard floor (D-055): a plan naming any entry below waits for the Board and the founder at
+  # every level. Three kinds of entry:
+  #   phrase              matches like high_keywords (a few words may sit between the words)
+  #   "a|b* + c|d"        a word from each group in the same text (title, description, ...);
+  #                       a word is whole (plural allowed), `x*` is any word starting with x
+  #   "re:<pattern>"      a regex anywhere in the plan
+  # Over-matching costs the founder a click; a missed entry lets a plan run unattended, so keep
   # these broad. Every item must stay present and non-empty (the loader refuses otherwise).
   hard_floor:
     spend:
@@ -67,6 +71,20 @@ planning:
       - anthropic_api
       - paid api
       - top up
+      - dollar
+      - usd
+      - gbp
+      - price
+      - pricing
+      - cost
+      - quota
+      - usage limit
+      - spending limit
+      - ceiling
+      - billable
+      - re:[$€£¥]\s?\d
+      - re:\b\d[\d,.]*\s?(k|m)?\s?(usd|eur|gbp|dollars?|euros?|pounds?|bucks)\b
+      - increase*|raise*|lift*|remov*|bump*|doubl*|extend*|disabl*|unlock* + limit*|cap|caps|capped|quota*|ceiling*|budget*|allowance*|credit*|tier*
     secrets:
       - secret
       - credential
@@ -85,6 +103,14 @@ planning:
       - keyring
       - /srv/aiorg/secrets
       - recovery code
+      - vault
+      - dotenv
+      - oauth
+      - client id
+      - pat + github|gitlab|token*|personal
+      - token|tokens + github|gitlab|deploy|access|auth|api|bearer|oauth|refresh|personal|secret|session|jwt|env|environment|print*|copy*|past*|rotat*|shar*|leak*|expos*|dump*|echo*|send*|vault|slack|notion|openai|anthropic|google|aws|stripe|ntfy|telegram
+      - key|keys + api|integration|access|secret|private|public|ssh|gpg|pgp|deploy|signing|encryption|license|vault|env|environment|openai|anthropic|notion|github|gitlab|google|aws|stripe|slack|ntfy|telegram|provider|print*|copy*|past*|rotat*|shar*|leak*|expos*|read*|dump*|echo*|send*
+      - env|environment|environ + print*|echo*|dump*|log|logs|expos*|leak*|copy*|past*|cat|read*|send*|shar*|upload*
     root:
       - sudo
       - root
@@ -104,6 +130,12 @@ planning:
       - shutdown
       - crontab
       - kernel
+      - superuser
+      - privileged
+      - privilege escalation
+      - admin rights
+      - sshd
+      - install*|uninstall*|restart*|reboot*|open*|expos*|configur*|harden* + host|hosts|server|servers|machine|vps|port|ports|daemon*|nginx|caddy|tailscale|sshd|ssh|dns|network*|os
     delete_production_data:
       - delete production
       - delete database
@@ -134,6 +166,7 @@ planning:
       - force push
       - push --force
       - push -f
+      - delet*|remov*|drop*|clear*|truncat*|purg*|wipe*|wiping|eras*|destr*|reset*|empty*|emptie*|overwrit*|nuk* + database*|db|dbs|table*|row|rows|record*|data|dataset*|user|users|customer*|account*|backup*|snapshot*|prod|production|live|bucket*|volume*|collection*|schema*|histor*|postgres*|redis|disk*|storage
     send_as_founder:
       - send email
       - send an email
@@ -161,6 +194,8 @@ planning:
       - outreach
       - newsletter
       - announce
+      - cover letter
+      - send*|sent|submit*|email*|mail|mails|mailed|mailing|messag*|forward*|post|posts|posted|posting|publish*|reply|replies|replied|replying|contact*|dm|dms|tweet*|deliver*|invit*|announc*|pitch* + letter*|application*|resume*|cv|recruiter*|hiring|employer*|investor*|client|clients|customer*|press|journalist*|public|external*|someone|anyone|everyone|people|candidate*|vendor*|partner*|company|companies|linkedin|twitter|reddit|discord|slack|whatsapp|telegram|founder*|behalf|inbox|outlook|gmail|lead|leads|prospect*|stranger*|contact*|subscriber*|audience
   escalation_daily_limit: 3
   size_floor_tasks: 6             # this many tasks or more is at least medium risk
   # phrases also match with a few words in between ("delete the production database")
