@@ -9,6 +9,7 @@ transaction under the ownership lock again, the way echo does it.
 
 import hashlib
 import json
+import os
 import re
 import uuid
 from collections.abc import Callable, Sequence
@@ -67,6 +68,7 @@ QA_MAX_TURNS = 30
 QA_TIMEOUT_S = 600.0
 MAX_BACKLOG = 5  # out-of-scope defects filed per code task
 SCOPE_SLACK = 3  # lines around a changed hunk that still count as the change
+MAX_TEST_DEFECTS = 10  # failing tests listed (and fingerprinted) one by one per round
 # the coder's CLI session id is derived from the task id (one session per task, S20)
 _SESSION_NS = uuid.UUID("5d0f3e1a-7c2b-4e8f-9a61-2b3c4d5e6f70")
 UNREADABLE = "the independent review reply was unreadable"
@@ -280,6 +282,19 @@ def _resume_at_qa(db: Session, task: Task, run: Run) -> bool:
     return db.scalar(select(QaReview.id).where(QaReview.run_id == prev.id)) is None
 
 
+def _session_since_retry(db: Session, task: Task) -> bool:
+    """Whether the coder's session belongs to the current attempt: no founder Retry yet, or a
+    round since it ended with a QA review or a question (the two ways a session is kept)."""
+    since = effects.last_retry_at(db, task.id)
+    if since is None:
+        return True
+    review = select(QaReview.id).where(QaReview.task_id == task.id, QaReview.created_at > since)
+    asked = select(Task.id).where(
+        Task.parent_id == task.id, Task.kind == "answer", Task.created_at > since
+    )
+    return db.scalar(review.limit(1)) is not None or db.scalar(asked.limit(1)) is not None
+
+
 def session_id(task_id: str) -> str:
     """The coder's CLI session for this task (the same id every round)."""
     return str(uuid.uuid5(_SESSION_NS, str(uuid.UUID(task_id))))
@@ -354,7 +369,10 @@ def _code(db: Session, task: Task, run: Run, gateway: Gateway, s: Settings) -> N
     resume = _resume_at_qa(db, task, run)
     sid = session_id(task.id)
     # warm repair (S20): resume the session a previous round left; a first round (or a lost
-    # session) starts it under the same id
+    # session) starts it under the same id. A founder Retry starts fresh: a session no round
+    # ended since the Retry (a crash, a cancel) is dropped
+    if not _session_since_retry(db, task):
+        workspace.drop_session(s, task.id)
     warm = workspace.has_session(s, task.id, sid)
     parts, versions = _coder_parts(db, task, warm)
     asked = len(answers(db, task))
@@ -488,11 +506,37 @@ def _failing_tests(output: str) -> list[str]:
     return names or sorted(set(_TRACE_FILE.findall(output)))
 
 
-def _in_scope(d: dict[str, Any], ranges: workspace.Ranges | None) -> bool:
-    """A defect without a file and line can't be placed: it counts as the change's own, and so
-    does every defect when the changed lines are unknown (fail closed)."""
-    file, line = _norm_file(d.get("file")), d.get("line")
-    if ranges is None or not file or not isinstance(line, int):
+def _place(path: Any, files: frozenset[str] | None, roots: Sequence[str] = ()) -> str | None:
+    """QA's path as a file of the reviewed commit, or None when it names none. Only forms QA's
+    tools show are mapped: the checkout's absolute path (`roots`) and git's `a/` `b/` prefixes
+    (a real `a/` or `b/` directory wins). Never a guess by file name."""
+    p = str(path or "").strip()[:1000]
+    if files is None or not p:
+        return None
+    for root in roots:
+        if root and p.startswith(root.rstrip("/") + "/"):
+            p = p[len(root.rstrip("/")) + 1 :]
+            break
+    while p.startswith("./"):
+        p = p[2:]
+    if p in files:
+        return p
+    if p[:2] in ("a/", "b/") and p[2:] in files:
+        return p[2:]
+    return None
+
+
+def _in_scope(
+    d: dict[str, Any], ranges: workspace.Ranges | None, files: frozenset[str] | None
+) -> bool:
+    """Fail closed: a defect counts as the change's own unless it is placed on a file of the
+    reviewed commit (`files`) and a line outside the changed ranges. So a defect without a file
+    or line, a path that names no file (another spelling, cut off), or unknown changed lines or
+    files are all in scope."""
+    file, line = d.get("file"), d.get("line")
+    if ranges is None or files is None or not isinstance(line, int):
+        return True
+    if not isinstance(file, str) or file not in files:
         return True
     return any(lo - SCOPE_SLACK <= line <= hi + SCOPE_SLACK for lo, hi in ranges.get(file, []))
 
@@ -583,10 +627,12 @@ def _review_call(
         ranges = workspace.changed_ranges(s, prior.commit_sha, sha, merge_base=False)
     else:
         ranges = workspace.changed_ranges(s, workspace.MAIN, sha)
+    files = workspace.files_at(s, sha)
     protocol = prompts.resolve(db, "qa", task.id)
     parts = _review_parts(db, task, protocol, mode, scope_diff, tests_out, listed)
     db.rollback()
     with workspace.review_checkout(s, task.id, sha) as repo:
+        roots = (str(repo), os.path.realpath(repo))  # QA's tools show absolute paths
         res = gateway.complete(
             QA,
             TaskRef(task.id, run.id),
@@ -611,13 +657,14 @@ def _review_call(
     for d in (raw if isinstance(raw, list) else [])[:20]:
         if not isinstance(d, dict):
             continue
+        placed = _place(d.get("file"), files, roots)
         item = {
-            "file": _norm_file(d.get("file")),
+            "file": placed if placed is not None else _norm_file(d.get("file")),
             "line": d["line"] if isinstance(d.get("line"), int) else None,
             "issue": str(d.get("issue") or "")[:500],
         }
         item["fp"] = fingerprint(item)
-        if not _in_scope(item, ranges):
+        if not _in_scope(item, ranges, files):
             item["backlog"] = True
         found.append(item)
     not_fixed: list[dict[str, Any]] = []
@@ -706,9 +753,15 @@ def _qa(
         else:
             tests_ok, tests_out = workspace.run_tests(s, sha)
             if not tests_ok:
-                failed = {"issue": "the tests failed", "file": "tests/"}
-                names = _failing_tests(tests_out)
-                defects.append({**failed, "tests": names} if names else failed)
+                # one defect per failing test, so a test that fails again is a repeat even when
+                # the set of failing tests changed
+                names = _failing_tests(tests_out)[:MAX_TEST_DEFECTS]
+                defects.extend(
+                    {"issue": f"the tests failed: {n}"[:300], "file": "tests/", "tests": [n]}
+                    for n in names
+                )
+                if not names:
+                    defects.append({"issue": "the tests failed", "file": "tests/"})
     except workspace.WorkspaceError as e:
         defects.append({"issue": str(e)})
     except GatewayError as e:  # a stop or cancel killed the export or test run

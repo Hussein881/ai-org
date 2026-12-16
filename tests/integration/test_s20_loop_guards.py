@@ -218,7 +218,32 @@ def test_scope_parsing_fails_closed_and_ignores_header_lookalikes():
     assert pipeline._norm_file("./b/x.py") == "b/x.py"  # a real `b/` directory is kept
     assert workspace.parse_ranges(b'--- a/x\n+++ "b/we\\tird"\n@@ -1 +1 @@\n-a\n+b\n') is None
     assert workspace.parse_ranges(b"--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n-a\n") is None  # cut off
-    assert pipeline._in_scope({"file": "x.py", "line": 500, "issue": "i"}, None)  # unknown: in
+    files = frozenset({"x.py"})
+    far = {"file": "x.py", "line": 500, "issue": "i"}
+    assert pipeline._in_scope(far, None, files)  # unknown changed lines: in
+    assert pipeline._in_scope(far, {"x.py": [(1, 2)]}, None)  # unknown files: in
+    assert not pipeline._in_scope(far, {"x.py": [(1, 2)]}, files)  # placed, far away: backlog
+
+
+def test_qa_paths_are_placed_on_the_commit_files_or_count_as_in_scope():
+    """Class: the scope check must fail closed on any path spelling it can't place."""
+    files = frozenset({"toy/slug.py", "b/real.py", "README"})
+    root = "/srv/x/aiorg-review-abc/repo"
+    place = pipeline._place
+    assert place("toy/slug.py", files, (root,)) == "toy/slug.py"
+    assert place("./toy/slug.py", files, (root,)) == "toy/slug.py"
+    assert place("b/toy/slug.py", files, (root,)) == "toy/slug.py"  # git diff's prefix
+    assert place("a/toy/slug.py", files, (root,)) == "toy/slug.py"
+    assert place(f"{root}/toy/slug.py", files, (root,)) == "toy/slug.py"  # QA's tools
+    assert place("b/real.py", files, (root,)) == "b/real.py"  # a real `b/` dir wins
+    # never a guess: another directory, a file name alone, a cut-off path, another root
+    for raw in ("lib/toy/slug.py", "slug.py", "/elsewhere/toy/slug.py", "toy/slug.p", ""):
+        assert place(raw, files, (root,)) is None
+    assert place("toy/slug.py", None, (root,)) is None  # files unknown
+    ranges = {"toy/slug.py": [(1, 5)]}
+    for raw in ("x" * 250 + "/toy/slug.py", "lib/toy/slug.py", "/elsewhere/README"):
+        d = {"file": pipeline._norm_file(raw), "line": 900, "issue": "i"}
+        assert pipeline._in_scope(d, ranges, files)  # unplaced: the change's own
 
 
 def test_changed_ranges_come_from_git_and_cover_files_the_patch_cannot_place(eng):  # noqa: F811
@@ -234,7 +259,71 @@ def test_changed_ranges_come_from_git_and_cover_files_the_patch_cannot_place(eng
     sha = workspace.export_head(s, tid)
     got = workspace.changed_ranges(s, workspace.MAIN, sha)
     assert got == {"blob.bin": [(1, workspace.WHOLE_FILE)], "my notes.py": [(1, 2)]}
-    assert pipeline._in_scope({"file": "blob.bin", "line": 99, "issue": "i"}, got)
+    files = workspace.files_at(s, sha)
+    assert files is not None and {"blob.bin", "my notes.py"} <= files
+    assert pipeline._in_scope({"file": "blob.bin", "line": 99, "issue": "i"}, got, files)
+    assert workspace.files_at(s, "0" * 40) is None  # unknown commit: unknown files
+
+
+def test_a_defect_on_a_changed_line_fails_however_qa_spells_the_path(eng):  # noqa: F811
+    """Class (review R1 D1): QA writes `b/x`, `a/x`, the checkout's absolute path or an
+    over-long path for a line the change made. None of them may move it to the backlog; a
+    real file outside the change, spelled with a prefix, still goes there."""
+
+    def spelled(form):
+        def reply(req):
+            path = {
+                "b": "b/toy/slug.py",
+                "a": "a/toy/slug.py",
+                "abs": f"{req.workspace.path}/toy/slug.py",
+                "long": "d/" * 120 + "toy/slug.py",
+            }[form]
+            body = {
+                "verdict": "fail",
+                "defects": [
+                    {"file": path, "line": 2, "issue": "no unicode handling"},
+                    {"file": "b/README.md", "line": 1, "issue": "typo in the title"},
+                ],
+            }
+            return ProviderResponse(text=json.dumps(body))
+
+        return reply
+
+    for form in ("b", "a", "abs", "long"):
+        g, provs = scripted(code=[good], qa=[spelled(form)])
+        _, cid = dispatch(g)
+        run_next(g, cid)
+        (r1,) = reviews(cid)
+        assert r1.verdict == "fail", form
+        failing = [d for d in r1.defects if not d.get("backlog")]
+        assert len(failing) == 1 and failing[0]["issue"] == "no unicode handling", form
+        if form != "long":
+            assert failing[0]["file"] == "toy/slug.py", form  # canonical: one fingerprint
+        (filed,) = (d for d in r1.defects if d.get("backlog"))
+        assert filed["file"] == "README.md", form
+        assert get(Task, cid).status == "ready", form
+
+
+def test_a_test_that_fails_again_escalates_even_when_others_stopped_failing(eng):  # noqa: F811
+    """Class (review R1 D2): failing tests are fingerprinted one by one."""
+    two = "import unittest\nclass T(unittest.TestCase):\n"
+    two += "    def test_a(self):\n        self.fail()\n"
+    one = two + "    def test_b(self):\n        pass\n"
+    two += "    def test_b(self):\n        self.fail()\n"
+
+    def red(body, msg):
+        return lambda req: _commit(req, {"tests/test_red.py": body}, msg)
+
+    g, provs = scripted(code=[red(two, "Two red"), red(one, "One red")], qa=[])
+    _, cid = dispatch(g)
+    run_next(g, cid)
+    run_next(g, cid)
+    r1, r2 = reviews(cid)
+    assert len([d for d in r1.defects if d.get("tests")]) == 2
+    (again,) = (d for d in r2.defects if d.get("tests"))
+    assert "test_a" in again["issue"] and again["fp"] in {d["fp"] for d in r1.defects}
+    assert get(Task, cid).status == "failed_qa" and len(stop_alerts()) == 1
+    assert qa_calls(provs) == []  # red cheap checks never reach QA
 
 
 # ---- acceptance: a QA tool denial is audited -----------------------------------------------------
@@ -284,6 +373,26 @@ def test_the_repair_round_resumes_the_coder_session_and_it_ends_with_the_task(en
     assert "QA rejected your previous attempt (round 1)" in c2.prompt
     assert get(Task, cid).status == "completed"
     assert not sessions.exists()  # dropped with the task
+
+
+def test_a_founder_retry_starts_a_fresh_coder_session(eng):  # noqa: F811
+    """Class (review R1 D3): a session no round ended since the last Retry (a crash, a cancel,
+    failed_execution) is dropped, never resumed."""
+    g, provs = scripted(code=[good], qa=[qa_reply("pass")])
+    _, cid = dispatch(g)
+    s, sid = get_settings(), pipeline.session_id(cid)
+    stale = workspace.session_dir(s, cid) / "-clone"
+    stale.mkdir()
+    (stale / f"{sid}.jsonl").write_text("{}\n")
+    assert workspace.has_session(s, cid, sid)
+    with Session(engine()) as db:
+        db.add(AuditLog(actor="founder", action="task.retry", task_id=cid, detail={}))
+        db.commit()
+    run_next(g, cid)
+    (c1,) = coder_calls(provs)
+    assert c1.workspace.resume is False  # fresh, under the same id
+    assert "Task card from the Engineering Director" in c1.prompt
+    assert get(Task, cid).status == "completed"
 
 
 # ---- acceptance: an approved plan step starts the coding pipeline (F1) -------------------------

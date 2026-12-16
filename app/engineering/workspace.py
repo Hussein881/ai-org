@@ -246,6 +246,16 @@ def run_tests(s: Settings, sha: str) -> tuple[bool, str]:
     raise AssertionError("unreachable: the test step always returns")  # pragma: no cover
 
 
+def files_at(s: Settings, sha: str) -> frozenset[str] | None:
+    """Every file path in commit `sha` (trusted repository). None = unknown: callers then treat
+    every defect as in scope (fail closed)."""
+    try:
+        out = git(["ls-tree", "-r", "--name-only", "-z", sha], toy_repo(s))
+    except WorkspaceError:
+        return None
+    return frozenset(n.decode("utf-8", errors="replace") for n in out.split(b"\0") if n)
+
+
 def tree_of(s: Settings, sha: str) -> str:
     return git(["rev-parse", f"{sha}^{{tree}}"], toy_repo(s)).decode().strip()
 
