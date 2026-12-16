@@ -73,6 +73,8 @@ function Decide({ approval }: { approval: Approval }) {
   const reviewed = plan ? REVIEWED.includes(plan.board_verdict ?? '') : true
   const approveText = plan
     ? `Its ${tasks} will be released to run.`
+    : approval.kind === 'lesson'
+    ? 'This line is added to what the coder and QA read before working in this repository.'
     : approval.department_id
       ? 'Its role cards are added to the org chart and you get a build slice to paste. The department stays inactive and cannot run until that slice ships.'
     : approval.constitution_line
@@ -178,7 +180,7 @@ function ProposalCard({ approval }: { approval: Approval }) {
         <header className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <Badge className="bg-status-founder/15 text-foreground">
-              {approval.department_id ? 'New department or project' : approval.review_id ? 'Weekly review proposal' : 'From your correction'}
+              {approval.kind === 'lesson' ? 'Coder lesson' : approval.department_id ? 'New department or project' : approval.review_id ? 'Weekly review proposal' : 'From your correction'}
             </Badge>
             {approval.policy && <Badge variant="outline">changes the {approval.policy} policy</Badge>}
             <time dateTime={approval.created_at} title={exact(approval.created_at)} className="ml-auto text-xs text-muted-foreground">

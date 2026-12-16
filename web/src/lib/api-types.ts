@@ -1006,6 +1006,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/usage/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Context
+         * @description S22: what the prompts of the last week were made of.
+         */
+        get: operations["context_api_usage_context_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/usage/cos": {
         parameters: {
             query?: never;
@@ -1470,6 +1490,26 @@ export interface components {
             source: string;
             /** Version */
             version: number;
+        };
+        /** ContextOut */
+        ContextOut: {
+            /** Cache Hit Pct */
+            cache_hit_pct: number | null;
+            /** Calibration */
+            calibration: number | null;
+            /** Calibration Calls */
+            calibration_calls: number;
+            /** Days */
+            days: number;
+            /** Roles */
+            roles: components["schemas"]["RoleContext"][];
+        };
+        /** Contributor */
+        Contributor: {
+            /** Kind */
+            kind: string;
+            /** Tokens */
+            tokens: number;
         };
         /** CorrectionIn */
         CorrectionIn: {
@@ -2479,6 +2519,19 @@ export interface components {
             waiting?: ("quota" | "approval" | "question" | "sandbox" | "retry") | null;
             /** Waiting Until */
             waiting_until?: string | null;
+        };
+        /** RoleContext */
+        RoleContext: {
+            /** Avg Prompt Tokens */
+            avg_prompt_tokens: number;
+            /** Cache Hit Pct */
+            cache_hit_pct: number | null;
+            /** Calls */
+            calls: number;
+            /** Role */
+            role: string;
+            /** Top */
+            top: components["schemas"]["Contributor"][];
         };
         /** RoleDetail */
         RoleDetail: {
@@ -4626,6 +4679,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageOut"];
+                };
+            };
+        };
+    };
+    context_api_usage_context_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextOut"];
                 };
             };
         };

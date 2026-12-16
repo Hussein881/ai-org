@@ -171,5 +171,17 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - Package-index egress (install step) is a possible data channel, but the install sandbox sees only the task's checkout and
   cache; the coder sandbox already has unfiltered internet (D-050 residual).
 
+## S22 accepted lows (D-043, 2026-12-16; Claude reviewer r1 PASS_WITH_NOTES)
+- The 40% repair-prompt target is missed on whole prompts (1% red tests, 16% QA rejected): the Constitution is ~80% and goes
+  in every call (D-023). Prompt caching lowers its price on `anthropic_api` only.
+- Estimator "tuning" is a display-only real/estimated factor on Usage > Context (`app/api/usage.py`); `len//3` still drives
+  the prompt cap (deliberate: tuning it down would loosen a gate).
+- `app/engineering/lessons.py`: no unique constraint on (repo, fingerprint); two reviews failing at once can add duplicate
+  lesson rows in Approvals (prompts are unaffected, `active()` dedups). Fix: unique index.
+- `app/engineering/lessons.py`: the fallback defect "the reviewer rejected the change" (pipeline.py) can become a useless
+  lesson after 3 reviews, auto-added in headless mode. Fix: skip the fallback fingerprint.
+- `app/engineering/context_pack.py`: default-branch file names (charset-limited) reach the system prompt unwrapped, for the
+  coder and QA. Only merged content is mapped, the same trust as the repo's CLAUDE.md.
+
 ## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.

@@ -126,7 +126,8 @@ def test_pr_repo_pushes_the_branch_and_opens_a_pr_never_merging(remote, monkeypa
 
     pass_in_two_rounds(g_, code.id)
     ws = coder_calls(provs)[0].workspace
-    assert ws.append_system_prompt.strip() == GUIDE  # the repo's CLAUDE.md, default branch
+    # the repo's CLAUDE.md (default branch) first, then the generated map (S22)
+    assert ws.append_system_prompt.startswith(f"{GUIDE}\n\n## Repository map")
     assert f"Bash({TEST_CMD}:*)" in ws.allowed_tools
     # the coder's clone holds the default branch only: no other branch is reachable
     clone = workspace.path_for(get_settings(), code.id)

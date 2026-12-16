@@ -23,13 +23,11 @@ Pick the lowest tier that honestly fits. When unsure between two, pick the highe
 | Review | none (deterministic checks only) | `/review-slice` (Claude `reviewer`) once at slice end | `/review-slice` (Claude `reviewer`) once at slice end |
 | Repair rounds | 1 | 2 (verify rounds, see below) | 2 (verify rounds, see below) |
 
-**Test budget (D-047/D-049, founder 2026-12-15).** The full suites (pytest via `bash scripts/test-db.sh -q -n 4`, ~7 min; Playwright ~6 min) run **exactly once per slice, right before merge** (after the review passes, on the final commit); if that run fails, fix, run the failing tests plus the targeted tests, then the full suite once more. Everything else (building, review fixes) runs only the tests for the changed files plus the class tests. Playwright runs only if `web/` or an API route changed. Never re-run a suite to "double-check" a green run.
+**Test budget (D-047, D-049).** The full suites (pytest via `bash scripts/test-db.sh -q -n 4`, ~7 min; Playwright ~6 min) run **exactly once per slice, right before merge** (after the review passes, on the final commit); if that run fails, fix, run the failing tests plus the targeted tests, then the full suite once more. Everything else (building, review fixes) runs only the tests for the changed files plus the class tests. Playwright runs only if `web/` or an API route changed. Never re-run a suite to "double-check" a green run.
 
 **Review budget (D-047).** Round 1 reviews the whole slice diff. Rounds 2 and 3 are **verify rounds**: the reviewer checks that each listed defect is fixed by class and reviews only the repair diff; new findings outside the repair diff are not raised. A defect in code the slice did not change is **pre-existing**: it goes to `plans/post-implementation-checks.md` (serious ones also as a `[ ]` task under S13), never blocks this slice. Maximum 3 review rounds per slice, then D-043.
 
 Skills: use the ones listed on the slice's `Skills:` line (IDs in SETUP §3). Always: `systematic-debugging` when a test fails; `verification-before-completion` before printing `SLICE_DONE`.
-
-**D-042 extra repair rounds:** superseded by D-047 (max 3 review rounds).
 
 **D-043 when repair rounds run out:** classify each open review defect. **Serious** = could save or change wrong data, a security/secrets/auth/sandbox weakness, spending money, sending anything on the founder's behalf, a failing test, or a broken acceptance criterion. **Low** = everything else (edge cases, wording, polish). If all are low: merge, set `[x]`, list each defect under "Accepted residual risks (D-043)" in the slice record with severity and why, add it to `plans/post-implementation-checks.md`, then `SLICE_DONE`. If any is serious: `BLOCKED`. Never relabel a serious defect as low to merge, and never weaken a test or the review.
 
@@ -44,7 +42,7 @@ Skills: use the ones listed on the slice's `Skills:` line (IDs in SETUP §3). Al
 - Use the `context7` plugin for current library docs instead of guessing APIs.
 
 ## Independent review
-- At the end of a T1/T2 slice, run `/review-slice` (see `.claude/commands/review-slice.md`). It launches the `reviewer` subagent (Claude opus) in fresh context with only an input file (acceptance criteria, test summary, changed files): it reads the diff and **tests** each claim with targeted tests and probes. Codex is not used for review or testing (D-048, founder 2026-12-15). The record names the reviewer as "Claude Opus 5.5, fresh-context subagent".
+- At the end of a T1/T2 slice, run `/review-slice` (see `.claude/commands/review-slice.md`). It launches the `reviewer` subagent (Claude opus) in fresh context with only an input file (acceptance criteria, test summary, changed files): it reads the diff and **tests** each claim with targeted tests and probes. Codex is not used for review or testing (D-048). The record names the reviewer as "Claude Opus 5.5, fresh-context subagent".
 - Never describe self-review as independent review. If no independent review ran, the slice record says so and the slice can't be `[x]`.
 
 ## Engineering rules

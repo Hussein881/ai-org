@@ -1,5 +1,5 @@
 """S21 chunk D: Settings > Repositories API, a task's repository, the result on the task page, and
-`aiorgctl import-slices` on today's docs/TASKS.md."""
+`aiorgctl import-slices` on a frozen copy of TASKS.md (the live one changes as slices close)."""
 
 from pathlib import Path
 
@@ -15,7 +15,7 @@ from app.ops.deploy import AI_ORG_ID
 from app.org.seed import seed_roles
 from tests.integration.test_api import _csrf
 
-TASKS_MD = Path(__file__).resolve().parents[2] / "docs" / "TASKS.md"
+TASKS_MD = Path(__file__).resolve().parents[1] / "fixtures" / "tasks_snapshot.md"
 
 NEW = {
     "name": "site",

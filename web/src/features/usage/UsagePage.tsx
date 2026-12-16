@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, type CosEffectiveness } from '@/lib/api'
+import { ContextCard } from './ContextCard'
 import { Detail } from './FuelGauges'
 
 type Outcomes = CosEffectiveness['changed_outcomes']
@@ -121,6 +122,7 @@ export function UsagePage() {
         {cos.isPending && <Skeleton className="h-48 w-full" aria-label="Loading Chief of Staff effectiveness" />}
         {cos.isError && <Failed what="Chief of Staff effectiveness" message={cos.error.message} retry={() => void cos.refetch()} />}
         {cos.data && <CosCard m={cos.data} />}
+        <ContextCard />
         <section aria-label="Model quota" className="space-y-2">
           <h2 className="text-sm font-medium">Model quota</h2>
           {fuel.isPending && <Skeleton className="h-32 w-full" aria-label="Loading model quota" />}

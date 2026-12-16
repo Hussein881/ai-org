@@ -243,6 +243,8 @@ class ClaudeCli:
             _int_or_none(usage.get("input_tokens")),
             _int_or_none(usage.get("output_tokens")),
             _denials(data),
+            _int_or_none(usage.get("cache_read_input_tokens")),
+            _int_or_none(usage.get("cache_creation_input_tokens")),
         )
 
 
@@ -371,10 +373,17 @@ class AnthropicApi(_Http):
         return {"x-api-key": key, "anthropic-version": "2023-06-01"}
 
     def build(self, req: ProviderRequest) -> tuple[str, dict[str, str], dict[str, Any]]:
+        content: str | list[dict[str, Any]] = req.prompt
+        n = req.cache_prefix_len
+        if 0 < n < len(req.prompt):  # S22: cache up to the end of the stable prefix
+            content = [
+                {"type": "text", "text": req.prompt[:n], "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": req.prompt[n:]},
+            ]
         body = {
             "model": req.model,
             "max_tokens": req.max_output_tokens,
-            "messages": [{"role": "user", "content": req.prompt}],
+            "messages": [{"role": "user", "content": content}],
         }
         return "https://api.anthropic.com/v1/messages", {}, body
 
@@ -382,7 +391,11 @@ class AnthropicApi(_Http):
         text = "".join(b["text"] for b in data["content"] if b.get("type") == "text")
         u = data.get("usage") or {}
         return ProviderResponse(
-            text, _int_or_none(u.get("input_tokens")), _int_or_none(u.get("output_tokens"))
+            text,
+            _int_or_none(u.get("input_tokens")),
+            _int_or_none(u.get("output_tokens")),
+            cache_read_tokens=_int_or_none(u.get("cache_read_input_tokens")),
+            cache_write_tokens=_int_or_none(u.get("cache_creation_input_tokens")),
         )
 
 

@@ -66,15 +66,20 @@ class ProviderRequest:
     workspace: Workspace | None = None
     # S18: called with a `steps.Step` for each tool use as a CLI streams it (from its reader thread)
     on_step: Callable[[Any], None] | None = None
+    # S22: the first N characters of `prompt` are the stable prefix (constitution, role card,
+    # policy) a provider with prompt caching may cache; 0 = no prefix
+    cache_prefix_len: int = 0
 
 
 @dataclass(frozen=True)
 class ProviderResponse:
     text: str
-    input_tokens: int | None = None
+    input_tokens: int | None = None  # uncached input only when the cache fields are set
     output_tokens: int | None = None
     # tool names the CLI refused under the allowlist (names only, never their inputs; S20)
     denials: tuple[str, ...] = ()
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
 
 
 @dataclass(frozen=True)
