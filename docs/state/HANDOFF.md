@@ -1,24 +1,19 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Active: Phase G (headless), S17 IN PROGRESS (checkpoint 2, branch `slice/S17-settings-autonomy`).
+## Active: Phase G (headless), S17 done 2026-12-16 (merged to main, not deployed). Next slice: S18.
 - Founder approved the headless plan (`docs/state/plans/headless-plan.md`; D-054, D-055). Run slices in order;
   each reads only its own section + the plan section it names. Do not redeploy inside a slice (supervisor deploys the batch).
-- This file is an uncommitted copy on main: run `git checkout -- docs/state/HANDOFF.md` then
-  `git checkout slice/S17-settings-autonomy` (the branch holds the same text, committed).
-- S17: all code + tests are written and committed (plan steps 1-7). Read `docs/state/slices/S17.md` first.
-  Next session, in order:
-  1. `/review-slice` round 1 (T2, Claude reviewer, whole diff `main...slice/S17-settings-autonomy`).
-     Acceptance: TASKS.md S17. Test summary: in S17.md "Test runs (session 2)".
-  2. Repairs (max 2 verify rounds, D-047), targeted tests only.
-  3. Full pytest once (`bash scripts/test-db.sh -q -n 4`), full Playwright once
-     (`bash scripts/e2e-stack.sh test`; web/ changed). Then merge to main, record, `[x]`.
+- S17 (record slices/S17.md): Settings tabs Autonomy/Budgets/Prompts; default level headless. Hard floor = CEO-declared
+  `hard_floor` items in the plan JSON OR word matches in governance.yaml (phrases, `a|b + c|d` pairs, `re:`, `=word`);
+  an undeclared plan waits. Prompts are versioned (`prompts` table, migration 0011); a task keeps the versions current at
+  its first model call. Accepted lows (over-match costs clicks) in plans/post-implementation-checks.md.
+- Deploying S16+S17 needs: migration 0011, worker restart (CLI watch + prompt seed). Lesson: a word list can't close a
+  natural-language gate; pair it with a declared field that fails closed when missing.
 - Docker builds fail DNS inside compose (host DNS works). For e2e after a web/ or app/ change:
-  `docker build --network host -t aiorg-e2e-api .` then `bash scripts/e2e-stack.sh up --no-build`.
-  The e2e stack is currently UP (built from commit 6026599).
-- S16 merged to main (not deployed). Worker only watches CLI sign-in after a restart.
-- Flaky under `-n 4`: `tests/unit/test_sandbox.py::test_coder_network_cannot_reach_host_loopback`.
+  `docker build --network host -t aiorg-e2e-api .` then `bash scripts/e2e-stack.sh up --no-build`. Stack UP (9dc5e86).
+- Flaky under `-n 4`: `tests/unit/test_sandbox.py::test_coder_network_cannot_reach_host_loopback` (seen again in S17).
 
-## State 2026-12-16: S00 to S15 done and DEPLOYED; S16 merged, not deployed.
+## State 2026-12-16: S00 to S15 done and DEPLOYED; S16 + S17 merged, not deployed.
 - Live: everything on main up to S15; DB at migration 0010 (S17 adds 0011); worker runs main.
 - Run history wiped 2026-12-16 02:19 UTC after backup `20261216T021919Z`.
 - Project verdict PARTIAL (docs/FINAL_REPORT.md).
