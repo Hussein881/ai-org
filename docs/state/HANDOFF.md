@@ -1,10 +1,10 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
 ## Next: S21 IN PROGRESS (`[~]`) on branch `slice/S21-real-repos` (checkout it; never restart the worker from it).
-- Sessions 1-3: chunks A-C backend. Session 4: C-web + D (repos API + Settings > Repositories, repo picker,
-  PR link/merged commit, `aiorgctl import-slices`, auto-deploy switch, Health "Last deploy"; commit c4a399d).
-  Only E remains: `docs/state/slices/S21.md` "Remaining" (live smoke, review, full suites once, merge). Don't re-plan.
-  The e2e stack is up on the S21 image (rebuilt this session).
+- Sessions 1-4: chunks A-D done. Session 5: E live smoke passes (2 live tests; fixed sandbox toolchain, proxy
+  IPv4 fallback, no nested bwrap). Review R1 = FAIL (2 serious, 7 low): `artifacts/review/S21-review1.txt`.
+  Next: repair round 1 by class, then verify round 2, per `docs/state/slices/S21.md` "Remaining". Don't re-plan.
+  Live smoke: `bash scripts/test-db.sh -m live tests/integration/test_s21_live.py -q -s` (uses CLI quota).
 
 ## S20 DONE 2026-12-16, merged to main, not deployed (record slices/S20.md).
 - S20: cheap checks before QA, QA on claude_cli read-only (no test tool), verify rounds, fingerprints (repeat → failed_qa +
