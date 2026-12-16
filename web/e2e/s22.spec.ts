@@ -41,7 +41,7 @@ test('S22: Usage shows prompt sizes and cache hit rate per role', async ({ page 
     }),
   )
   await login(page)
-  await nav(page, 'Usage')
+  await nav(page, info, 'Usage')
 
   const card = page.getByRole('region', { name: 'Context' })
   await expect(card).toContainText('Cache hit rate: 71%')
