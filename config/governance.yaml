@@ -38,8 +38,124 @@ comm_matrix:
 
 planning:
   max_tasks: 10
-  # There is no approval threshold to set: every CEO plan gets a Board review and then needs the
-  # founder's approval (D-044). The risk rating below only labels the card.
+  # Who approves a plan follows Settings > Autonomy (D-054): headless (default) approves it at once,
+  # risk_gated sends high-risk plans to the Board and the founder, approve_all sends every plan
+  # (old D-044). The risk rating below labels the card and drives risk_gated.
+  # Hard floor (D-055): a plan naming any phrase below waits for the Board and the founder at
+  # every level. Phrases match like high_keywords (a few words may sit between the words).
+  # Over-matching costs the founder a click; a missed phrase lets a plan run unattended, so keep
+  # these broad. Every item must stay present and non-empty (the loader refuses otherwise).
+  hard_floor:
+    spend:
+      - spend
+      - payment
+      - pay for
+      - purchase
+      - buy
+      - wire transfer
+      - invoice
+      - billing
+      - credit card
+      - subscribe
+      - subscription
+      - upgrade plan
+      - hard cap
+      - spend cap
+      - budget cap
+      - raise the cap
+      - max_usd
+      - anthropic_api
+      - paid api
+      - top up
+    secrets:
+      - secret
+      - credential
+      - password
+      - passphrase
+      - api key
+      - api_key
+      - apikey
+      - private key
+      - ssh key
+      - access token
+      - auth token
+      - api token
+      - bearer
+      - .env
+      - keyring
+      - /srv/aiorg/secrets
+      - recovery code
+    root:
+      - sudo
+      - root
+      - systemctl
+      - systemd
+      - apt install
+      - apt-get
+      - dpkg
+      - chmod
+      - chown
+      - /etc/
+      - ufw
+      - iptables
+      - nftables
+      - firewall
+      - reboot
+      - shutdown
+      - crontab
+      - kernel
+    delete_production_data:
+      - delete production
+      - delete database
+      - delete table
+      - delete data
+      - delete backup
+      - delete record
+      - delete rows
+      - delete user
+      - remove production
+      - remove database
+      - remove backup
+      - drop production
+      - drop database
+      - drop table
+      - drop column
+      - truncate
+      - purge
+      - wipe
+      - erase
+      - destroy
+      - rm -rf
+      - prune
+      - reset the database
+      - force push
+    send_as_founder:
+      - send email
+      - send an email
+      - send mail
+      - send message
+      - send a message
+      - send a reply
+      - send dm
+      - email to
+      - email the
+      - reply to
+      - post to
+      - post on
+      - publish
+      - tweet
+      - linkedin
+      - on behalf of
+      - in my name
+      - under my name
+      - founder's name
+      - as the founder
+      - apply to
+      - apply for
+      - submit application
+      - outreach
+      - newsletter
+      - announce
   escalation_daily_limit: 3
   size_floor_tasks: 6             # this many tasks or more is at least medium risk
   # phrases also match with a few words in between ("delete the production database")

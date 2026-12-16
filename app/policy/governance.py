@@ -11,9 +11,10 @@ from functools import lru_cache
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 RISKS = ("low", "medium", "high")
+HARD_FLOOR_ITEMS = ("spend", "secrets", "root", "delete_production_data", "send_as_founder")
 
 
 class Rule(BaseModel):
@@ -35,6 +36,18 @@ class Planning(BaseModel):
     medium_keywords: list[str] = []
     # naming one of these is high risk, whatever is to be done with it (spellings: see `_names`)
     security_topics: list[str] = []
+    # D-055 hard floor: a plan naming any of these waits for the founder at every autonomy level.
+    # category -> phrases (matched like high_keywords)
+    hard_floor: dict[str, list[str]] = {}
+
+    @model_validator(mode="after")
+    def _whole_floor(self) -> "Planning":
+        """A floor with an item missing or empty would silently stop guarding it."""
+        if self.hard_floor and (
+            set(self.hard_floor) != set(HARD_FLOOR_ITEMS) or not all(self.hard_floor.values())
+        ):
+            raise ValueError(f"hard_floor needs non-empty lists for exactly {HARD_FLOOR_ITEMS}")
+        return self
 
 
 class Governance(BaseModel):
@@ -217,6 +230,30 @@ def floor_risk(
         risk = max_risk(risk, "medium")
         reasons.append("major change")
     return Floor(risk, reasons[:12])
+
+
+def hard_floor(gov: Governance, texts: list[str]) -> list[str]:
+    """D-055: the hard-floor items a plan names ("hard floor: <item> (<phrase>)"). Text the
+    English lists cannot read (letters outside a-z) is on the floor too: fail closed."""
+    plain = _plain("\n".join(texts))
+    blob = plain.lower()
+    out: list[str] = []
+    if _unreadable(plain):
+        out.append("hard floor: letters outside a-z, not checked")
+    for item, phrases in gov.planning.hard_floor.items():
+        hit = next((p for p in phrases if _mentions(p, blob)), None)
+        if hit is not None:
+            out.append(f"hard floor: {item} ({hit})")
+    return out
+
+
+def needs_founder(level: str, risk: str | None, floor: list[str]) -> bool:
+    """D-054/D-055: does a plan wait for the Board and the founder? Anything unknown waits."""
+    if floor or level not in ("headless", "risk_gated"):
+        return True
+    if level == "risk_gated":
+        return risk_rank(risk) >= risk_rank("high")
+    return False
 
 
 def mentions(keyword: str, text: str) -> bool:

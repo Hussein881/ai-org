@@ -21,7 +21,7 @@ from app.db.models import Alert, Approval, AuditLog, Plan, Role, RoleVersion, Ta
 from app.gateway.redact import redact_json, redact_text
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import DataClass, PromptPart, check_class, max_class, utcnow
-from app.org import policies
+from app.org import org_settings, policies
 from app.org.alerts import raise_alert
 from app.policy import chain, governance
 
@@ -395,6 +395,10 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
     )
     if change_why:
         floor.reasons.append(change_why)
+    # D-054/D-055: the founder's autonomy setting, read now; the hard floor waits at every level
+    level = org_settings.autonomy(db).level
+    hard = governance.hard_floor(gov, texts)
+    to_founder = governance.needs_founder(level, floor.risk, hard)
     summary = redact_text(out.summary)
     cards: list[dict[str, Any]] = [
         {
@@ -415,10 +419,11 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
         ceo_risk=out.risk,
         risk=floor.risk,
         change=change,
-        risk_reasons=floor.reasons,
+        risk_reasons=(hard + floor.reasons)[:16],
         ceo_model=model,
         policy_hash=gov.sha256,
         data_class=cls,
+        approval_mode="founder" if to_founder else level,
     )
     db.add(plan)
     db.flush()
@@ -450,9 +455,25 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
         change=plan.change,
         ceo_change=out.change,
         policies=policies.cited(db),
+        autonomy=level,
+        hard_floor=hard,
     )
-    # D-044: every plan goes to the Board and then to the founder. No setting, rating or verdict
-    # skips either step: `decide` is the only place a plan's steps are released.
+    if not to_founder:
+        # headless, or risk_gated below high risk, and nothing on the hard floor: approved now,
+        # with no Board task and no Approval row. Only this branch and `decide` release steps.
+        released = _approve(db, plan, f"autonomy:{level}")
+        plan.decided_at = utcnow()
+        _audit(db, "system", "plan.auto_approved", task.id, plan=plan.id, level=level, n=released)
+        tasks.emit(
+            db,
+            "plan.auto_approved",
+            "system",
+            task_id=task.id,
+            payload={"plan_id": plan.id, "level": level},
+        )
+        return plan
+    # the founder path (approve_all = old D-044, high risk under risk_gated, any hard-floor item):
+    # the plan goes to the Board and then to the founder; `decide` releases its steps
     review = tasks.create_task(
         db,
         title=redact_text(f"Board review: {task.title}")[:200],  # redact, then cut

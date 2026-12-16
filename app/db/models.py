@@ -158,6 +158,8 @@ class Plan(_Row, Base):
     board_model: Mapped[str | None] = mapped_column(String(80), nullable=True)
     policy_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # S17: founder (Board + founder decide) | headless | risk_gated (approved without the founder)
+    approval_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
 class TaskDependency(Base):
@@ -257,6 +259,21 @@ class ModelUsage(_Row, Base):
     error_kind: Mapped[str | None] = mapped_column(String(64), nullable=True)
     reserved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # S17: {prompt key: version} of the prompts-as-data texts this call used
+    prompt_versions: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
+
+
+class PromptVersion(_Row, Base):
+    """S17: a versioned instruction text (prompts as data). Version 1 is the built-in default."""
+
+    __tablename__ = "prompts"
+    __table_args__ = (UniqueConstraint("key", "version"),)
+    key: Mapped[str] = mapped_column(String(48))
+    version: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(16))  # default | founder | reset
+    actor: Mapped[str] = mapped_column(String(255))
 
 
 class ProviderQuota(_Row, Base):
