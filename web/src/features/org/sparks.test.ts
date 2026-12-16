@@ -15,6 +15,9 @@ describe('activity sparks', () => {
     expect(sparkOf(ev('role.status', 'ceo', { slug: 'ceo', status: 'working' }))?.label).toBe('started')
     expect(sparkOf(ev('role.status', 'ceo', { slug: 'ceo', status: 'idle' }))).toBeNull()
     expect(sparkOf(ev('alert.created', 'ceo'))).toBeNull()
+    // class: only role slugs are spark targets; run.finished is emitted by the echo worker
+    expect(sparkOf(ev('run.finished', 'echo-worker'))).toBeNull()
+    expect(sparkOf(ev('briefing.written', 'chief-of-staff'))).toEqual({ slug: 'chief-of-staff', label: 'briefing' })
   })
   it('turns a task one role makes for another into a handoff, never a self-handoff', () => {
     expect(handoffOf(ev('task.created', 'ceo', { assignee: 'qa' }))).toEqual({ from: 'ceo', to: 'qa' })

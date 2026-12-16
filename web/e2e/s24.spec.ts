@@ -18,6 +18,7 @@ const msg = (from: string, to: string, body: string, secondsAgo: number) =>
 const ev = (kind: string, actor: string, payload: object) =>
   `insert into events (id, created_at, schema_version, data_class, kind, actor, payload) values (gen_random_uuid()::text, now(), 1, 'public', '${kind}', '${actor}', '${JSON.stringify(payload)}');`
 
+// events are append-only (a DB trigger refuses deletes); the spec's few events are tagged with PURPOSE
 test.afterEach(() => sql(`delete from messages where purpose = '${PURPOSE}';`))
 
 // The live worker would write these rows; the spec writes them so the chart's reaction is deterministic.
@@ -46,7 +47,7 @@ test('S24: the org chart animates activity, runs a red request dot and opens the
     msg('ceo', 'chief-of-staff', 'Draft plan: pricing page, then checkout tests. Sanity-check scope?', 40) +
       msg('chief-of-staff', 'ceo', 'Ship the pricing page first; tests are the risk.', 3) +
       ev('message', 'chief-of-staff', { from: 'chief-of-staff', to: 'ceo', purpose: PURPOSE }) +
-      ev('usage.recorded', 'claude_cli', { role: 'ceo', provider: 'claude_cli' }),
+      ev('usage.recorded', 'claude_cli', { role: 'ceo', provider: 'claude_cli', purpose: PURPOSE }),
   )
   // a red request dot runs on the live link, and the role that called a model sparks
   await expect(page.locator('.react-flow__edge.edge-message[aria-label="Message from chief-of-staff to ceo"]')).toBeAttached({ timeout: 15_000 })
@@ -61,12 +62,14 @@ test('S24: the org chart animates activity, runs a red request dot and opens the
   // other specs may leave messages between these roles; the two written here are the newest
   const items = thread.getByRole('list', { name: 'Messages' }).getByRole('listitem')
   await expect(items.last()).toContainText('Ship the pricing page first')
-  await expect(items.nth(-2)).toContainText('Sanity-check scope?')
+  await expect(thread).toContainText('Sanity-check scope?')
+  const texts = await items.allInnerTexts()
+  expect(texts.findIndex((t) => t.includes('Sanity-check scope?'))).toBeLessThan(texts.length - 1) // older, above
   await expect(thread.getByRole('button', { name: 'Close conversation' })).toBeFocused()
   await shot('conversation')
   await axe(page)
   await page.keyboard.press('Escape')
   await expect(thread).toBeHidden()
-  await expect(cloud).toBeVisible()
+  await expect(cloud).toBeFocused() // keyboard focus returns to the cloud
   expect(problems).toEqual([])
 })

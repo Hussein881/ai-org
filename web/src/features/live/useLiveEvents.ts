@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { ESCALATION_MS, MESSAGE_MS, type Pulse } from '@/features/org/messages'
+import { ESCALATION_MS, MESSAGE_MS, pairKey, type Pulse } from '@/features/org/messages'
 import { handoffOf, SPARK_MS, sparkOf, type Spark } from '@/features/org/sparks'
 import type { OrgEvent } from '@/lib/api'
 
@@ -81,9 +81,9 @@ export function useLiveEvents() {
         setPulses((x) => [...x.filter((y) => y.until > Date.now()), pulse])
       }
       if (e.kind === 'message') {
-        void qc.invalidateQueries({ queryKey: ['thread'] }) // an open chat bubble shows the new message
         const p = e.payload as { from?: string; to?: string; escalation?: boolean }
         if (p.from && p.to) {
+          void qc.invalidateQueries({ queryKey: ['thread', pairKey(p.from, p.to)] }) // only that pair's bubble refetches
           const escalation = p.escalation === true
           const until = Date.now() + (escalation ? ESCALATION_MS : MESSAGE_MS)
           const pulse = { from: p.from, to: p.to, escalation, until }

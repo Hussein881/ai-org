@@ -120,6 +120,9 @@ function useConvos(pulses: ReturnType<typeof useLive>['pulses']) {
     const fresh = pulses.filter((p) => !p.handoff && !seen.current.has(`${p.from}>${p.to}@${p.until}`))
     if (!fresh.length) return
     for (const p of fresh) seen.current.add(`${p.from}>${p.to}@${p.until}`)
+    // keep only keys of pulses still live, so the set doesn't grow while the page stays open
+    const live = new Set(pulses.map((p) => `${p.from}>${p.to}@${p.until}`))
+    for (const k of seen.current) if (!live.has(k)) seen.current.delete(k)
     setConvos((cs) => {
       const next = new Map(cs.map((c) => [c.key, c]))
       for (const p of fresh) {

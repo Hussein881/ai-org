@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import current_session
 from app.core.tasks import is_secret
-from app.db.models import Message, Task
+from app.db.models import Message, Plan, Task
 from app.db.session import get_db
 from app.gateway.redact import redact_text
 from app.gateway.types import check_class
@@ -83,17 +83,33 @@ def get_thread(
         and_(Message.sender == b, Message.recipient == a),
     )
     rows = list(
-        db.scalars(select(Message).where(pair).order_by(Message.created_at.desc()).limit(limit))
+        db.scalars(
+            select(Message)
+            .where(pair)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(limit)
+        )
     )
-    task_ids = {m.task_id for m in rows if m.task_id}
+    # a message can belong to a task, or only to a plan (e.g. the Board's disagreement): a plan is
+    # as secret as itself or the request task behind it
+    plan_ids = {m.plan_id for m in rows if m.plan_id}
+    plans = list(db.scalars(select(Plan).where(Plan.id.in_(plan_ids)))) if plan_ids else []
+    task_ids = {m.task_id for m in rows if m.task_id} | {p.request_task_id for p in plans}
     secret_tasks = (
         {t.id for t in db.scalars(select(Task).where(Task.id.in_(task_ids))) if is_secret(t)}
         if task_ids
         else set()
     )
+    secret_plans = {
+        p.id for p in plans if _secret_class(p.data_class) or p.request_task_id in secret_tasks
+    }
     out = []
     for m in reversed(rows):
-        hidden = _secret_class(m.data_class) or m.task_id in secret_tasks
+        hidden = (
+            _secret_class(m.data_class)
+            or m.task_id in secret_tasks
+            or (m.plan_id is not None and m.plan_id in secret_plans)
+        )
         body = HIDDEN_BODY if hidden else redact_text(m.body or "")[:BODY_MAX]
         out.append(
             ThreadMessage(

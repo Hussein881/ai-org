@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.db.models import Message, Task
+from app.db.models import Message, Plan, Task
 from app.db.session import engine
 from tests.integration.test_api import login
 
@@ -68,3 +68,28 @@ def test_thread_limit_is_capped_and_keeps_the_latest(client):
     )
     rows = client.get("/api/messages/thread", params={"a": "ceo", "b": "qa", "limit": 5}).json()
     assert [m["body"] for m in rows] == ["m35", "m36", "m37", "m38", "m39"]
+
+
+def test_plan_only_message_of_a_secret_request_is_hidden(client):
+    """Class: secrecy follows every link a message has (task, or plan -> its request task)."""
+    with Session(engine()) as db:
+        req = Task(
+            title="s",
+            description="",
+            assignee="ceo",
+            actor="founder",
+            status="queued",
+            data_class="secret",
+        )
+        db.add(req)
+        db.flush()
+        plan = Plan(request_task_id=req.id, status="in_review")
+        db.add(plan)
+        db.flush()
+        _msg(db, "board-advisor", "founder", "rationale about the SECRETPLAN", 1, plan_id=plan.id)
+        _msg(db, "board-advisor", "founder", "an ordinary note", 2)
+        db.commit()
+    assert login(client).status_code == 200
+    rows = client.get("/api/messages/thread", params={"a": "founder", "b": "board-advisor"}).json()
+    assert [r["hidden"] for r in rows] == [True, False]
+    assert all("SECRETPLAN" not in r["body"] for r in rows)

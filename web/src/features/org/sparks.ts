@@ -7,8 +7,9 @@ export const SPARK_MS = 1800
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
 
-/** Which card (if any) an event lights up, and with what word. Provider names ("claude_cli") are
- *  actors on usage events, so the role comes from the payload there. */
+/** Which card (if any) an event lights up, and with what word. Only events whose target is a role
+ *  slug qualify: provider names ("claude_cli") are actors on usage events and run.finished comes from
+ *  "echo-worker", so those take the role from the payload or are skipped. */
 export function sparkOf(e: Pick<OrgEvent, 'kind' | 'actor' | 'payload'>): { slug: string; label: string } | null {
   const p = e.payload ?? {}
   switch (e.kind) {
@@ -24,8 +25,6 @@ export function sparkOf(e: Pick<OrgEvent, 'kind' | 'actor' | 'payload'>): { slug
     }
     case 'role.status':
       return str(p.status) === 'working' && str(p.slug) ? { slug: p.slug as string, label: 'started' } : null
-    case 'run.finished':
-      return { slug: e.actor, label: 'done' }
     case 'briefing.written':
       return { slug: e.actor, label: 'briefing' }
     default:

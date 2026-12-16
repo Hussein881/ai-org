@@ -337,7 +337,7 @@ Tier **T1** · Model `opus` (supervisor session, founder request 2026-12-16) · 
 Read: `web/src/features/org/*`, `web/src/features/live/useLiveEvents.ts`, `app/api/messages.py` (code)
 Skills: official GSAP skills (`gsap-core`, `gsap-react`, `gsap-timeline`, `gsap-performance`, MIT, installed to `~/.claude/skills`)
 - [x] Modern cards: role icon, department, full names, status pill; a working role gets a running border glow and live timer.
-- [x] Activity sparks: model call, tool step, new task, started, done, briefing → GSAP ripple + floating word on that role's card.
+- [x] Activity sparks: model call, tool step, new task, started, briefing → GSAP ripple + floating word on that role's card.
 - [x] Requests travel as a red dot along the line (sender → recipient, replies back); line colour says message / task handoff / escalation; legend.
 - [x] Conversation bubble on the pair's line (latest line + count), expanding into the thread; `GET /api/messages/thread` (session, redacted, secret tasks hidden, ≤30).
 - [x] Header counts (working / waiting / idle) tween on change; live feed slides new events in; GSAP entrance; reduced motion respected.

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import gsap from 'gsap'
 import { MessageCircle, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { api } from '@/lib/api'
+import { api, THREAD_LIMIT } from '@/lib/api'
 import { ago } from '@/lib/time'
 import type { ConvoView } from './messages'
 
@@ -52,8 +52,13 @@ export function ConvoBubble({ c }: { c: ConvoView }) {
   useEffect(() => {
     if (c.open && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
   }, [c.open, msgs.length])
+  // focus moves into the thread on open and back to the cloud on close (keyboard users stay put)
+  const cloudRef = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
   useEffect(() => {
     if (c.open) closeRef.current?.focus()
+    else if (wasOpen.current) cloudRef.current?.focus()
+    wasOpen.current = c.open
   }, [c.open])
   useEffect(() => {
     if (!c.open) return
@@ -103,6 +108,7 @@ export function ConvoBubble({ c }: { c: ConvoView }) {
         </div>
       ) : (
         <button
+          ref={cloudRef}
           type="button"
           aria-expanded={false}
           aria-label={`Conversation: ${title}. ${last ? `Latest from ${name(last.sender)}: ${last.body}` : ''} Open`}
@@ -114,7 +120,7 @@ export function ConvoBubble({ c }: { c: ConvoView }) {
             <span className="font-semibold">{name(last?.sender ?? c.from)}:</span>{' '}
             {last ? last.body : thread.isPending ? '…' : 'sent a message'}
           </span>
-          {msgs.length > 1 && <span className="convo-count">{msgs.length}</span>}
+          {msgs.length > 1 && <span className="convo-count">{msgs.length >= THREAD_LIMIT ? `${THREAD_LIMIT}+` : msgs.length}</span>}
         </button>
       )}
     </div>
