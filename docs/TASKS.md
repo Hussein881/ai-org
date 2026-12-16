@@ -332,7 +332,7 @@ Skills: TDD · review K2 · finish K18
 **Acceptance:** watchdog fake-clock tests; digest content from seeded rows; push step tested against a local bare remote.
 **What you'll see:** a daily digest in Briefings; stuck tasks flagged on Activity.
 
-### S24: Org chart motion and conversations `[~]`
+### S24: Org chart motion and conversations `[x]`
 Tier **T1** · Model `opus` (supervisor session, founder request 2026-12-16) · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S23
 Read: `web/src/features/org/*`, `web/src/features/live/useLiveEvents.ts`, `app/api/messages.py` (code)
 Skills: official GSAP skills (`gsap-core`, `gsap-react`, `gsap-timeline`, `gsap-performance`, MIT, installed to `~/.claude/skills`)

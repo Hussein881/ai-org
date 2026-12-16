@@ -74,7 +74,7 @@ function Count({ n, label, status }: { n: number; label: string; status: string 
   return (
     <span className={`org-pill org-pill-${status}`}>
       <span aria-hidden className="org-pill-dot" />
-      <span ref={ref} className="tabular-nums font-semibold">{n}</span> {label}
+      <span ref={ref} className="inline-block tabular-nums font-semibold">{n}</span> {label}
     </span>
   )
 }

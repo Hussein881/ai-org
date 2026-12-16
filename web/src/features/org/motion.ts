@@ -9,7 +9,7 @@ const MOTION_OK = '(prefers-reduced-motion: no-preference)'
 const motionOk = () => typeof window !== 'undefined' && window.matchMedia?.(MOTION_OK).matches !== false
 
 /** One entrance when the chart first lays out: the founder drops in, then the roles rise in by
- *  layer, then the reporting lines draw from manager to report. Users who prefer reduced motion
+ *  layer (transform only, never opacity), then the reporting lines draw from manager to report. Users who prefer reduced motion
  *  get the chart as is (gsap.matchMedia reverts everything it made when the query stops matching). */
 export function useOrgEntrance(scope: RefObject<HTMLElement | null>, ready: boolean) {
   useGSAP(
@@ -25,16 +25,16 @@ export function useOrgEntrance(scope: RefObject<HTMLElement | null>, ready: bool
         if (!roles.length || !root?.offsetParent) return
         const tl = gsap.timeline({ defaults: { ease: 'power3.out', duration: 0.55 } })
         tl.addLabel('founder')
-        if (founder.length) tl.from(founder, { y: -14, autoAlpha: 0 }, 'founder')
+        if (founder.length) tl.from(founder, { y: -14, scale: 0.96, clearProps: 'transform' }, 'founder')
         tl.addLabel('roles', '-=0.25').from(
           roles,
           {
+            // movement only, no fade: text keeps full contrast from the first frame (axe, S12)
             y: 18,
             scale: 0.94,
-            autoAlpha: 0,
             ease: 'back.out(1.5)',
             stagger: { each: 0.06, from: 'start' },
-            clearProps: 'transform,visibility,opacity',
+            clearProps: 'transform',
           },
           'roles',
         )
@@ -105,7 +105,7 @@ export function useCountTween(ref: RefObject<HTMLElement | null>, value: number)
       }
       const box = { n: from }
       gsap.to(box, { n: value, duration: 0.5, ease: 'power2.out', onUpdate: () => (el.textContent = String(Math.round(box.n))) })
-      gsap.fromTo(el, { y: value > from ? 6 : -6, autoAlpha: 0.4 }, { y: 0, autoAlpha: 1, duration: 0.4 })
+      gsap.fromTo(el, { y: value > from ? 6 : -6 }, { y: 0, duration: 0.4, clearProps: 'transform' }) // no fade: keeps contrast
     },
     { dependencies: [value] },
   )

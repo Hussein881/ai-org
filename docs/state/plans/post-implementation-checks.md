@@ -195,3 +195,8 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 
 ## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.
+
+## S24 accepted residual risks (D-043, all LOW)
+- Org chart "done" spark: resolved via `/api/tasks` (newest 200); a run finishing on an older task shows no spark.
+- `e2e/s24.spec.ts` leaves a few purpose-tagged events (`s24_e2e`) in the e2e DB; events are append-only by trigger.
+- Phone: the org list has no dots or conversation bubbles (canvas is desktop only); the live feed shows the same events.
