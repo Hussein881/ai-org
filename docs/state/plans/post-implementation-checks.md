@@ -156,5 +156,20 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
   `e2e-stack.sh down` + `up`). The Approvals "Decided" list is also unbounded (no pagination). Fix: paginate Decided, or have
   `up` clear old plans the way it marks alerts read.
 
+## S21 accepted lows (D-043, 2026-12-16; Claude reviewer r1 FAIL -> r2 PASS_WITH_NOTES)
+- With auto-deploy off, a commit to the live tree's main after an org merge makes `workspace.ensure_bare` raise "diverged" for
+  new ai-org tasks until someone merges `org/main` into main by hand or deploys it. No data loss (the merge is on `org/main`
+  in the live tree; the error says what to do). Fix idea: an alert on the first divergence.
+- `repos.remote_kind` accepts a percent-encoded password in an ssh:// URL (`ssh://git%3Apw@host/x`). ssh never uses a URL
+  password; storage hygiene only. Fix: refuse `%` in the user part.
+- D-055 (outside repos are PR-only) is enforced at API save; `results.deliver` would still merge an outside repo whose stored
+  `merge_mode` is local-merge (only via a direct DB write; the API is the only app path). Fix: a DB CHECK or a deliver guard.
+- A PR/merge step lost to a worker crash leaves `result_pending` on the run (visible, not retried automatically).
+- Deploy: the old worker stays up (idle, no dispatch) while the live tree moves and the API migrates, until the final restart;
+  a rollback restores the pre-deploy set, so founder edits made during the deploy are lost (RUNBOOK §5); a deploy killed by a
+  worker restart is recorded failed/critical and needs RUNBOOK §5 by hand.
+- Package-index egress (install step) is a possible data channel, but the install sandbox sees only the task's checkout and
+  cache; the coder sandbox already has unfiltered internet (D-050 residual).
+
 ## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.
