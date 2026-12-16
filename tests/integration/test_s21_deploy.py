@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.core import tasks
-from app.db.models import Alert, AppSetting, Event, Repo, Task
+from app.db.models import Alert, AppSetting, AuditLog, Event, Repo, Task
 from app.db.session import engine
 from app.engineering import repos, workspace
 from app.ops import deploy
@@ -182,14 +182,24 @@ def test_a_failing_health_check_rolls_back_tree_data_and_image(org):
     first = {"done": False}
     real = r.__call__
 
+    leak = "sk-ant-api03-" + "Z" * 24
+
     def health_fails_once(argv, cwd, timeout, stdin=None):
         if r.name(argv) == "health" and not first["done"]:
             first["done"] = True
             r.calls.append("health")
-            return 1, "unhealthy\n"
+            return 1, f"unhealthy: Authorization uses {leak}\n"
         return real(argv, cwd, timeout, stdin)
 
     assert deploy.run(engine(), get_settings(), health_fails_once, org["live"], 0) == "rolled_back"
+    # R1 #4: the broken merge leaves the bare's main, so the next deploy cannot ship it again
+    assert g(org["bare"], "rev-parse", "refs/heads/main") == old
+    # R1 #6: a step's output is redacted before it reaches the note, events, audit and alert
+    with Session(engine()) as db:
+        stored = [str(state())] + [str(a.body) + a.title for a in alerts("deploy_failed")]
+        stored += [str(e.payload) for e in db.scalars(select(Event))]
+        stored += [str(a.detail) for a in db.scalars(select(AuditLog))]
+    assert not any(leak in x for x in stored)
     tail = ["stop_api", "reset", "drop_db", "restore_db", "tag_old", "compose_up", "health"]
     i = r.calls.index("stop_api")
     assert r.calls[i : i + len(tail)] == tail and r.calls[-1] == "restart"

@@ -19,7 +19,7 @@ from app.config import get_settings
 from app.db.models import AuditLog, Repo
 from app.db.session import get_db
 from app.engineering import repos
-from app.ops.deploy import AI_ORG_ID
+from app.engineering.repos import AI_ORG_ID
 
 router = APIRouter(prefix="/api", tags=["repos"], dependencies=[Depends(current_session)])
 
@@ -79,8 +79,9 @@ def _out(row: Repo) -> RepoOut:
 
 
 def _check(body: RepoIn, row: Repo | None) -> None:
-    """422 with a short reason. Only ai-org deploys itself; a local path remote is kept only
-    where it is already stored (ai-org), so a new repository is an SSH or HTTPS remote."""
+    """422 with a short reason. Only ai-org deploys itself and is merged locally (an outside
+    repository only gets a PR); a local path remote is kept only where it is already stored
+    (ai-org), so a new repository is an SSH or HTTPS remote."""
     is_ai_org = row is not None and row.id == AI_ORG_ID
     try:
         if body.deploy_hook and not is_ai_org:
@@ -88,9 +89,8 @@ def _check(body: RepoIn, row: Repo | None) -> None:
         kind = repos.remote_kind(body.remote_url)
         if kind == "local" and (row is None or row.remote_url != body.remote_url):
             raise repos.RepoError("a new remote must be ssh:// , user@host:path or https://")
-        if is_ai_org and body.merge_mode != "local-merge":
-            raise repos.RepoError("ai-org is merged locally")
         repos.check_spec(
+            repo_id=row.id if row is not None else None,
             name=body.name,
             remote_url=body.remote_url,
             deploy_key_path=body.deploy_key_path or None,

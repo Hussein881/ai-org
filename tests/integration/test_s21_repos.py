@@ -62,12 +62,24 @@ def test_create_update_audited_and_never_a_key(c):
         detail = db.scalars(select(AuditLog).where(AuditLog.action == "repo.create")).one().detail
         assert detail["has_key"] is True and "deploy_key_path" not in detail
     assert client.post("/api/repos", json=NEW, headers=h).status_code == 409  # name taken
+    # R1 #1: an outside repo cannot be switched to local-merge on update either
+    merge = {**NEW, "merge_mode": "local-merge"}
+    assert client.put(f"/api/repos/{body['id']}", json=merge, headers=h).status_code == 422
+    https_ok = {**NEW, "remote_url": "https://github.com/acme/site.git", "deploy_key_path": None}
+    assert client.put(f"/api/repos/{body['id']}", json=https_ok, headers=h).status_code == 200
+    scp_ok = {**NEW, "remote_url": "ssh://git@github.com/acme/site.git"}
+    assert client.put(f"/api/repos/{body['id']}", json=scp_ok, headers=h).status_code == 200
 
 
 @pytest.mark.parametrize(
     "change",
     [
         {"deploy_hook": True, "merge_mode": "local-merge"},  # only ai-org deploys itself
+        {"merge_mode": "local-merge"},  # R1 #1: outside repos are never auto-merged
+        # R1 #7: no credential in a stored remote URL
+        {"remote_url": "https://user:tok@github.com/acme/site.git", "deploy_key_path": None},
+        {"remote_url": "https://tok@github.com/acme/site.git", "deploy_key_path": None},
+        {"remote_url": "ssh://git:pw@github.com/acme/site.git"},
         {"test_cmd": ""},  # tests are required
         {"merge_mode": "auto"},
         {"remote_url": "/srv/aiorg/secrets"},  # no new local path remote
@@ -105,6 +117,15 @@ def test_ai_org_keeps_its_local_remote_and_merge_mode(c):
     pr = {**keep, "merge_mode": "pr", "deploy_hook": False}
     assert client.put(f"/api/repos/{AI_ORG_ID}", json=pr, headers=h).status_code == 422
     assert client.put("/api/repos/nope", json=keep, headers=h).status_code == 404
+
+
+def test_the_seeded_ai_org_test_command_becomes_the_coders_bash_rule(c):
+    """R1 #8: the seeded command is plain text, so the coder may run it (Bash(<cmd>:*))."""
+    from app.engineering import pipeline, repos
+
+    with Session(engine()) as db:
+        spec = repos.for_task(db, AI_ORG_ID)
+    assert f"Bash({spec.test_cmd}:*)" in pipeline.coder_tools(spec)
 
 
 def test_repo_writes_need_csrf(c):
@@ -216,6 +237,25 @@ def test_import_ready_and_partial_rerun_links_to_existing(c, tmp_path):
         rep = importer.import_file(db, md, actor="t")
         assert rep.created == ["S33"] and rep.skipped == ["S30", "S31"]
         assert rep.dependencies == [("S33", "S31")]
+
+
+def test_a_dependency_on_an_open_slice_outside_the_org_holds_the_task(c, tmp_path, capsys):
+    """R1 #3: a dependency on a `[~]`/`[-]` slice (not imported) is never dropped silently: the
+    task stays a draft even with --ready and the report names it; a done slice is satisfied."""
+    md = tmp_path / "T.md"
+    md.write_text(
+        "### S40: Busy `[~]`\nDepends S39\n### S41: Next `[ ]`\nDepends S40, S38\n"
+        "### S38: Old `[x]`\n### S42: Free `[ ]`\nDepends S38\n"
+    )
+    assert ctl.main(["import-slices", "--file", str(md), "--ready"]) == 0
+    out = capsys.readouterr().out
+    assert "held as draft: S41 (waits for S40)" in out
+    with Session(engine()) as db:
+        got = {
+            t.title.split(":")[0]: t.status
+            for t in db.scalars(select(Task).where(Task.repo_id == AI_ORG_ID))
+        }
+    assert got == {"S41": "draft", "S42": "ready"}
 
 
 def test_import_refuses_without_ai_org(c, capsys):

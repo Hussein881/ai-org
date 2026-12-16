@@ -128,6 +128,70 @@ def test_the_bare_cache_keeps_unpublished_merges_and_refuses_divergence(s, tmp_p
         workspace.ensure_bare(s, repo)
 
 
+def test_a_refresh_never_loses_a_concurrent_merge(s, tmp_path, monkeypatch):
+    """R1 #2: a refresh reads main, then moves it; a merge landing in between must survive."""
+    remote = make_remote(tmp_path, bare=True)
+    repo = spec(remote)
+    tid = str(uuid.uuid4())
+    commit_in_clone(workspace.ensure_clone(s, tid, repo), "x.txt", "x")
+    workspace.export_head(s, tid, repo)
+    other = tmp_path / "other"  # someone else moves the remote's main ahead
+    g(tmp_path, "clone", "-q", str(remote), str(other))
+    (other / "up.txt").write_text("upstream\n")
+    g(other, "add", "-A")
+    g(other, "-c", "user.name=u", "-c", "user.email=u@x", "commit", "-q", "-m", "up")
+    g(other, "push", "-q", "origin", "main")
+
+    real, paused, merged = workspace._is_ancestor, threading.Event(), threading.Event()
+
+    def slow(bare, a, b):
+        if threading.current_thread().name == "refresh" and not paused.is_set():
+            paused.set()  # the refresh has read main; let the merge try to land now
+            merged.wait(timeout=3)
+        return real(bare, a, b)
+
+    monkeypatch.setattr(workspace, "_is_ancestor", slow)
+    errors: list[Exception] = []
+
+    def refresh():
+        try:
+            workspace.ensure_bare(s, repo)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    t = threading.Thread(target=refresh, name="refresh")
+    t.start()
+    assert paused.wait(timeout=30)
+    new = workspace.merge_local(s, tid, repo)
+    merged.set()
+    t.join(timeout=60)
+    assert not errors, errors
+    bare = workspace.bare_for(s, repo)
+    main = g(bare, "rev-parse", "refs/heads/main")
+    names = set(g(bare, "ls-tree", "--name-only", main).split())
+    assert {"x.txt", "up.txt"} <= names, (main, new, names)  # neither the merge nor upstream lost
+
+
+def test_an_unpublishable_merge_is_kept_on_an_org_branch_in_the_live_tree(s, tmp_path):
+    """R1 #5: a checked-out local remote refuses the push to main; the merge goes to org/main, and
+    the divergence message says how to bring it in."""
+    remote = make_remote(tmp_path)
+    repo = spec(remote)
+    tid = str(uuid.uuid4())
+    commit_in_clone(workspace.ensure_clone(s, tid, repo), "x.txt", "x")
+    workspace.export_head(s, tid, repo)
+    merged = workspace.merge_local(s, tid, repo)
+    assert g(remote, "rev-parse", "refs/heads/org/main") == merged
+    assert g(remote, "rev-parse", "refs/heads/main") != merged  # the live checkout is untouched
+    (remote / "other.txt").write_text("diverge\n")
+    g(remote, "add", "-A")
+    g(remote, "commit", "-q", "-m", "someone else")
+    with pytest.raises(workspace.WorkspaceError, match="org/main"):
+        workspace.ensure_bare(s, repo)
+    g(remote, "-c", "user.name=u", "-c", "user.email=u@x", "merge", "-q", "--no-edit", "org/main")
+    workspace.ensure_bare(s, repo)  # brought in by hand: the refresh works again
+
+
 # ---- results --------------------------------------------------------------------------------
 def test_pr_mode_pushes_the_task_branch_to_the_remote_fixture(s, tmp_path):
     remote = make_remote(tmp_path, bare=True)

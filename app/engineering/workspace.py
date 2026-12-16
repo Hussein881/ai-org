@@ -12,6 +12,7 @@ A task's clone is a single-branch copy of the default branch with no remote: a `
 would share the bare's refs and config, so other tasks' branches would be reachable.
 """
 
+import fcntl
 import os
 import re
 import shlex
@@ -143,12 +144,36 @@ def bare_for(s: Settings, repo: RepoSpec = TOY) -> Path:
     return Path(s.workspaces_dir) / "_repos" / f"{uuid.UUID(str(repo.id))}.git"
 
 
+@contextmanager
+def bare_lock(bare: Path) -> Iterator[None]:
+    """Serialise every change to one bare cache (refresh, task-branch export, merge, push,
+    rollback) across worker threads and processes. Each call opens its own file, so `flock`
+    also excludes threads of one process."""
+    bare.parent.mkdir(parents=True, exist_ok=True)
+    with open(bare.parent / f"{bare.name}.lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def org_branch(repo: RepoSpec) -> str:
+    """Where a merge goes in a local remote whose default branch is checked out (ai-org)."""
+    return f"org/{repo.default_branch}"
+
+
 def ensure_bare(s: Settings, repo: RepoSpec = TOY, refresh: bool = True) -> Path:
     """The repository's bare cache, created on first use and (with `refresh`) brought up to date
     with the remote's default branch. Merges the org made and has not published yet are kept;
     a default branch that diverged from the remote is an error, never overwritten."""
     if repo.is_toy:
         return ensure_toy_repo(s)
+    with bare_lock(bare_for(s, repo)):
+        return _ensure_bare(s, repo, refresh)
+
+
+def _ensure_bare(s: Settings, repo: RepoSpec, refresh: bool) -> Path:
     bare, b = bare_for(s, repo), repo.default_branch
     if not (bare / "HEAD").is_file():
         bare.parent.mkdir(parents=True, exist_ok=True)
@@ -184,9 +209,13 @@ def ensure_bare(s: Settings, repo: RepoSpec = TOY, refresh: bool = True) -> Path
         except WorkspaceError:
             ours = ""
         if not ours or _is_ancestor(bare, ours, theirs):
-            git(["update-ref", f"refs/heads/{b}", theirs], bare)
+            # compare-and-swap as well as the lock: never overwrite a main that moved meanwhile
+            git(["update-ref", f"refs/heads/{b}", theirs, ours or "0" * 40], bare)
         elif not _is_ancestor(bare, theirs, ours):
-            raise WorkspaceError(f"the org's copy of {b} diverged from the remote")
+            hint = ""
+            if remote_kind(repo.remote_url) == "local":
+                hint = f": merge branch {org_branch(repo)} into {b} there, or deploy it"
+            raise WorkspaceError(f"the org's copy of {b} diverged from the remote{hint}")
     return bare
 
 
@@ -285,7 +314,7 @@ def export_head(s: Settings, task_id: str, repo: RepoSpec = TOY) -> str:
     )
     if code != 0 or not out or len(out) >= MAX_BUNDLE:
         raise WorkspaceError("the work could not be exported (is anything committed?)")
-    with tempfile.NamedTemporaryFile(suffix=".bundle") as f:
+    with tempfile.NamedTemporaryFile(suffix=".bundle") as f, bare_lock(bare):
         f.write(out)
         f.flush()
         git(
@@ -602,9 +631,10 @@ def push_branch(s: Settings, task_id: str, repo: RepoSpec) -> str:
     """`pr` repositories: push the task branch to the remote (trusted git, deploy key). The org
     never merges these; the PR is opened separately and left for a person."""
     bare, branch = bare_for(s, repo), branch_for(task_id)
-    sha = git(["rev-parse", f"refs/heads/{branch}"], bare).decode().strip()
-    push = ["push", "-q", "--", remote_url(repo), f"+{sha}:refs/heads/{branch}"]
-    remote_git(s, repo, push, bare)
+    with bare_lock(bare):
+        sha = git(["rev-parse", f"refs/heads/{branch}"], bare).decode().strip()
+        push = ["push", "-q", "--", remote_url(repo), f"+{sha}:refs/heads/{branch}"]
+        remote_git(s, repo, push, bare)
     return sha
 
 
@@ -612,8 +642,13 @@ def merge_local(s: Settings, task_id: str, repo: RepoSpec) -> str:
     """`local-merge` repositories: merge the task branch into the default branch of the trusted
     bare (fast-forward when possible, else a merge commit; a conflict is an error), then publish
     it to the remote when the remote accepts it. A local working copy with the default branch
-    checked out refuses the push: the deploy step brings the commit in (ai-org, D-055).
-    Returns the new default-branch commit."""
+    checked out refuses the push: the commit goes to its `org/<branch>` and the deploy step
+    brings it in (ai-org, D-055). Returns the new default-branch commit."""
+    with bare_lock(bare_for(s, repo)):
+        return _merge_local(s, task_id, repo)
+
+
+def _merge_local(s: Settings, task_id: str, repo: RepoSpec) -> str:
     bare, branch, main = bare_for(s, repo), branch_for(task_id), repo.default_branch
     tip = git(["rev-parse", f"refs/heads/{branch}"], bare).decode().strip()
     old = git(["rev-parse", f"refs/heads/{main}"], bare).decode().strip()
@@ -642,16 +677,19 @@ def merge_local(s: Settings, task_id: str, repo: RepoSpec) -> str:
 
 def publish(s: Settings, repo: RepoSpec, bare: Path, sha: str) -> bool:
     """Push the merged default branch to the remote (never forced). False when the remote
-    refused it (a local working copy that has the branch checked out)."""
+    refused it (a local working copy that has the branch checked out): the commit is then
+    pushed to the org's own `org/<branch>` there (forced: only the org writes it), so it is
+    never only in the cache. The caller holds `bare_lock`."""
+    url = remote_url(repo)
     try:
         remote_git(
-            s,
-            repo,
-            ["push", "-q", "--", remote_url(repo), f"{sha}:refs/heads/{repo.default_branch}"],
-            bare,
+            s, repo, ["push", "-q", "--", url, f"{sha}:refs/heads/{repo.default_branch}"], bare
         )
     except WorkspaceError:
-        if remote_kind(repo.remote_url) == "local":
-            return False
-        raise
+        if remote_kind(repo.remote_url) != "local":
+            raise
+        remote_git(
+            s, repo, ["push", "-q", "--", url, f"+{sha}:refs/heads/{org_branch(repo)}"], bare
+        )
+        return False
     return True

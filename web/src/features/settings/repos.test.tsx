@@ -40,6 +40,8 @@ describe('ReposTab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add repository' }))
     const form = screen.getByRole('form', { name: 'Add a repository' })
     expect(within(form).queryByLabelText(/Deploy after a merge/)).toBeNull() // only ai-org deploys itself
+    // outside repos only get a PR (D-055): the result is not a choice
+    expect(within(form).getByLabelText('Result')).toHaveValue('Open a pull request (never merged by the org)')
     await userEvent.type(within(form).getByLabelText(/^Name/), 'site')
     await userEvent.type(within(form).getByLabelText(/^Remote URL/), 'git@github.com:acme/site.git')
     await userEvent.type(within(form).getByLabelText(/^Deploy key path/), '  /home/aiorg/keys/site  ')
@@ -63,7 +65,8 @@ describe('ReposTab', () => {
     wrap(<ReposTab />)
     await userEvent.click(await screen.findByRole('button', { name: 'Edit ai-org' }))
     const form = screen.getByRole('form', { name: 'Edit ai-org' })
-    expect(within(form).getByLabelText('Result')).toBeDisabled()
+    expect(within(form).getByLabelText('Result')).toHaveAttribute('readonly')
+    expect(within(form).getByLabelText('Result')).toHaveValue('Merge to the default branch after QA')
     expect(within(form).getByRole('checkbox', { name: /Deploy after a merge/ })).toBeChecked()
     await userEvent.click(within(form).getByRole('button', { name: 'Save repository' }))
     expect(await within(form).findByText(/Not saved: only ai-org can deploy itself/)).toBeInTheDocument()

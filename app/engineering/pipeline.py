@@ -1031,10 +1031,15 @@ def _deliver(db: Session, task: Task, run: Run, repo: RepoSpec) -> None:
     failure leaves the task completed, records the reason on the run and raises an alert."""
     task_id, run_id, title = task.id, run.id, task.title
     db.rollback()
-    try:
-        out = results.deliver(get_settings(), task_id, title, repo)
-    except (results.ResultError, RepoError) as e:
-        out = {"result": "error", "error": str(e)[:300]}
+    stop = control.stop_reason(db)  # pressed after the pass: nothing leaves the machine
+    db.rollback()
+    if stop is not None:
+        out = {"result": "error", "error": f"not run: the emergency stop is on ({stop})"[:300]}
+    else:
+        try:
+            out = results.deliver(get_settings(), task_id, title, repo)
+        except (results.ResultError, RepoError) as e:
+            out = {"result": "error", "error": str(e)[:300]}
     with Session(db.get_bind()) as w:
         row = w.get(Run, run_id, with_for_update=True)
         owner = w.get(Task, task_id)

@@ -46,7 +46,11 @@ function RepoForm({ repo, onDone }: { repo: Repo | null; onDone: () => void }) {
   const id = repo?.id ?? 'new'
   const save = useMutation({
     mutationFn: () => {
-      const body = { ...v, deploy_key_path: v.deploy_key_path?.trim() ? v.deploy_key_path.trim() : null }
+      const body: RepoIn = {
+        ...v,
+        deploy_key_path: v.deploy_key_path?.trim() ? v.deploy_key_path.trim() : null,
+        merge_mode: aiOrg ? 'local-merge' : 'pr',
+      }
       return repo ? api.updateRepo(repo.id, body) : api.createRepo(body)
     },
     onSuccess: () => {
@@ -93,16 +97,13 @@ function RepoForm({ repo, onDone }: { repo: Repo | null; onDone: () => void }) {
       {field('test_cmd', 'Test command', 'Runs offline in the sandbox; QA needs it green.', true)}
       <div className="grid gap-1.5">
         <Label htmlFor={`${id}-merge_mode`}>Result</Label>
-        <select
+        {/* fixed by the server (D-055): outside repos only get a PR; only ai-org merges locally */}
+        <Input
           id={`${id}-merge_mode`}
-          className="h-9 rounded-md border border-input bg-transparent px-3 text-sm max-md:h-10"
-          value={v.merge_mode}
-          disabled={aiOrg}
-          onChange={(e) => setV({ ...v, merge_mode: e.target.value as RepoIn['merge_mode'] })}
-        >
-          <option value="pr">Open a pull request (never merged by the org)</option>
-          <option value="local-merge">Merge to the default branch after QA</option>
-        </select>
+          readOnly
+          value={aiOrg ? 'Merge to the default branch after QA' : 'Open a pull request (never merged by the org)'}
+          className="text-muted-foreground"
+        />
       </div>
       <div className="flex items-center gap-2 sm:col-span-2">
         <Checkbox id={`${id}-enabled`} checked={v.enabled ?? true} onCheckedChange={(c) => setV({ ...v, enabled: c === true })} />

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.core import control
 from app.db.models import Alert, AuditLog, QaReview, Repo, Run, Task
 from app.db.session import engine
 from app.engineering import pipeline, results, sandbox, workspace
@@ -164,6 +165,31 @@ def test_a_merge_on_a_deploy_hook_repo_requests_a_deploy(remote):
     with Session(engine()) as db:
         s = deploy.load(db)
     assert s is not None and s["state"] == "requested" and s["commit"] == merged
+
+
+def test_an_emergency_stop_after_the_pass_skips_the_result_step(remote, monkeypatch):
+    """R1 #9: a stop pressed between the committed pass and the push: nothing is pushed or
+    opened; the run records why and an alert asks the founder."""
+    opened = []
+    monkeypatch.setattr(results, "PR_OPENER", lambda *a: opened.append(a) or "x")
+    real = pipeline._deliver
+
+    def stop_then_deliver(db, task, run, repo):
+        with Session(engine()) as s:
+            control.request_stop(s, "founder@example.com", "hold everything")
+        real(db, task, run, repo)
+
+    monkeypatch.setattr(pipeline, "_deliver", stop_then_deliver)
+    rid = add_repo(remote, name="demo-stop")
+    g_, _ = scripted(code=[coder, coder], qa=[qa_reply("pass")])
+    code = to_code_task(g_, request_on(rid))
+    pass_in_two_rounds(g_, code.id)
+    branch = workspace.branch_for(code.id)
+    assert not g(remote, "branch", "--list", branch) and opened == []
+    result = last_run(code.id).result
+    assert result["result"] == "error" and "emergency stop" in result["error"]
+    assert "result_pending" not in result
+    assert rows(Alert, Alert.kind == "repo_result_failed")
 
 
 def test_a_failed_pr_step_leaves_the_task_completed_and_alerts(remote, monkeypatch):

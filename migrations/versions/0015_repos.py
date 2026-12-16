@@ -71,8 +71,10 @@ def upgrade() -> None:
             default_branch="main",
             install_cmd="uv sync --frozen",
             lint_cmd="uv run --offline ruff check .",
+            # plain text (no ':'), so the coder's Bash(<test cmd>:*) rule can name it; the
+            # pytest cache goes to the sandbox's tmpfs, the checkout may be read-only
             test_cmd=(
-                "uv run --offline pytest -q -x -p no:cacheprovider tests/unit "
+                "uv run --offline pytest -q -x -o cache_dir=/tmp/pytest-cache tests/unit "
                 "--ignore=tests/unit/test_sandbox.py"
             ),
             merge_mode="local-merge",

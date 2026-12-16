@@ -41,6 +41,7 @@ from app.config import Settings, get_settings
 from app.core import control
 from app.db.models import AppSetting, AuditLog, Event, Task
 from app.engineering import repos, workspace
+from app.gateway.redact import redact_text
 from app.ops.hostenv import database_url
 from app.org import org_settings
 from app.org.alerts import raise_alert
@@ -49,7 +50,7 @@ log = logging.getLogger("aiorg.deploy")
 KEY = "deploy"
 ACTOR = "operations"
 LINK = "/health"
-AI_ORG_ID = "00000000-0000-4000-8000-0000000a1046"  # seeded by migration 0015
+AI_ORG_ID = repos.AI_ORG_ID
 FINAL = ("deployed", "rolled_back", "failed")
 HOLDING = ("rolled_back", "failed")  # a new request waits for the founder after these
 LIVE_TREE = Path(__file__).resolve().parents[2]  # the worker runs from this working tree
@@ -331,7 +332,8 @@ class Deploy:
         ok = code == 0 and (expect is None or expect in out)
         self.steps.append({"step": name, "ok": ok, "secs": round(time.monotonic() - t0, 1)})
         if not ok:
-            tail = out.strip().splitlines()[-1:] or [""]
+            # the line goes to the note, events, audit, alert and Health: redacted first
+            tail = redact_text(out).strip().splitlines()[-1:] or [""]
             raise DeployError(f"{name} failed (exit {code}): {tail[0][:200]}")
         return out
 
@@ -388,6 +390,18 @@ class Deploy:
         self.step("rollback_tag_old", ["docker", "tag", f"{self.api}:{PRE}", self.api], 60.0)
         self.up("rollback_compose_up")
         self.health("rollback_health_check")
+
+    def unmerge(self, target: str, old_head: str) -> bool:
+        """After a rollback, take the broken merge off the bare's default branch so no later
+        deploy ships it again (the task branch keeps the work). Only when nothing merged on top
+        of it meanwhile (compare-and-swap under the bare lock); False otherwise."""
+        with workspace.bare_lock(self.bare):
+            try:
+                ref = f"refs/heads/{self.branch}"
+                workspace.git(["update-ref", ref, old_head, target], self.bare)
+            except workspace.WorkspaceError:
+                return False
+        return True
 
 
 def _commit(bare: Path, sha: str, branch: str) -> str:
@@ -448,6 +462,10 @@ def run(
                 try:
                     d.rollback(old_head, stamp)
                     state = "rolled_back"
+                    if d.unmerge(target_sha, old_head):
+                        note += f"; {target_sha[:12]} taken off {repo.default_branch}"
+                    else:
+                        note += f"; later merges keep {target_sha[:12]} on {repo.default_branch}"
                 except DeployError as e2:
                     note = f"{e}; ROLLBACK FAILED: {e2}"
     except (DeployError, workspace.WorkspaceError, repos.RepoError) as e:

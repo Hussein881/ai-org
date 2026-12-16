@@ -18,6 +18,7 @@ from app.db.models import Repo
 
 MERGE_MODES = ("pr", "local-merge")
 TOY_NAME = "toy"
+AI_ORG_ID = "00000000-0000-4000-8000-0000000a1046"  # seeded by migration 0015
 # a git ref name a person would type: no leading dash or dot, no "..", no control characters
 _BRANCH = re.compile(r"^(?!-)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]{1,100}(?<![./])$")
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -106,10 +107,15 @@ def remote_kind(url: str) -> str:
     is also run with GIT_ALLOW_PROTOCOL so no other transport can be reached through a URL."""
     if url.startswith("-") or any(c in url for c in "\0\n\r \t"):
         raise RepoError("remote URL is not allowed")
-    if url.startswith("ssh://") or _SCP.match(url):
+    if url.startswith(("ssh://", "https://")):
+        # never a credential in the database: https takes no user part, ssh no password
+        authority = url.split("://", 1)[1].split("/", 1)[0]
+        user = authority.rpartition("@")[0]
+        if ":" in user or (user and url.startswith("https://")):
+            raise RepoError("remote URL must not contain a user name, password or token")
+        return "ssh" if url.startswith("ssh://") else "https"
+    if _SCP.match(url):
         return "ssh"
-    if url.startswith("https://"):
-        return "https"
     if url.startswith("file:///") or url.startswith("/"):
         return "local"
     raise RepoError("remote URL must be ssh://, user@host:path, https:// or an absolute path")
@@ -172,12 +178,20 @@ def check_spec(
     deploy_hook: bool,
     workspaces_dir: str,
     key_file: bool = True,  # False in the API container: location rules only (see above)
+    repo_id: str | None = None,  # None = a new repository
 ) -> None:
     check_name(name)
     kind = remote_kind(remote_url)
     check_branch(default_branch)
     if merge_mode not in MERGE_MODES:
         raise RepoError("merge mode must be 'pr' or 'local-merge'")
+    # D-055: an outside repository only ever gets a PR; ai-org alone is merged locally
+    if (merge_mode == "local-merge") != (repo_id == AI_ORG_ID):
+        raise RepoError(
+            "ai-org is merged locally"
+            if repo_id == AI_ORG_ID
+            else "an outside repository gets a PR"
+        )
     if deploy_hook and merge_mode != "local-merge":
         raise RepoError("only a local-merge repository can deploy itself")
     if deploy_key_path:

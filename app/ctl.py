@@ -37,6 +37,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"created {len(rep.created)} ({as_}): {' '.join(rep.created) or '-'}")
             print(f"already imported: {' '.join(rep.skipped) or '-'}")
             print("dependencies: " + (" ".join(f"{a}<-{b}" for a, b in rep.dependencies) or "-"))
+            if rep.held:
+                held = ", ".join(f"{a} (waits for {b})" for a, b in rep.held)
+                print(f"held as draft: {held}; ready them once those slices are done")
         elif args.cmd == "stop":
             try:
                 n = control.request_stop(db, ACTOR, args.reason)
