@@ -1,9 +1,9 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Active: S19 IN PROGRESS on branch `slice/S19-ceo-cos-deliberation` (checkpoint 1 committed).
-- Backend done and tested (363 targeted pass). Remaining: web Deliberation tab, `/usage` page with the effectiveness card,
-  API type regen, vitest, Playwright s19, review, full suites, merge. Exact list: `docs/state/slices/S19.md` "Remaining".
-- Deploying S19 also needs migration 0013 (deliberations).
+## Active: S19 IN PROGRESS on branch `slice/S19-ceo-cos-deliberation` (checkpoint 2 committed).
+- Backend + web done and tested (s19 pytest 43, vitest 25, Playwright s19 4/4). Remaining: `/review-slice` round 1,
+  fixes, full pytest + Playwright once, merge, record, `[x]`. Exact list: `docs/state/slices/S19.md` "Remaining".
+- e2e stack is UP (rebuild the image first: one CSS tweak came after the last build). Deploying S19 also needs migration 0013 (deliberations).
 
 ## Previous: Phase G (headless), S18 done 2026-12-16 (merged to main, not deployed).
 - Founder approved the headless plan (`docs/state/plans/headless-plan.md`; D-054, D-055). Run slices in order;

@@ -637,6 +637,9 @@ def test_deliberation_api_and_the_founders_rating(org):
     audit = rows(AuditLog, AuditLog.action == "deliberation.rated")
     assert [a.detail["rating"] for a in audit] == ["up", None]
     assert org.get("/api/tasks/nope/deliberation").status_code == 404
+    # a task with no exchange (yet) is not an error: the task page polls it without console noise
+    waiting = org.get(f"/api/tasks/{request_task()}/deliberation")
+    assert waiting.status_code == 200 and waiting.json() is None
     eff = org.get("/api/usage/cos").json()
     assert eff["plans"] == 1 and eff["thumbs_up"] == 0 and eff["codex_calls"] == 1
 

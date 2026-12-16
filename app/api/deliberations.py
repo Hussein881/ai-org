@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.auth import current_session
-from app.db.models import Deliberation
+from app.db.models import Deliberation, Task
 from app.db.session import get_db
 from app.org import deliberation
 
@@ -119,12 +119,14 @@ def _out(row: Deliberation) -> DeliberationOut:
     return DeliberationOut.model_validate(data)
 
 
-@router.get("/tasks/{task_id}/deliberation", response_model=DeliberationOut)
-def get_deliberation(task_id: str, db: Session = Depends(get_db)) -> DeliberationOut:
+@router.get("/tasks/{task_id}/deliberation", response_model=DeliberationOut | None)
+def get_deliberation(task_id: str, db: Session = Depends(get_db)) -> DeliberationOut | None:
+    """The exchange behind a plan request; null while there is none (not yet, or not a plan
+    request), so the task page can ask without an error. 404 only for an unknown task."""
+    if db.get(Task, task_id) is None:
+        raise HTTPException(404, "no such task")
     row = db.scalar(select(Deliberation).where(Deliberation.request_task_id == task_id))
-    if row is None:
-        raise HTTPException(404, "no deliberation for this task")
-    return _out(row)
+    return None if row is None else _out(row)
 
 
 @router.post("/deliberations/{deliberation_id}/rating", response_model=DeliberationOut)

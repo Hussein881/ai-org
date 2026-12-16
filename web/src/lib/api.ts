@@ -46,6 +46,10 @@ export type BuildRun = components['schemas']['BuildRunOut']
 export type RunTimeline = components['schemas']['RunOut']
 export type RunSegment = components['schemas']['SegmentOut']
 export type ActivityFilter = { role?: string; task?: string; kind?: string; severity?: string }
+export type Deliberation = components['schemas']['DeliberationOut']
+export type PlanBody = components['schemas']['PlanBody']
+export type CosEffectiveness = components['schemas']['EffectivenessOut']
+export type PointRating = 'up' | 'down'
 
 export class ApiError extends Error {
   status: number
@@ -116,6 +120,13 @@ export const api = {
   },
   buildRuns: () => request<BuildRun[]>('/api/activity/builds'),
   usage: () => request<UsageOut>('/api/usage'),
+  cosEffectiveness: () => request<CosEffectiveness>('/api/usage/cos'),
+  deliberation: (taskId: string) => request<Deliberation | null>(`/api/tasks/${encodeURIComponent(taskId)}/deliberation`),
+  ratePoint: (id: string, round: number, point: number, rating: PointRating | null) =>
+    request<Deliberation>(`/api/deliberations/${encodeURIComponent(id)}/rating`, {
+      method: 'POST',
+      body: JSON.stringify({ round, point, rating }),
+    }),
   adminStatus: () => request<AdminStatus>('/api/admin/status'),
   stop: (reason: string) => request<AdminStatus>('/api/admin/stop', { method: 'POST', body: JSON.stringify({ reason }) }),
   resume: () => request<AdminStatus>('/api/admin/resume', { method: 'POST' }),
