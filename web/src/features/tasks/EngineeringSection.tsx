@@ -7,6 +7,7 @@ import { statusLabel } from './TasksPage'
 type Engineering = components['schemas']['EngineeringOut']
 type Round = components['schemas']['QaRoundOut']
 type Linked = components['schemas']['LinkedTaskOut']
+type RepoResult = components['schemas']['RepoResultOut']
 
 const KIND_LABEL: Record<string, string> = {
   engineering: 'Engineering request',
@@ -146,12 +147,38 @@ function RoundCard({ r, latest }: { r: Round; latest: boolean }) {
   )
 }
 
+/** S21: the result step after QA passed: a PR link, the merged commit, or why it failed. */
+export function RepoResultRow({ r }: { r: RepoResult }) {
+  const sha = r.commit ? <code className="font-mono text-xs">{r.commit.slice(0, 10)}</code> : null
+  return (
+    <>
+      <dt className="text-muted-foreground">Result</dt>
+      <dd className="break-words">
+        {r.result === 'pr' &&
+          (r.pr_url ? (
+            <a href={r.pr_url} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">
+              Pull request
+            </a>
+          ) : (
+            'Pull request opened'
+          ))}
+        {r.result === 'merged' && <>Merged {sha}</>}
+        {r.result === 'pending' && <span className="text-muted-foreground">Result step not finished</span>}
+        {r.result === 'error' && <span className="text-status-blocked">Result step failed: {r.error ?? 'unknown'}</span>}
+      </dd>
+    </>
+  )
+}
+
 export function EngineeringSection({ eng, status }: { eng: Engineering; status: string }) {
   const last = eng.rounds.length - 1
   return (
     <section aria-label="Engineering" className="space-y-3">
       <h2 className="text-sm font-medium">Engineering</h2>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dt className="text-muted-foreground">Repository</dt>
+        <dd>{eng.repo_name ?? 'Test repository (toy)'}</dd>
+        {eng.repo_result && <RepoResultRow r={eng.repo_result} />}
         {eng.branch && (
           <>
             <dt className="text-muted-foreground">Branch</dt>

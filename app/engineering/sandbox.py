@@ -52,6 +52,11 @@ _CLAUDE_HIDDEN_DIRS = (
     "backups",
 )
 _CLAUDE_HIDDEN_FILES = ("history.jsonl",)
+# S21: the toolchain a registered repository's install/lint/test commands use (uv and the Python
+# builds it manages; a uv venv links to them by absolute path), bound read-only at the host path
+# in every sandbox. Binaries only: no uv config, cache or credentials.
+_TOOLCHAIN = (".local/bin/uv", ".local/bin/uvx", ".local/share/uv/python")
+IN_SANDBOX_ENV = "AIORG_IN_SANDBOX"
 _MAX_OUTPUT = 5_000_000
 # Resource caps (a fork bomb or memory hog in the coder's tests must not take the host down).
 # The process cap counts only this sandbox's processes (its own user namespace). The memory cap
@@ -72,6 +77,10 @@ class SandboxUnavailable(ProviderError):
 
 
 def available(network: bool = False) -> bool:
+    """False inside a sandbox (S21: a repo's own tests run there and cannot nest one; tests
+    that need it skip instead of failing)."""
+    if os.environ.get(IN_SANDBOX_ENV) == "1":
+        return False
     tools = os.access(BWRAP, os.X_OK) and os.access(PRLIMIT, os.X_OK)
     return tools and (not network or shutil.which(SLIRP) is not None)
 
@@ -154,12 +163,20 @@ def argv(
     home: Path | None = None,
     run_dir: Path | None = None,
     sessions_dir: str | Path | None = None,
+    egress_dir: str | Path | None = None,
+    cache_dir: str | Path | None = None,
+    env: dict[str, str] | None = None,
+    address_space: int = MAX_ADDRESS_SPACE,
 ) -> list[str]:
     """The bwrap command line that runs `inner` with `workdir` as its only project directory.
 
     `network` gives the sandbox its own network namespace for slirp4netns (see `run`); without a
     `run_dir` (made by `run`) HOME is an empty tmpfs and DNS is the host's (unreachable).
-    `sessions_dir` (S20, Claude runtime only) keeps the CLI's session files across runs."""
+    `sessions_dir` (S20, Claude runtime only) keeps the CLI's session files across runs.
+    S21 install step (no network of its own): `egress_dir` holds the package-index proxy's
+    socket (bound at /egress), `cache_dir` is the task's package cache (bound at /cache), `env`
+    names the proxy; `address_space` raises the address-space cap (Node reserves far more than
+    it uses), it is never dropped for code from a task."""
     wd = _workdir(workdir)
     home = home or Path.home()
     sessions = None
@@ -167,6 +184,24 @@ def argv(
         if not claude_runtime:
             raise ValueError("a session directory needs the Claude runtime")
         sessions = _sessions_dir(sessions_dir, wd)
+    extra: list[str] = []
+    if egress_dir is not None:
+        if network or claude_runtime:
+            raise ValueError("the egress proxy is for the offline install step only")
+        extra += ["--bind", str(_sessions_dir(egress_dir, wd)), "/egress"]
+    if cache_dir is not None:
+        cache = _sessions_dir(cache_dir, wd)
+        extra += ["--bind", str(cache), "/cache"]
+        env = {
+            **(env or {}),
+            "XDG_CACHE_HOME": "/cache",
+            "UV_CACHE_DIR": "/cache/uv",
+            "PIP_CACHE_DIR": "/cache/pip",
+            "npm_config_cache": "/cache/npm",
+        }
+    setenv: list[str] = []
+    for k, v in (env or {}).items():
+        setenv += ["--setenv", k, v]
     a = [BWRAP, "--die-with-parent", "--new-session", "--unshare-all"]
     a += ["--ro-bind", "/usr", "/usr"]
     for link, target in _MERGED:
@@ -185,7 +220,10 @@ def argv(
         a += ["--size", str(TMPFS_BYTES), "--tmpfs", str(home)]
     if claude_runtime:
         a += _claude_runtime(home, sessions)
+    for t in _TOOLCHAIN:
+        a += ["--ro-bind-try", str(home / t), str(home / t)]
     a += ["--bind" if writable else "--ro-bind", str(wd), str(wd)]
+    a += extra + setenv
     a += [
         "--chdir",
         str(wd),
@@ -196,22 +234,31 @@ def argv(
         "TMPDIR",
         SANDBOX_TMP,
         "--setenv",
+        "PATH",
+        f"{home}/.local/bin:/usr/local/bin:/usr/bin:/bin",
+        "--setenv",
+        "UV_PYTHON_DOWNLOADS",
+        "never",
+        "--setenv",
+        IN_SANDBOX_ENV,
+        "1",
+        "--setenv",
         "PYTHONDONTWRITEBYTECODE",
         "1",
         "--setenv",
         "GIT_CONFIG_NOSYSTEM",
         "1",
         "--",
-        *_limits(claude_runtime),
+        *_limits(claude_runtime, address_space),
         *inner,
     ]
     return a
 
 
-def _limits(claude_runtime: bool) -> list[str]:
+def _limits(claude_runtime: bool, address_space: int = MAX_ADDRESS_SPACE) -> list[str]:
     caps = [f"--nproc={MAX_PROCS}"]
     if not claude_runtime:
-        caps.append(f"--as={MAX_ADDRESS_SPACE}")
+        caps.append(f"--as={address_space}")
     return [PRLIMIT, *caps, "--"]
 
 
@@ -389,6 +436,10 @@ def run(
     max_output: int = _MAX_OUTPUT,
     on_line: Callable[[str], None] | None = None,
     sessions_dir: str | Path | None = None,
+    egress_dir: str | Path | None = None,
+    cache_dir: str | Path | None = None,
+    env: dict[str, str] | None = None,
+    address_space: int = MAX_ADDRESS_SPACE,
 ) -> tuple[int, bytes, bytes]:
     """Run `inner` in the sandbox; killed (whole process group) on timeout or a stop. With
     `network`, the program starts only after its user-mode network is up (fails closed). Each
@@ -407,6 +458,10 @@ def run(
             home=home,
             run_dir=run_dir,
             sessions_dir=sessions_dir,
+            egress_dir=egress_dir,
+            cache_dir=cache_dir,
+            env=env,
+            address_space=address_space,
         )
         fds: list[int] = []
         info_r = info_w = blk_r = blk_w = -1

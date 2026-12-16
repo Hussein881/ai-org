@@ -51,6 +51,9 @@ class Workspace:
     session_id: str | None = None
     resume: bool = False
     session_dir: str | None = None
+    # S21: the repository's own CLAUDE.md (trusted bare, default branch, capped and redacted),
+    # passed with --append-system-prompt; settings, hooks and permissions are still never loaded
+    append_system_prompt: str = ""
 
 
 @dataclass(frozen=True)

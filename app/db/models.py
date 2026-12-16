@@ -132,6 +132,27 @@ class Task(_Row, Base):
     plan_id: Mapped[str | None] = mapped_column(ForeignKey("plans.id"), nullable=True, index=True)
     # S09: the task that dispatched this one (engineering -> code -> answer)
     parent_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id"), nullable=True, index=True)
+    # S21: the repository an engineering/code task works on; None = the toy fixture (S09)
+    repo_id: Mapped[str | None] = mapped_column(ForeignKey("repos.id"), nullable=True, index=True)
+
+
+class Repo(_Row, Base):
+    """A registered repository (S21). `deploy_key_path` names a key file on the host; the key
+    itself is never stored. `pr` repos are never merged by the org; only a `local-merge` repo
+    may have the deploy hook (ai-org, D-055)."""
+
+    __tablename__ = "repos"
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    remote_url: Mapped[str] = mapped_column(String(500))
+    deploy_key_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    default_branch: Mapped[str] = mapped_column(String(100), default="main")
+    install_cmd: Mapped[str] = mapped_column(Text, default="")
+    lint_cmd: Mapped[str] = mapped_column(Text, default="")
+    test_cmd: Mapped[str] = mapped_column(Text, default="")
+    merge_mode: Mapped[str] = mapped_column(String(16), default="pr")
+    deploy_hook: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class Plan(_Row, Base):

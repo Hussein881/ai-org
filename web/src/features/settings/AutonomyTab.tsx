@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, type AutonomyLevel, type AutonomyOut } from '@/lib/api'
 
@@ -34,10 +36,18 @@ const FLOOR: Record<string, string> = {
 function AutonomyForm({ current }: { current: AutonomyOut }) {
   const qc = useQueryClient()
   const [level, setLevel] = useState<AutonomyLevel>(current.level)
+  const [autoDeploy, setAutoDeploy] = useState(current.auto_deploy)
+  // after a failed or rolled-back deploy, new deploys wait until this page is saved (D-055)
+  const health = useQuery({ queryKey: ['system-health'], queryFn: api.systemHealth })
+  const held = health.data?.deploy?.held ?? false
   const save = useMutation({
-    mutationFn: () => api.saveAutonomy(level),
-    onSuccess: (v) => qc.setQueryData(['settings', 'autonomy'], v),
+    mutationFn: () => api.saveAutonomy(level, autoDeploy),
+    onSuccess: (v) => {
+      qc.setQueryData(['settings', 'autonomy'], v)
+      void qc.invalidateQueries({ queryKey: ['system-health'] })
+    },
   })
+  const dirty = level !== current.level || autoDeploy !== current.auto_deploy
   return (
     <section aria-labelledby="autonomy-h" className="rounded-xl border bg-card p-4">
       <h2 id="autonomy-h" className="font-semibold">Autonomy</h2>
@@ -72,12 +82,35 @@ function AutonomyForm({ current }: { current: AutonomyOut }) {
             </label>
           ))}
         </fieldset>
+        <div className="mt-4 flex items-start gap-3 rounded-lg border p-3">
+          <Checkbox
+            id="auto_deploy"
+            checked={autoDeploy}
+            onCheckedChange={(v) => setAutoDeploy(v === true)}
+            className="mt-0.5"
+          />
+          <Label htmlFor="auto_deploy" className="block font-normal">
+            <span className="block font-medium">Deploy ai-org by itself after a merge</span>
+            <span className="block text-sm text-muted-foreground">
+              Only when no task is running: backup, rehearsal, deploy, health check, and an automatic rollback if the
+              check fails. The result shows on System health.
+            </span>
+          </Label>
+        </div>
+        {held && (
+          <Alert className="mt-3">
+            <AlertDescription>
+              The last deploy failed or was rolled back, so new deploys wait. Check System health, then save this page to
+              let them run again.
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={level === current.level || save.isPending}>
+          <Button type="submit" disabled={(!dirty && !held) || save.isPending}>
             {save.isPending ? 'Saving…' : 'Save'}
           </Button>
           <span role="status" className="text-sm text-muted-foreground">
-            {save.isSuccess && level === current.level ? 'Saved.' : ''}
+            {save.isSuccess && !dirty ? 'Saved.' : ''}
           </span>
         </div>
         {save.isError && (

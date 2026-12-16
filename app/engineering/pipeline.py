@@ -21,7 +21,8 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.core import control, effects, tasks
 from app.db.models import AuditLog, Message, QaReview, Run, Task, TaskDependency
-from app.engineering import sandbox, workspace
+from app.engineering import repos, results, sandbox, workspace
+from app.engineering.repos import RepoError, RepoSpec
 from app.gateway.router import Gateway, TaskRef
 from app.gateway.types import (
     CODER_ROLE,
@@ -35,6 +36,7 @@ from app.gateway.types import (
     Workspace,
     utcnow,
 )
+from app.ops import deploy
 from app.org import org_settings, prompts
 from app.org.alerts import raise_alert
 from app.policy import chain
@@ -145,14 +147,27 @@ def _card(db: Session, task: Task) -> str:
     return body or f"Task: {task.title}\n{task.description}"
 
 
-def card_text(task: Task) -> str:
+def card_text(task: Task, repo: RepoSpec = repos.TOY) -> str:
+    where = "toy (Python, standard library)" if repo.is_toy else repo.name
     return (
-        f"Task card from the Engineering Director\nRepository: toy (Python, standard library)\n"
+        f"Task card from the Engineering Director\nRepository: {where}\n"
         f"Branch: {workspace.branch_for(task.id)}\nTitle: {task.title}\n"
         f"Details: {task.description or '(none)'}\n"
         "Done when: the change is committed on the branch, it has tests, and "
-        "`python3 -m unittest discover -s tests -t .` passes."
+        f"`{repo.test_cmd or 'the tests'}` passes."
     )
+
+
+_TOOL_CMD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._/=-]{0,199}$")
+
+
+def coder_tools(repo: RepoSpec) -> tuple[str, ...]:
+    """The coder's allowlist. A registered repository adds `Bash(<its test command>:*)` when the
+    command is plain text (nothing that could widen the rule: no `*`, `(`, `)`, `;`, newline)."""
+    rule = f"Bash({repo.test_cmd.strip()}:*)"
+    if repo.is_toy or not _TOOL_CMD.match(repo.test_cmd.strip()) or rule in ALLOWED_TOOLS:
+        return ALLOWED_TOOLS
+    return (*ALLOWED_TOOLS, rule)
 
 
 def _last_json(text: str) -> dict[str, Any] | None:
@@ -199,7 +214,13 @@ def finish(db: Session, task: Task, run: Run, gateway: Gateway | None) -> None:
 
 # ---- Director: dispatch -----------------------------------------------------------
 def _dispatch(db: Session, task: Task, run: Run) -> None:
-    """One task card to one coding worker (scope D-047). The card is the hand-off message."""
+    """One task card to one coding worker (scope D-047). The card is the hand-off message. The
+    code task runs against the request's repository (S21; none = the toy fixture)."""
+    try:
+        repo = repos.for_task(db, task.repo_id)
+    except RepoError as e:
+        echo._fail(db, task, run, str(e))
+        return
     try:
         child = tasks.create_task(
             db,
@@ -211,7 +232,7 @@ def _dispatch(db: Session, task: Task, run: Run) -> None:
             purpose="work",
             kind="code",
             commit=False,
-            message_body=card_text(task),
+            message_body=card_text(task, repo),
             data_class=task.data_class,
         )
     except ChainOfCommandError as e:
@@ -220,6 +241,7 @@ def _dispatch(db: Session, task: Task, run: Run) -> None:
             echo._fail(db, task, run, f"refused by policy: {e.detail}")
         return
     child.parent_id = task.id
+    child.repo_id = task.repo_id
     # F1 (S20): a plan step's dependents wait for the code task (its QA), not just the hand-off
     for (dependent,) in db.execute(
         select(TaskDependency.task_id).where(TaskDependency.depends_on_id == task.id)
@@ -228,7 +250,7 @@ def _dispatch(db: Session, task: Task, run: Run) -> None:
     # the card names the child's branch: rewrite it now that the child has an id
     msg = db.scalar(select(Message).where(Message.task_id == child.id))
     if msg is not None:
-        msg.body = card_text(child)
+        msg.body = card_text(child, repo)
     _complete(
         db,
         task,
@@ -377,12 +399,33 @@ def _code(db: Session, task: Task, run: Run, gateway: Gateway, s: Settings) -> N
     parts, versions = _coder_parts(db, task, warm)
     asked = len(answers(db, task))
     budget = org_settings.budgets(db)  # Settings > Budgets, read at call time (S17)
+    try:
+        repo = repos.for_task(db, task.repo_id)
+    except RepoError as e:
+        raise _Fail(str(e)) from None
     db.rollback()  # never hold row locks across a model call or a test run
     try:
-        wd = workspace.ensure_clone(s, task.id)
+        wd = workspace.ensure_clone(s, task.id, repo)
         sessions = workspace.session_dir(s, task.id)
+        guide = workspace.claude_md(s, repo)
     except (workspace.WorkspaceError, OSError, ValueError):
         raise _Fail("the task workspace could not be created") from None
+    if not resume and not warm and repo.install_cmd:
+        # S21: dependencies first (package indexes only), so the coder works offline with them.
+        # Red: a deterministic failed round, no model call (a repeat stops the loop)
+        try:
+            installed, out = workspace.install(s, task.id, repo)
+        except workspace.WorkspaceError as e:
+            installed, out = False, str(e)
+        except GatewayError as e:  # killed by a stop or cancel, or no sandbox
+            _gateway_outcome(db, task, run, Halted() if e.args[:1] == ("killed",) else e)
+            return
+        if not installed:
+            failed = {"issue": "the install step failed", "file": None}
+            failed["fp"] = fingerprint(failed)
+            review = _Review("deterministic", "full")
+            _record(db, task, run, None, review, [failed], False, out, "", None, {}, repo)
+            return
     reply: Result | None = None
     stopped_early = ""
     if not resume:
@@ -399,11 +442,12 @@ def _code(db: Session, task: Task, run: Run, gateway: Gateway, s: Settings) -> N
                 cancelled=_canceller(db, run),
                 workspace=Workspace(
                     str(wd),
-                    ALLOWED_TOOLS,
+                    coder_tools(repo),
                     budget.coder_max_turns,
                     session_id=sid,
                     resume=warm,
                     session_dir=str(sessions),
+                    append_system_prompt=guide,
                 ),
                 prompt_versions=versions,
             )
@@ -424,7 +468,7 @@ def _code(db: Session, task: Task, run: Run, gateway: Gateway, s: Settings) -> N
                 _ask(db, task, run, question.strip(), denied)
                 return
             stopped_early = "the coding worker asked again after its question budget"
-    _qa(db, task, run, gateway, s, stopped_early, denied)
+    _qa(db, task, run, gateway, s, stopped_early, denied, repo)
 
 
 def _audit_denials(db: Session, actor: str, task: Task, names: Sequence[str]) -> None:
@@ -623,6 +667,7 @@ def _review_call(
     diff: str,
     tests_out: str,
     prior: QaReview | None,
+    repo: RepoSpec = repos.TOY,
 ) -> _Review:
     """QA in a fresh context over a trusted read-only checkout. Round 1 (or after a
     deterministic fail) reviews the whole diff; after a model fail it verifies the listed defects
@@ -631,19 +676,19 @@ def _review_call(
     listed, mode, scope_diff = _listed(prior), "full", diff
     if listed and prior is not None and prior.commit_sha:
         try:
-            scope_diff, mode = workspace.repair_diff(s, prior.commit_sha, sha), "verify"
+            scope_diff, mode = workspace.repair_diff(s, prior.commit_sha, sha, repo), "verify"
         except workspace.WorkspaceError:  # the old commit is gone: review the whole change
             listed = []
     if mode == "verify" and prior is not None and prior.commit_sha:
-        ranges = workspace.changed_ranges(s, prior.commit_sha, sha, merge_base=False)
+        ranges = workspace.changed_ranges(s, prior.commit_sha, sha, merge_base=False, repo=repo)
     else:
-        ranges = workspace.changed_ranges(s, workspace.MAIN, sha)
-    files = workspace.files_at(s, sha)
+        ranges = workspace.changed_ranges(s, repo.default_branch, sha, repo=repo)
+    files = workspace.files_at(s, sha, repo)
     protocol = prompts.resolve(db, "qa", task.id)
     parts = _review_parts(db, task, protocol, mode, scope_diff, tests_out, listed)
     db.rollback()
-    with workspace.review_checkout(s, task.id, sha) as repo:
-        roots = (str(repo), os.path.realpath(repo))  # QA's tools show absolute paths
+    with workspace.review_checkout(s, task.id, sha, repo) as checkout:
+        roots = (str(checkout), os.path.realpath(checkout))  # QA's tools show absolute paths
         res = gateway.complete(
             QA,
             TaskRef(task.id, run.id),
@@ -654,7 +699,7 @@ def _review_call(
             max_output_tokens=2000,
             timeout_s=QA_TIMEOUT_S,
             cancelled=_canceller(db, run),
-            workspace=Workspace(str(repo), QA_TOOLS, QA_MAX_TURNS, writable=False),
+            workspace=Workspace(str(checkout), QA_TOOLS, QA_MAX_TURNS, writable=False),
             prompt_versions={protocol.key: protocol.version},
         )
     out = _Review(f"{res.provider}:{res.model}"[:80], mode)
@@ -718,7 +763,7 @@ def _review_call(
     return out
 
 
-def _same_tree(s: Settings, prior: QaReview | None, sha: str) -> bool:
+def _same_tree(s: Settings, prior: QaReview | None, sha: str, repo: RepoSpec = repos.TOY) -> bool:
     """The new commit's files equal the last failed round's, after a coder-caused failure: the
     repair changed nothing, so another round would repeat the last one."""
     if prior is None or prior.verdict != "fail" or not prior.commit_sha:
@@ -726,7 +771,7 @@ def _same_tree(s: Settings, prior: QaReview | None, sha: str) -> bool:
     if not any(isinstance(d, dict) and d.get("fp") for d in prior.defects):
         return False  # the last round failed for reasons the coder can't fix (infra)
     try:
-        return workspace.tree_of(s, sha) == workspace.tree_of(s, prior.commit_sha)
+        return workspace.tree_of(s, sha, repo) == workspace.tree_of(s, prior.commit_sha, repo)
     except workspace.WorkspaceError:
         return False
 
@@ -739,6 +784,7 @@ def _qa(
     s: Settings,
     stopped_early: str,
     coder_denied: Sequence[str] = (),
+    repo: RepoSpec = repos.TOY,
 ) -> None:
     """Cheap deterministic gates first (export, branch, no-progress, syntax check, tests); the
     model review only on green (S20: a red check goes back to the coder with no QA call)."""
@@ -751,18 +797,19 @@ def _qa(
     stop: str | None = None
     prior = _last_review(db, task)
     try:
-        sha = workspace.export_head(s, task.id)
-        based, ahead = workspace.ahead_of_main(s, sha)
-        diff = workspace.diff(s, sha)
+        sha = workspace.export_head(s, task.id, repo)
+        based, ahead = workspace.ahead_of_main(s, sha, repo)
+        diff = workspace.diff(s, sha, repo)
         if not based:
-            defects.append({"issue": "the branch is not based on main"})
+            defects.append({"issue": f"the branch is not based on {repo.default_branch}"})
         if ahead == 0:
             defects.append({"issue": "nothing was committed on the task branch"})
-        if _same_tree(s, prior, sha):
+        if _same_tree(s, prior, sha, repo):
             stop = "no_progress"
             defects.append({"issue": NO_PROGRESS})
         else:
-            tests_ok, tests_out = workspace.run_tests(s, sha)
+            cache = None if repo.is_toy else workspace.cache_dir(s, task.id)
+            tests_ok, tests_out = workspace.run_tests(s, sha, repo, cache)
             if not tests_ok:
                 # one defect per failing test, so a test that fails again is a repeat even when
                 # the set of failing tests changed
@@ -787,7 +834,7 @@ def _qa(
             return
         _set_qa_status(db, "working", task.id)
         try:
-            review = _review_call(db, task, run, gateway, s, sha, diff, tests_out, prior)
+            review = _review_call(db, task, run, gateway, s, sha, diff, tests_out, prior, repo)
             db.rollback()
         except workspace.WorkspaceError:
             db.rollback()
@@ -817,6 +864,7 @@ def _qa(
         diff,
         stop,
         {CODER: tuple(coder_denied), QA: review.denials},
+        repo,
     )
 
 
@@ -849,9 +897,10 @@ def _record(
     diff: str,
     loop_stop: str | None,
     denied: dict[str, tuple[str, ...]],
+    repo: RepoSpec = repos.TOY,
 ) -> None:
     """One transaction: the review row, the hand-off messages, the loop guards (S20) and the
-    gate decision."""
+    gate decision. A pass on a registered repository then runs its result step (S21)."""
     if not echo._lock_owned(db, task, run):
         return
     stop = control.stop_reason(db)
@@ -914,6 +963,9 @@ def _record(
         "qa_review_id": review.id,
         "verdict": verdict,
     }
+    deliver = verdict == "pass" and not repo.is_toy
+    if deliver:  # evidence that the result step is owed, should the worker die before it ends
+        run.result["result_pending"] = repo.merge_mode
     payload = {"round": rnd, "verdict": verdict, "defects": failing, "mode": outcome.mode}
     if loop_stop:
         payload["stop"] = loop_stop
@@ -968,6 +1020,60 @@ def _record(
     db.commit()
     if ended:  # the warm session ends with the task (a Retry starts a fresh one)
         workspace.drop_session(get_settings(), task.id)
+        workspace.drop_cache(get_settings(), task.id)
+    if deliver:
+        _deliver(db, task, run, repo)
+
+
+def _deliver(db: Session, task: Task, run: Run, repo: RepoSpec) -> None:
+    """S21 result step after a committed pass, no row lock held during git or `gh`: `pr` pushes
+    the branch and opens a PR (never merged); `local-merge` merges into the default branch. A
+    failure leaves the task completed, records the reason on the run and raises an alert."""
+    task_id, run_id, title = task.id, run.id, task.title
+    db.rollback()
+    stop = control.stop_reason(db)  # pressed after the pass: nothing leaves the machine
+    db.rollback()
+    if stop is not None:
+        out = {"result": "error", "error": f"not run: the emergency stop is on ({stop})"[:300]}
+    else:
+        try:
+            out = results.deliver(get_settings(), task_id, title, repo)
+        except (results.ResultError, RepoError) as e:
+            out = {"result": "error", "error": str(e)[:300]}
+    with Session(db.get_bind()) as w:
+        row = w.get(Run, run_id, with_for_update=True)
+        owner = w.get(Task, task_id)
+        if row is None or owner is None:
+            return
+        result = {k: v for k, v in (row.result or {}).items() if k != "result_pending"}
+        row.result = {**result, **out}
+        action = {"pr": "repo.pr_opened", "merged": "repo.merged"}.get(out["result"])
+        w.add(
+            AuditLog(
+                actor=DIRECTOR,
+                action=action or "repo.result_failed",
+                task_id=task_id,
+                detail={"repo": repo.name, **out},
+            )
+        )
+        echo._emit(w, "run.output", owner, row, {"repo": repo.name, **out})
+        if action == "repo.merged" and repo.deploy_hook:  # D-055: the ops tick deploys it
+            deploy.request(w, task_id, str(out.get("merged_commit", "")))
+        if action is None:
+            raise_alert(
+                w,
+                kind="repo_result_failed",
+                severity="warning",
+                title=f"QA passed but the {repo.merge_mode} step failed: {title}"[:200],
+                body=str(out.get("error", ""))[:500],
+                role=DIRECTOR,
+                link=f"/tasks/{task_id}",
+                evidence_kind="run",
+                evidence_id=run_id,
+                action_needed=True,
+                dedupe_key=f"repo_result:{run_id}",
+            )
+        w.commit()
 
 
 def _earlier_fingerprints(db: Session, task: Task) -> set[str]:

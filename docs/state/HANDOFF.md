@@ -1,22 +1,25 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Next: S21 IN PROGRESS (`[~]`) on branch `slice/S21-real-repos` (checkout it; never restart the worker from it).
-- Session 1 did plan + chunk A (registry, workspace, egress proxy). `docs/state/slices/S21.md` "Remaining" lists
-  chunks B-E in order: do them from there; don't re-plan. Read that record first, then only the files it names.
+## Next: S22 (Context engineering), `[ ]`. Read only its TASKS.md section.
 
-## S20 DONE 2026-12-16, merged to main, not deployed (record slices/S20.md).
-- S20: cheap checks before QA, QA on claude_cli read-only (no test tool), verify rounds, fingerprints (repeat → failed_qa +
-  alert), no-progress stop, out-of-scope → draft backlog task, warm coder sessions, F1 (plan steps code). Migration 0014.
-- Review: R1 FAIL (scope fail-open) → repaired by class → R2 PASS_WITH_NOTES. Full pytest 1449; Playwright 73 + 1 skip.
+## S21 DONE 2026-12-16, merged to main, not deployed (record slices/S21.md).
+- Repo registry (migration 0015, Settings > Repositories, Tasks > New picker), bare cache per repo + isolated task clone,
+  install step via host CONNECT proxy (PyPI/npm only), repo CLAUDE.md to the coder, PR (outside, never merged) or
+  local-merge (ai-org only) + D-055 self-deploy with rollback, `aiorgctl import-slices` (drafts by default).
+- Review: R1 FAIL (2 serious) → repaired by class → R2 PASS_WITH_NOTES. Full pytest 1533 + 2 skip; Playwright 75 + 1 skip.
+- An ai-org merge the live tree can't take (main checked out) lands on branch `org/main` in the live tree; the deploy
+  ff-merges it. With auto-deploy off, merge `org/main` by hand before committing to main, or new ai-org tasks hit "diverged".
+- Follow-up root step (after one imported slice ran end to end): `sudo systemctl disable --now build-runner.service`.
+- Live smoke: `bash scripts/test-db.sh -m live tests/integration/test_s21_live.py -q -s` (uses CLI quota).
+
+## S20 DONE 2026-12-16 (merged, not deployed; slices/S20.md). QA loop guards, warm coder sessions; migration 0014.
 - F1 side effect: the CEO can only assign the Director, so every approved plan step now runs the coding pipeline.
 - e2e: the e2e DB persists across `up`; if `s08` times out in its last axe scan, run `e2e-stack.sh down` then `up --no-build`.
-
-## S19 DONE 2026-12-16 (merged to main, not deployed; record slices/S19.md).
-- CEO drafts, Codex CoS critiques, CEO finalises (`deliberations`, 0013); Deliberation tab + `/usage` card. Full pytest 1429.
-- Deploying S16-S20 needs migrations 0011-0014 (0014 = S20), an API image rebuild and a worker restart. After deploy check once: a real plan
+- S19 DONE (merged, not deployed; slices/S19.md): CEO drafts, Codex CoS critiques, CEO finalises (0013).
+- Deploying S16-S21 needs migrations 0011-0015 (0015 = S21), an API image rebuild and a worker restart. After deploy check once: a real plan
   shows a Codex critique; one coder task shows `run.step` lines on Activity (else record a real stream, fix `StepTracker`).
 
-## Phase G (headless): plan `docs/state/plans/headless-plan.md` (D-054, D-055); S17, S18 done (records in slices/).
+## Phase G (headless): plan `docs/state/plans/headless-plan.md` (D-054, D-055); S17-S21 done (records in slices/).
 - Run slices in order; each reads only its own section + the plan section it names. No redeploy inside a slice.
 - Docker builds fail DNS inside compose (host DNS works). For e2e after a web/ or app/ change:
   `docker build --network host -t aiorg-e2e-api .` then `bash scripts/e2e-stack.sh up --no-build`.
@@ -25,9 +28,8 @@
 - Flaky under load: `tests/unit/test_sandbox.py::test_coder_network_cannot_reach_host_loopback` (`-n 4`); e2e timing waits in
   `s05b` (30 s limit) and `s08` (edge pulse), both pass alone.
 
-## State 2026-12-16: S00 to S15 done and DEPLOYED; S16 to S20 merged, not deployed.
+## State 2026-12-16: S00 to S15 done and DEPLOYED; S16 to S21 merged, not deployed.
 - Live: everything on main up to S15; DB at migration 0010 (S17 adds 0011, S18 0012, S19 0013); worker runs main.
-- Run history wiped 2026-12-16 02:19 UTC after backup `20261216T021919Z`.
 - Project verdict PARTIAL (docs/FINAL_REPORT.md).
 
 ## Open findings (FINAL_REPORT)

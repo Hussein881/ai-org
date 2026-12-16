@@ -74,8 +74,10 @@ function TaskForm() {
   const qc = useQueryClient()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
+  const [repoId, setRepoId] = useState('')
+  const repos = useQuery({ queryKey: ['repos'], queryFn: api.repos })
   const create = useMutation({
-    mutationFn: () => api.createTask(title.trim(), description),
+    mutationFn: () => api.createTask(title.trim(), description, repoId || null),
     onSuccess: () => {
       setTitle('')
       setDescription('')
@@ -84,7 +86,7 @@ function TaskForm() {
   })
   return (
     <form
-      className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-[1fr_1fr_auto] md:items-end"
+      className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-[1fr_1fr_12rem_auto] md:items-end"
       onSubmit={(e) => {
         e.preventDefault()
         create.mutate()
@@ -98,11 +100,35 @@ function TaskForm() {
         <Label htmlFor="task-desc">Details (optional)</Label>
         <Input id="task-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
+      <div className="space-y-2">
+        <Label htmlFor="task-repo">Repository</Label>
+        <select
+          id="task-repo"
+          className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm max-md:h-10"
+          value={repoId}
+          aria-describedby={repos.isError ? 'task-repo-err' : undefined}
+          onChange={(e) => setRepoId(e.target.value)}
+        >
+          <option value="">Test repository (toy)</option>
+          {repos.data
+            ?.filter((r) => r.enabled)
+            .map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+        </select>
+        {repos.isError && (
+          <p id="task-repo-err" className="text-xs text-status-blocked">
+            Couldn't load repositories.
+          </p>
+        )}
+      </div>
       <Button type="submit" disabled={create.isPending || !title.trim()}>
         {create.isPending ? 'Assigning…' : 'Assign to CEO'}
       </Button>
       {create.isError && (
-        <Alert variant="destructive" role="alert" className="md:col-span-3">
+        <Alert variant="destructive" role="alert" className="md:col-span-4">
           <AlertDescription>{create.error.message}</AlertDescription>
         </Alert>
       )}

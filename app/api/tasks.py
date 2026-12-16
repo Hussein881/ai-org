@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import current_session
 from app.core import control, deps, effects, state, tasks
-from app.db.models import Event, ModelUsage, Plan, QaReview, Run, Task
+from app.db.models import Event, ModelUsage, Plan, QaReview, Repo, Run, Task
 from app.db.session import engine, get_db
 from app.engineering import pipeline, workspace
 
@@ -26,6 +26,7 @@ class TaskIn(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     description: str = Field(default="", max_length=5000)
     assignee: str = "ceo"
+    repo_id: str | None = None  # S21: the repository its engineering steps work on (None = toy)
 
 
 class TaskOut(BaseModel):
@@ -40,6 +41,7 @@ class TaskOut(BaseModel):
     retry_at: datetime | None = None  # a ready task waits until then (quota reset or backoff)
     blocked_by: str | None = None  # an earlier step of its plan ended without completing
     waiting_on: str | None = None  # the earlier step it is waiting for
+    repo_id: str | None = None  # S21
 
 
 class EventOut(BaseModel):
@@ -89,10 +91,21 @@ class QuestionOut(BaseModel):
     answer: str | None
 
 
+class RepoResultOut(BaseModel):
+    """S21: how a passed code task's result step ended (from its newest run that has one)."""
+
+    result: Literal["pr", "merged", "error", "pending"]
+    pr_url: str | None = None
+    commit: str | None = None  # pushed (pr) or merged commit
+    error: str | None = None
+
+
 class EngineeringOut(BaseModel):
     """S09: the coding pipeline's evidence for an engineering, code or answer task."""
 
-    branch: str | None  # a code task's branch in the toy repository
+    branch: str | None  # a code task's branch in its repository
+    repo_name: str | None = None  # S21: None = the toy fixture
+    repo_result: RepoResultOut | None = None  # S21: PR link or merged commit
     parent: LinkedTaskOut | None
     children: list[LinkedTaskOut]
     questions: list[QuestionOut]
@@ -160,6 +173,34 @@ def _linked(t: Task) -> LinkedTaskOut:
     return LinkedTaskOut.model_validate(t, from_attributes=True)
 
 
+def _repo_result(db: Session, task: Task) -> RepoResultOut | None:
+    """Total over odd stored rows: shows what it can, never raises."""
+    for run in db.scalars(
+        select(Run).where(Run.task_id == task.id).order_by(Run.started_at.desc())
+    ):
+        r = run.result if isinstance(run.result, dict) else {}
+
+        def s(key: str, r: dict[str, Any] = r) -> str | None:
+            v = r.get(key)
+            return str(v)[:500] if v not in (None, "") else None
+
+        kind = r.get("result")
+        if kind == "pr":
+            url = s("pr_url")
+            return RepoResultOut(
+                result="pr",
+                pr_url=url if url and url.startswith("https://") else None,
+                commit=s("pushed_commit"),
+            )
+        if kind == "merged":
+            return RepoResultOut(result="merged", commit=s("merged_commit"))
+        if kind == "error":
+            return RepoResultOut(result="error", error=s("error"))
+        if r.get("result_pending"):
+            return RepoResultOut(result="pending")
+    return None
+
+
 def _engineering(db: Session, task: Task) -> EngineeringOut | None:
     if task.kind not in pipeline.KINDS:
         return None
@@ -170,8 +211,11 @@ def _engineering(db: Session, task: Task) -> EngineeringOut | None:
     )
     code = task.kind == "code"
     asked = pipeline.answers(db, task) if code else []
+    repo = db.get(Repo, task.repo_id) if task.repo_id else None
     return EngineeringOut(
         branch=workspace.branch_for(task.id) if code else None,
+        repo_name=repo.name if repo is not None else None,
+        repo_result=_repo_result(db, task) if code else None,
         parent=_linked(parent) if parent is not None else None,
         children=[_linked(c) for c in children],
         questions=[QuestionOut(question=q, answer=a) for q, a in asked],
@@ -219,6 +263,10 @@ def _runs(db: Session, task: Task) -> list[RunOut]:
 def create_task(
     body: TaskIn, session: dict[str, str] = Depends(current_session), db: Session = Depends(get_db)
 ) -> TaskOut:
+    if body.repo_id is not None:
+        repo = db.get(Repo, body.repo_id)
+        if repo is None or not repo.enabled:
+            raise HTTPException(422, "repository not found or disabled")
     try:
         task = tasks.create_task(
             db,
@@ -226,6 +274,7 @@ def create_task(
             description=body.description,
             assignee=body.assignee,
             actor=session["email"],
+            repo_id=body.repo_id,
         )
     except LookupError as e:
         raise HTTPException(422, str(e)) from None

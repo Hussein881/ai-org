@@ -640,6 +640,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Repos */
+        get: operations["list_repos_api_repos_get"];
+        put?: never;
+        /** Create Repo */
+        post: operations["create_repo_api_repos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repos/{repo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Repo */
+        put: operations["update_repo_api_repos__repo_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reviews": {
         parameters: {
             query?: never;
@@ -1125,8 +1160,10 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** Autonomy */
-        Autonomy: {
+        /** AutonomyIn */
+        AutonomyIn: {
+            /** Auto Deploy */
+            auto_deploy?: boolean | null;
             /**
              * Level
              * @enum {string}
@@ -1135,6 +1172,8 @@ export interface components {
         };
         /** AutonomyOut */
         AutonomyOut: {
+            /** Auto Deploy */
+            auto_deploy: boolean;
             /** Hard Floor */
             hard_floor: string[];
             /**
@@ -1661,6 +1700,31 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * DeployStatus
+         * @description S21 (D-055): ai-org's own deploy: what is owed now and how the last one ended.
+         */
+        DeployStatus: {
+            /** Commit */
+            commit?: string | null;
+            /**
+             * Held
+             * @default false
+             */
+            held: boolean;
+            /** Last Commit */
+            last_commit?: string | null;
+            /** Last Finished At */
+            last_finished_at?: string | null;
+            /** Last Note */
+            last_note?: string | null;
+            /** Last State */
+            last_state?: string | null;
+            /** State */
+            state: string;
+            /** Waiting */
+            waiting?: string | null;
+        };
         /** Disk */
         Disk: {
             /** Free Mb */
@@ -1715,6 +1779,9 @@ export interface components {
             parent: components["schemas"]["LinkedTaskOut"] | null;
             /** Questions */
             questions: components["schemas"]["QuestionOut"][];
+            /** Repo Name */
+            repo_name?: string | null;
+            repo_result?: components["schemas"]["RepoResultOut"] | null;
             /** Rounds */
             rounds: components["schemas"]["QaRoundOut"][];
         };
@@ -2245,6 +2312,100 @@ export interface components {
             /** Ids */
             ids?: string[];
         };
+        /** RepoIn */
+        RepoIn: {
+            /**
+             * Default Branch
+             * @default main
+             */
+            default_branch: string;
+            /**
+             * Deploy Hook
+             * @default false
+             */
+            deploy_hook: boolean;
+            /** Deploy Key Path */
+            deploy_key_path?: string | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Install Cmd
+             * @default
+             */
+            install_cmd: string;
+            /**
+             * Lint Cmd
+             * @default
+             */
+            lint_cmd: string;
+            /**
+             * Merge Mode
+             * @default pr
+             * @enum {string}
+             */
+            merge_mode: "pr" | "local-merge";
+            /** Name */
+            name: string;
+            /** Remote Url */
+            remote_url: string;
+            /** Test Cmd */
+            test_cmd: string;
+        };
+        /** RepoOut */
+        RepoOut: {
+            /** Default Branch */
+            default_branch: string;
+            /** Deploy Hook */
+            deploy_hook: boolean;
+            /** Deploy Key Path */
+            deploy_key_path: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Install Cmd */
+            install_cmd: string;
+            /** Is Ai Org */
+            is_ai_org: boolean;
+            /** Lint Cmd */
+            lint_cmd: string;
+            /**
+             * Merge Mode
+             * @enum {string}
+             */
+            merge_mode: "pr" | "local-merge";
+            /** Name */
+            name: string;
+            /** Remote Url */
+            remote_url: string;
+            /** Test Cmd */
+            test_cmd: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * RepoResultOut
+         * @description S21: how a passed code task's result step ended (from its newest run that has one).
+         */
+        RepoResultOut: {
+            /** Commit */
+            commit?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Pr Url */
+            pr_url?: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "pr" | "merged" | "error" | "pending";
+        };
         /** Report */
         Report: {
             /** Available */
@@ -2498,6 +2659,7 @@ export interface components {
         SystemHealth: {
             /** Alerts */
             alerts: components["schemas"]["OpsAlert"][];
+            deploy?: components["schemas"]["DeployStatus"] | null;
             /** Heartbeat At */
             heartbeat_at: string | null;
             last_backup: components["schemas"]["OpsEvent"] | null;
@@ -2530,6 +2692,8 @@ export interface components {
             id: string;
             /** Plan Approval */
             plan_approval?: string | null;
+            /** Repo Id */
+            repo_id?: string | null;
             /** Retry At */
             retry_at?: string | null;
             /**
@@ -2563,6 +2727,8 @@ export interface components {
              * @default
              */
             description: string;
+            /** Repo Id */
+            repo_id?: string | null;
             /** Title */
             title: string;
         };
@@ -2581,6 +2747,8 @@ export interface components {
             description: string;
             /** Id */
             id: string;
+            /** Repo Id */
+            repo_id?: string | null;
             /** Retry At */
             retry_at?: string | null;
             /** Status */
@@ -3812,6 +3980,94 @@ export interface operations {
             };
         };
     };
+    list_repos_api_repos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoOut"][];
+                };
+            };
+        };
+    };
+    create_repo_api_repos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_repo_api_repos__repo_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_reviews_api_reviews_get: {
         parameters: {
             query?: {
@@ -3994,7 +4250,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Autonomy"];
+                "application/json": components["schemas"]["AutonomyIn"];
             };
         };
         responses: {

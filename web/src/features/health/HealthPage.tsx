@@ -57,6 +57,65 @@ function StatusCard({ title, ev, empty }: { title: string; ev: OpsEvent | null |
   )
 }
 
+const DEPLOY: Record<string, { label: string; tone: string }> = {
+  requested: { label: 'Waiting to deploy', tone: WARN },
+  running: { label: 'Deploying', tone: WARN },
+  deployed: { label: 'Deployed', tone: OK },
+  rolled_back: { label: 'Rolled back', tone: BAD },
+  failed: { label: 'FAILED', tone: BAD },
+}
+const short = (sha: string) => sha.slice(0, 10)
+
+/** S21 (D-055): ai-org deploys itself after a merge; what is owed now and how the last one ended. */
+export function DeployCard({ dep }: { dep: SystemHealth['deploy'] }) {
+  const now = dep ? (DEPLOY[dep.state] ?? UNKNOWN) : null
+  const owed = dep && (dep.state === 'requested' || dep.state === 'running')
+  return (
+    <Card size="sm" aria-label="Last deploy">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-sm">
+          Last deploy
+          {now && <Badge className={now.tone}>{now.label}</Badge>}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-1 text-sm">
+        {!dep ? (
+          <p className="text-muted-foreground">No deploy yet. ai-org deploys itself after a merge, when no task is running.</p>
+        ) : (
+          <>
+            {owed && dep.commit && (
+              <p>
+                Next: commit <code className="font-mono">{short(dep.commit)}</code>
+              </p>
+            )}
+            {owed && dep.waiting && <p className="break-words text-muted-foreground">Waiting: {dep.waiting}</p>}
+            {dep.last_state ? (
+              <p className="break-words">
+                {(DEPLOY[dep.last_state] ?? UNKNOWN).label}
+                {dep.last_commit && (
+                  <>
+                    {' '}
+                    <code className="font-mono">{short(dep.last_commit)}</code>
+                  </>
+                )}
+                {dep.last_finished_at && (
+                  <span className="text-muted-foreground">
+                    {' '}
+                    · <When iso={dep.last_finished_at} />
+                  </span>
+                )}
+              </p>
+            ) : (
+              <p className="text-muted-foreground">No finished deploy yet.</p>
+            )}
+            {dep.last_note && <p className="break-words text-muted-foreground">{dep.last_note}</p>}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 type CliAuth = Snap['cli_auth'][number]
 
 const SIGN_IN: Record<string, { label: string; tone: string }> = {
@@ -262,7 +321,7 @@ export function HealthPage() {
                 </AlertDescription>
               </Alert>
             )}
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Card size="sm">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-sm">
@@ -282,6 +341,7 @@ export function HealthPage() {
               </Card>
               <StatusCard title="Last backup" ev={d.last_backup} empty="No backup has run yet." />
               <StatusCard title="Last restore test" ev={d.last_restore_test} empty="No restore test has run yet." />
+              <DeployCard dep={d.deploy} />
             </div>
             {!d.snapshot ? (
               <p className="text-muted-foreground">
