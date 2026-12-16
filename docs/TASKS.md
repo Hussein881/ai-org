@@ -243,13 +243,13 @@ Found by the live E2E after the deploy (2026-12-15). The live stack is deployed 
 ## Phase G: Headless (evaluation 2026-12-16, D-054, D-055)
 Plan and rationale: `docs/state/plans/headless-plan.md` (read only the section your slice names, plus its "Global test and speed rules"). The live stack stays deployed; do NOT restart the worker or redeploy inside a slice unless the slice says so (the supervisor deploys the batch per RUNBOOK §4). Every slice applies the global test and speed rules.
 
-### S16: CLI sign-in watch `[ ]`
+### S16: CLI sign-in watch `[x]` (Claude reviewer r1 FAIL -> r2 PASS_WITH_NOTES; lows accepted per D-043)
 Tier **T1** · Model `sonnet` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S15
 Read: plan §H0; `app/ops/health.py`, `app/ops/tick.py`, `app/org/alerts.py`, `web/src/features/health/HealthPage.tsx` (code, not docs)
 Skills: TDD · review K2 · finish K18  (IDs in SETUP §3)
-- [ ] Health tick checks `claude auth status` and `codex login status` (names and expiry only, never tokens; no secret file reads). An expiry date that can be read (or the first auth failure in the gateway ledger) is stored on the health snapshot.
-- [ ] Alert 72 h before expiry, and immediately on an auth failure; one alert per state change (no repeats).
-- [ ] Health page: a "CLI sign-in" card per CLI with days left / OK / FAILED.
+- [x] Health tick checks `claude auth status` and `codex login status` (names and expiry only, never tokens; no secret file reads). An expiry date that can be read (or the first auth failure in the gateway ledger) is stored on the health snapshot.
+- [x] Alert 72 h before expiry, and immediately on an auth failure; one alert per state change (no repeats).
+- [x] Health page: a "CLI sign-in" card per CLI with days left / OK / FAILED.
 **Acceptance:** fake-clock tests for the thresholds and dedup; the parser copes with unknown output (shows "unknown", no crash); Playwright card test.
 **What you'll see:** Health > "CLI sign-in" shows days left for Claude and Codex.
 
