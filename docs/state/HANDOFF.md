@@ -1,10 +1,11 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
 ## Next: S21 IN PROGRESS (`[~]`) on branch `slice/S21-real-repos` (checkout it; never restart the worker from it).
-- Session 1 did plan + chunk A (registry, workspace, egress proxy); session 2 did chunk B (pipeline on the task's
-  repo, install step, CLAUDE.md, PR/local-merge result step; commit 26ed2cd). `docs/state/slices/S21.md`
-  "Remaining" lists chunks C-E in order: do them from there; don't re-plan. Read that record first, then only
-  the files it names (C starts in `app/engineering/pipeline.py` `_deliver`, RUNBOOK §4, D-055).
+- Session 1: plan + chunk A (registry, workspace, egress proxy); session 2: chunk B (pipeline on the task's repo,
+  install, CLAUDE.md, PR/local-merge); session 3: chunk C backend (`app/ops/deploy.py` auto-deploy + rollback,
+  `auto_deploy` setting, deploy on `/api/system/health`; commit 9d2b172). `docs/state/slices/S21.md` "Remaining"
+  lists C-web, D, E in order: do them from there; don't re-plan. Read that record first, then only the files it
+  names (D: `app/ctl.py`, `app/api/settings.py`, web Settings/Tasks/Health pages, `web/e2e/s18.spec.ts` pattern).
 
 ## S20 DONE 2026-12-16, merged to main, not deployed (record slices/S20.md).
 - S20: cheap checks before QA, QA on claude_cli read-only (no test tool), verify rounds, fingerprints (repeat → failed_qa +
