@@ -16,7 +16,8 @@ function sourceText(source: string, actor: string): string {
   return `edited by ${actor}`
 }
 
-/** A unified diff, one line per row, added lines green and removed lines red. */
+/** A unified diff, one line per row: + lines tinted green, - lines tinted red (text stays at full
+ *  contrast; the +/- prefix carries the meaning). */
 function Diff({ text }: { text: string }) {
   if (!text) return <p className="text-xs text-muted-foreground">Same text as the current version.</p>
   return (
@@ -26,9 +27,9 @@ function Diff({ text }: { text: string }) {
           key={i}
           className={
             line.startsWith('+') && !line.startsWith('+++')
-              ? 'block text-status-ok'
+              ? 'block bg-status-ok/15'
               : line.startsWith('-') && !line.startsWith('---')
-                ? 'block text-status-blocked'
+                ? 'block bg-status-blocked/15'
                 : 'block'
           }
         >

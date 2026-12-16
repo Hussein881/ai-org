@@ -46,7 +46,9 @@ for (const scheme of ['light', 'dark'] as const) {
 
     // Autonomy: keyboard reaches the tabs; the level and the hard floor show; a change saves
     await page.getByRole('tab', { name: 'General' }).focus()
-    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight') // moves focus; Enter opens the tab (manual activation)
+    await expect(page.getByRole('tab', { name: 'Autonomy' })).toBeFocused()
+    await page.keyboard.press('Enter')
     await expect(page.getByRole('tab', { name: 'Autonomy' })).toHaveAttribute('aria-selected', 'true')
     await expect(page).toHaveURL(/#autonomy$/)
     await expect(page.getByRole('radio', { name: /Approve all/ })).toBeChecked()
