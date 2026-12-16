@@ -11,22 +11,12 @@
 - F1 side effect: the CEO can only assign the Director, so every approved plan step now runs the coding pipeline.
 
 ## S19 DONE 2026-12-16 (merged to main, not deployed; record slices/S19.md).
-- The Claude CEO drafts a plan, the Codex CoS critiques it (falling back to Claude sonnet, labelled "same-vendor"), and the CEO
-  finalises it with a mark per point. Stored in `deliberations` (migration 0013). Shown on the task's Deliberation tab and on the
-  `/usage` effectiveness card, plus one weekly line. `ceo.plan` uses the paid API only as overflow (D-055,
-  `overflow_only` in model_policy.yaml). `Gateway.complete(deadline=)` caps fallback attempts.
-- Review: Claude r1 PASS_WITH_NOTES, r2 PASS_WITH_NOTES; 2 lows accepted (post-implementation-checks).
-  Full pytest 1429 passed; Playwright 71 passed, 1 skipped. e2e stack UP at S19 final code.
-- Deploying S16-S19 needs migrations 0011, 0012 and 0013, an API image rebuild and a worker restart. After deploy, check once
-  that a real plan shows a Codex critique (the codex_cli reply shape is faked in CI).
+- CEO drafts, Codex CoS critiques, CEO finalises (`deliberations`, 0013); Deliberation tab + `/usage` card. Full pytest 1429.
+- Deploying S16-S20 needs migrations 0011-0014, an API image rebuild and a worker restart. After deploy check once: a real plan
+  shows a Codex critique; one coder task shows `run.step` lines on Activity (else record a real stream, fix `StepTracker`).
 
-## Previous: Phase G (headless), S18 done 2026-12-16 (merged to main, not deployed).
-- Founder approved the headless plan (`docs/state/plans/headless-plan.md`; D-054, D-055). Run slices in order;
-  each reads only its own section + the plan section it names. Do not redeploy inside a slice (supervisor deploys the batch).
-- S18 (slices/S18.md): Claude CLI stream-json → `run.step` events; `/activity` page; Org live states; `build_runs` (0012).
-  S17 (slices/S17.md): Settings Autonomy/Budgets/Prompts; default headless; prompts versioned (0011).
-  **After deploy check once:** run one coder task and confirm `run.step` lines on Activity (fixtures were written to the documented
-  CLI shapes, not recorded live); if none, record a real stream and fix `StepTracker`.
+## Phase G (headless): plan `docs/state/plans/headless-plan.md` (D-054, D-055); S17, S18 done (records in slices/).
+- Run slices in order; each reads only its own section + the plan section it names. No redeploy inside a slice.
 - Docker builds fail DNS inside compose (host DNS works). For e2e after a web/ or app/ change:
   `docker build --network host -t aiorg-e2e-api .` then `bash scripts/e2e-stack.sh up --no-build`.
 - E2E specs must not leave `running` tasks with a run older than 60 s (the worker restarts itself on orphans). Seed rows that start
