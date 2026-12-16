@@ -84,6 +84,41 @@ def test_command_is_first_line_only_redacted_and_cut():
     assert command_target("") == ""
 
 
+@pytest.mark.parametrize(
+    ("command", "shown"),
+    [
+        ("mysql -u root -pS3cretPassw0rd mydb", "mysql -u root -p[REDACTED:arg] mydb"),
+        ("tool --password hunter22 run", "tool --password [REDACTED:arg] run"),
+        ("tool --tok" + "en=abc123def456 run", "tool --tok" + "en=[REDACTED:assignment] run"),
+        ("mkdir -p build/out && cp -p a b", "mkdir -p build/out && cp -p a b"),  # not secrets
+    ],
+)
+def test_secret_flags_on_a_command_line_are_redacted(command, shown):
+    assert command_target(command) == shown
+
+
+def test_tool_calls_without_an_id_are_ignored_not_merged():
+    steps: list[Step] = []
+    tracker = StepTracker(steps.append, clock=Tick())
+    for name in ("Read", "Edit", "Grep"):
+        tracker.feed_claude(
+            json.dumps(
+                {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name}]}}
+            )
+        )
+    tracker.feed_claude(
+        json.dumps({"type": "user", "message": {"content": [{"type": "tool_result"}]}})
+    )
+    tracker.close()
+    assert steps == []
+    # codex: two completions that carry no id are each reported, with no duration
+    codex = StepTracker(steps.append, clock=Tick())
+    for cmd in ("ls", "pwd"):
+        done = {"command": cmd, "type": "command_execution", "exit_code": 0}
+        codex.feed_codex(json.dumps({"type": "item.completed", "item": done}))
+    assert [(s.target, s.ms) for s in steps] == [("ls", None), ("pwd", None)]
+
+
 def test_pending_calls_are_bounded():
     steps: list[Step] = []
     tracker = StepTracker(steps.append, clock=Tick())
@@ -156,6 +191,52 @@ def test_codex_cli_streams_steps_and_still_answers(tmp_path, monkeypatch):
     r = CodexCli().call(ProviderRequest(model="m", prompt="p", timeout_s=10, on_step=got.append))
     assert (r.text, r.input_tokens, r.output_tokens) == ("The review is done.", 30, 9)
     assert [s.tool for s in got] == ["Bash", "Bash", "Edit"]
+
+
+@pytest.mark.parametrize("watched", [True, False])
+def test_a_transcript_bigger_than_the_capture_cap_still_yields_the_answer(
+    tmp_path, monkeypatch, watched
+):
+    """Review r1: stream-json carries every tool result, so a long session overflows the 5 MB
+    capture before the final line; the answer must come from the streamed result event."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    exe = bindir / "claude"
+    final = {
+        "type": "result",
+        "is_error": False,
+        "result": "the answer",
+        "usage": {"input_tokens": 4, "output_tokens": 2},
+    }
+    exe.write_text(
+        "#!/usr/bin/env bash\ncat >/dev/null\n"
+        "for i in $(seq 70); do head -c 100000 /dev/zero | tr '\\0' x; echo; done\n"
+        f"echo '{json.dumps(final)}'\n"
+    )
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}:/usr/bin:/bin")
+    got: list[Step] = []
+    sink = got.append if watched else None
+    r = ClaudeCli().call(ProviderRequest(model="m", prompt="p", timeout_s=60, on_step=sink))
+    assert (r.text, r.input_tokens, r.output_tokens) == ("the answer", 4, 2)
+
+
+def test_the_live_line_feed_keeps_going_after_the_capture_is_full():
+    import os
+    import threading
+
+    from app.engineering.sandbox import _keep
+
+    r, w = os.pipe()
+    seen: list[str] = []
+    buf = bytearray()
+    t = threading.Thread(target=_keep, args=(os.fdopen(r, "rb"), buf, 10, seen.append))
+    t.start()
+    with os.fdopen(w, "wb") as out:
+        out.write(b"first line that is longer than ten bytes\nsecond\nlast without newline")
+    t.join(5)
+    assert len(buf) == 10  # the capture is capped
+    assert seen == ["first line that is longer than ten bytes", "second", "last without newline"]
 
 
 def test_a_watcher_that_raises_never_breaks_the_call(tmp_path, monkeypatch):

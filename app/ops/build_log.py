@@ -20,8 +20,9 @@ ACTOR = "build-runner"
 LOG_NAME = "build-runner.log"
 FIRST_READ_BYTES = 256 * 1024  # a fresh worker looks back this far
 MAX_READ_BYTES = 1024 * 1024
-_START = re.compile(r"^(\S+) runner: start (S\d+) model=(\w+)")
-_END = re.compile(r"^(\S+) runner: end (S\d+) rc=(-?\d+) status='([^']*)'")
+# slice ids are whatever TASKS.md uses (S18, S05b, P1): any word without spaces
+_START = re.compile(r"^(\S+) runner: start ([\w.-]{1,16}) model=(\w+)")
+_END = re.compile(r"^(\S+) runner: end ([\w.-]{1,16}) rc=(-?\d+) status='([^']*)'")
 
 
 @dataclass

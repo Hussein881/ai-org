@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -102,6 +103,26 @@ def _claude_result(out: str) -> tuple[dict[str, Any] | None, bool]:
     return result, stream
 
 
+class _FinalResult:
+    """A stdout line watcher that keeps the stream's last `{"type": "result"}` event and passes
+    every line on to `inner` (the step tracker)."""
+
+    def __init__(self, inner: Callable[[str], None] | None) -> None:
+        self._inner = inner
+        self.event: dict[str, Any] | None = None
+
+    def __call__(self, line: str) -> None:
+        if '"result"' in line and line.lstrip().startswith("{"):
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                ev = None
+            if isinstance(ev, dict) and ev.get("type") == "result":
+                self.event = ev
+        if self._inner is not None:
+            self._inner(line)
+
+
 class ClaudeCli:
     name = "claude_cli"
     supports_workspace = True  # only the gateway's coder role can ask for it
@@ -142,7 +163,10 @@ class ClaudeCli:
         tracker = (
             StepTracker(req.on_step, workspace=ws.path if ws else None) if req.on_step else None
         )
-        on_line = tracker.feed_claude if tracker else None
+        # The captured stdout is capped, and a long coding session's transcript (every tool result)
+        # can fill it before the final result line arrives. That line is kept here as it streams.
+        final = _FinalResult(tracker.feed_claude if tracker else None)
+        on_line = final
         try:
             if ws is None:
                 code, out, err = run_cli(self.argv(req), req.prompt, req.timeout_s, on_line)
@@ -166,6 +190,8 @@ class ClaudeCli:
             if tracker is not None:
                 tracker.close()
         data, stream = _claude_result(out)
+        if final.event is not None:  # the streamed line is complete; `out` may have been cut off
+            data, stream = final.event, True
         # a stream's early events (init, rate-limit notices) are not an error message
         diag_src = "" if stream else out[:2000]
         failed_diag = code != 0 and _LIMIT_TEXT.search(diag_src + err[:2000])

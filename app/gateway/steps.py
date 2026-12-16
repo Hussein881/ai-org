@@ -7,6 +7,7 @@ stream is never looked at. Everything here is best effort: a malformed line is s
 
 import json
 import logging
+import re
 import shlex
 import threading
 import time
@@ -49,10 +50,18 @@ class Step:
         return {"tool": self.tool, "target": self.target, "ms": self.ms, "ok": self.ok}
 
 
+# Secrets that redact.py's shapes do not see on a command line: a password glued to `-p` (mysql)
+# and a value after a long secret flag separated by a space.
+_ARG_SECRET = re.compile(
+    r"(?i)(?<=\s)-p(?=\S{4})\S+|(?<=\s)(--(?:password|passwd|token|secret|api-?key)[=\s]+)\S+"
+)
+
+
 def command_target(command: str) -> str:
     """First word, then the arguments of the first line only (a heredoc body or a multi-line
     script is not shown), redacted and cut."""
     first = command.strip().splitlines()[0] if command.strip() else ""
+    first = _ARG_SECRET.sub(lambda m: (m.group(1) or "-p") + "[REDACTED:arg]", first)
     return redact_text(first)[:MAX_TARGET]
 
 
@@ -138,23 +147,24 @@ class StepTracker:
         else:
             return  # messages, reasoning, plans: not tool use
         if kind == "item.started":
-            self._begin(key, tool, target)
+            if key:  # without an id its completion could not be matched to it
+                self._begin(key, tool, target)
         else:
             self._finish(key, ok, fallback=(tool, target))
 
     # ---- internals -----------------------------------------------------------------------
     def _claude_start(self, block: dict[str, Any]) -> None:
-        tool = block.get("name")
-        if not isinstance(tool, str):
-            return
+        tool, call_id = block.get("name"), block.get("id")
+        if not isinstance(tool, str) or not isinstance(call_id, str) or not call_id:
+            return  # no id: its result could not be matched to it (and calls would collide)
         tool = tool[:40]
         inp = block.get("input")
         target = ""
-        key = _CLAUDE_TARGET_KEY.get(tool)
-        if key and isinstance(inp, dict) and isinstance(inp.get(key), str):
-            raw = inp[key]
+        field = _CLAUDE_TARGET_KEY.get(tool)
+        if field and isinstance(inp, dict) and isinstance(inp.get(field), str):
+            raw = inp[field]
             target = command_target(raw) if tool in _COMMAND_TOOLS else path_target(raw, self._ws)
-        self._begin(str(block.get("id", "")), tool, target)
+        self._begin(call_id, tool, target)
 
     def _begin(self, key: str, tool: str, target: str) -> None:
         if len(self._open) < MAX_PENDING:

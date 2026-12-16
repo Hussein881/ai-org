@@ -248,6 +248,15 @@ def test_waiting_reasons(api):
     assert a["qa"]["waiting"] == "approval"
 
 
+def test_a_backoff_after_a_provider_error_is_a_retry_not_a_quota_wait(api):
+    soon = utcnow() + timedelta(seconds=40)
+    with Session(engine()) as db:
+        mk_task(db, "Flaky", "ceo", "ready", retry_at=soon, status_reason="retry_transient")
+        db.commit()
+    a = by_slug(api)["ceo"]
+    assert (a["state"], a["waiting"]) == ("waiting", "retry") and a["waiting_until"] is not None
+
+
 def test_a_ready_task_whose_retry_time_passed_is_not_waiting(api):
     with Session(engine()) as db:
         mk_task(db, "Ready", "ceo", "ready", retry_at=utcnow() - timedelta(minutes=1))
@@ -350,6 +359,25 @@ def test_build_log_lines_become_runs_and_events(db_url, tmp_path):
         assert (runs["S19"].rc, runs["S19"].outcome) == (1, "BLOCKED")  # its start was never seen
         kinds = [e.kind for e in db.scalars(select(Event).order_by(Event.seq))]
         assert kinds == ["build.started", "build.finished", "build.finished"]
+
+
+@pytest.mark.parametrize("slice_id", ["S05b", "P1", "S18"])
+def test_build_log_takes_every_kind_of_slice_id(db_url, tmp_path, slice_id):
+    (tmp_path / "build-runner.log").write_text(
+        f"2026-12-16T01:00:00Z runner: start {slice_id} model=opus continuation=0 retries=0\n"
+        f"2026-12-16T01:05:00Z runner: end {slice_id} rc=0 status='SLICE_DONE {slice_id}'\n"
+    )
+    with Session(engine()) as db:
+        assert sync(db, tmp_path) == 2
+        assert db.scalars(select(BuildRun)).one().slice_id == slice_id
+
+
+def test_events_run_id_index_matches_the_migration(db_url):
+    from sqlalchemy import inspect
+
+    names = {i["name"] for i in inspect(engine()).get_indexes("events")}
+    assert "ix_events_run_id" in names
+    assert "ix_events_run_id" in {i.name for i in Event.__table__.indexes}
 
 
 def test_build_log_is_idempotent_when_read_again(db_url, tmp_path):

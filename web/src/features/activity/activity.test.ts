@@ -52,7 +52,7 @@ suite('role state', () => {
   })
 
   it('waiting says why', () => {
-    for (const [why, label] of [['quota', 'Waiting: quota'], ['approval', 'Waiting: approval'], ['question', 'Waiting: question'], ['sandbox', 'Waiting: sandbox']] as const)
+    for (const [why, label] of [['quota', 'Waiting: quota'], ['approval', 'Waiting: approval'], ['question', 'Waiting: question'], ['sandbox', 'Waiting: sandbox'], ['retry', 'Waiting: retry']] as const)
       expect(stateOf(role, act({ state: 'waiting', waiting: why }))).toEqual({ status: 'waiting', label })
     expect(metaText(act({ state: 'waiting', waiting: 'quota', waiting_until: '2026-12-16T14:20:00Z' }), now)).toMatch(/^until /)
     expect(metaText(act({ state: 'waiting', waiting: 'approval' }), now)).toBe('Needs a decision')

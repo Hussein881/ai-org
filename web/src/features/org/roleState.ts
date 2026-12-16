@@ -5,6 +5,7 @@ export const WAIT_TEXT: Record<string, string> = {
   approval: 'Waiting: approval',
   question: 'Waiting: question',
   sandbox: 'Waiting: sandbox',
+  retry: 'Waiting: retry',
 }
 
 /** "45 s", "2 m 10 s", "1 h 5 m": how long a role's current run has been going. */
@@ -32,7 +33,7 @@ export function metaText(a: RoleActivity | undefined, now?: number): string | nu
     return bits.length ? bits.join(' · ') : null
   }
   if (a.state === 'waiting') {
-    if (a.waiting === 'quota' && a.waiting_until) {
+    if ((a.waiting === 'quota' || a.waiting === 'retry') && a.waiting_until) {
       const at = new Date(a.waiting_until)
       return `until ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
     }

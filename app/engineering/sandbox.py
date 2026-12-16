@@ -263,7 +263,9 @@ def _start_net(pid: int) -> tuple[subprocess.Popen[bytes], int]:
     return slirp, exit_w
 
 
-_MAX_LINE = 1_000_000  # a longer unfinished line is dropped from the live feed (not from `buf`)
+# a longer unfinished line is dropped from the live feed (not from `buf`); as large as the whole
+# capture, so a final answer is never lost to this limit
+_MAX_LINE = _MAX_OUTPUT
 
 
 def _keep(

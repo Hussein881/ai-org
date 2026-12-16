@@ -85,8 +85,9 @@ class RoleActivity(BaseModel):
     task_title: str | None = None
     step: str | None = None  # the latest tool step, e.g. "Edit app/x.py"
     since: datetime | None = None  # working: when the run started
-    waiting: Literal["quota", "approval", "question", "sandbox"] | None = None
-    waiting_until: datetime | None = None  # quota: when it can run again
+    # `retry`: a short backoff after a provider or network error (not a quota wait)
+    waiting: Literal["quota", "approval", "question", "sandbox", "retry"] | None = None
+    waiting_until: datetime | None = None  # quota or retry: when it can run again
     substeps: list[SubStep] = []
 
 
@@ -173,7 +174,7 @@ def _live_states(db: Session, slugs: list[str], now: datetime) -> dict[str, dict
         .order_by(Task.updated_at.desc())
         .limit(100)
     )
-    rank = {"question": 0, "approval": 1, "quota": 2, "sandbox": 3}
+    rank = {"question": 0, "approval": 1, "quota": 2, "sandbox": 3, "retry": 4}
     for t in waiting_rows:
         cur = out[t.assignee]
         if cur.get("state") == "working":
@@ -184,15 +185,17 @@ def _live_states(db: Session, slugs: list[str], now: datetime) -> dict[str, dict
             why = "approval"
         elif t.status_reason and "sandbox" in t.status_reason.lower():
             why = "sandbox"
-        else:
+        elif t.status_reason == "waiting_quota":
             why = "quota"
+        else:
+            why = "retry"
         if cur.get("waiting") is None or rank[why] < rank[cur["waiting"]]:
             cur.update(
                 state="waiting",
                 waiting=why,
                 task_id=t.id,
                 task_title=t.title,
-                waiting_until=t.retry_at if why == "quota" else None,
+                waiting_until=t.retry_at if why in ("quota", "retry") else None,
             )
     for a in db.scalars(select(Approval).where(Approval.status == "pending")):
         slot = out.get(a.requested_by)

@@ -2052,7 +2052,7 @@ export interface components {
             /** Task Title */
             task_title?: string | null;
             /** Waiting */
-            waiting?: ("quota" | "approval" | "question" | "sandbox") | null;
+            waiting?: ("quota" | "approval" | "question" | "sandbox" | "retry") | null;
             /** Waiting Until */
             waiting_until?: string | null;
         };
