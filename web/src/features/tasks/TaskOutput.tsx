@@ -24,7 +24,7 @@ export function taskOutput(events: Pick<OrgEvent, 'kind' | 'payload'>[]): Output
 const NOTE: Record<Output['kind'], string> = {
   model: 'Written by the model',
   fallback: 'The model gave no usable text; this is a placeholder',
-  echo: 'No model is connected, so this step only repeated its title and did no work',
+  echo: 'No model reply (live replies are off or no model is connected), so this step only repeated its title and did no work',
 }
 
 /** The task's result on its page: the model's reply, or a plain note that no model did the work. */

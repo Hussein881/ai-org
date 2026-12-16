@@ -438,6 +438,33 @@ def test_an_unreadable_health_snapshot_is_told_to_the_model(cdb, cgw, cprovs):
     assert "health snapshot: unreadable" in out.text  # the answer never hides it either
 
 
+@pytest.mark.parametrize("value", [["not", "a", "dict"], "text", 7])
+def test_a_corrupted_health_row_never_breaks_the_snapshot(cdb, value):
+    from app.db.models import AppSetting
+
+    cdb.add(AppSetting(key=health.KEY, value=value, actor="worker"))
+    cdb.commit()
+    snap = chat.snapshot(cdb, utcnow())
+    assert "health snapshot: unreadable" in snap.failed
+    assert "stats:worker" in snap.by_key  # the lines after it are still there
+
+
+def test_without_a_model_the_fallback_shows_health_and_heartbeat(cdb):
+    health.store(
+        cdb,
+        {
+            "taken_at": utcnow().isoformat(),
+            "disk": {"total_mb": 900, "free_mb": 400},
+            "memory": {"MemTotal": 800, "MemAvailable": 300},
+        },
+    )
+    cdb.merge(WorkerStatus(id=1, heartbeat_at=utcnow(), in_flight=0))
+    cdb.commit()
+    out = chat._fallback(chat.snapshot(cdb, utcnow()), "No model.")
+    assert "disk free 400 MB of 900 MB" in out.text and "the worker is alive" in out.text
+    assert "Nothing was recorded" not in out.text
+
+
 def test_without_a_model_the_fallback_still_shows_the_last_backup(cdb):
     ev = ops_event(
         cdb, "backup.completed", {"stamp": "s", "bytes": 2048, "rows": 9}, timedelta(days=3)

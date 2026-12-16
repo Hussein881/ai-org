@@ -444,31 +444,34 @@ def _system_lines(
         except _DATA_ERRORS:
             failed.append(f"{what}: unreadable")
             continue
-        digest.append(("system", f"{text[:1].upper()}{text[1:]} ({_when(ev.created_at)}) [{key}]"))
-    raw = health.load(db)
-    if raw is None:
-        stat("stats:health", "No health snapshot has been recorded yet.")
-    else:
-        try:
+        digest.append(("backups", f"{text[:1].upper()}{text[1:]} ({_when(ev.created_at)}) [{key}]"))
+    try:
+        raw = health.load(db)  # a corrupted row (not a dict) raises here too
+        if raw is None:
+            stat("stats:health", "No health snapshot has been recorded yet.")
+        else:
             taken = datetime.fromisoformat(raw["taken_at"])
             disk, mem = raw.get("disk") or {}, raw.get("memory") or {}
             stale = " (stale)" if now - taken > health.SNAPSHOT_STALE else ""
-            stat(
-                "stats:health",
+            line = (
                 f"Latest health snapshot taken {_when(taken)}{stale}: disk free "
                 f"{int(disk.get('free_mb', 0))} MB of {int(disk.get('total_mb', 0))} MB; memory "
                 f"available {int(mem.get('MemAvailable', 0))} MB of "
-                f"{int(mem.get('MemTotal', 0))} MB.",
+                f"{int(mem.get('MemTotal', 0))} MB."
             )
-        except _DATA_ERRORS:
-            failed.append("health snapshot: unreadable")
+            stat("stats:health", line)
+            digest.append(("host", line))
+    except _DATA_ERRORS:
+        failed.append("health snapshot: unreadable")
     row = db.get(WorkerStatus, 1, populate_existing=True)
     beat = row.heartbeat_at if row is not None else None
     if beat is None:
         stat("stats:worker", "Worker heartbeat: never recorded, so the worker is not known alive.")
     else:
         alive = "alive" if now - beat < health.HEARTBEAT_FRESH else "not responding"
-        stat("stats:worker", f"Worker heartbeat {_when(beat)}: the worker is {alive}.")
+        line = f"Worker heartbeat {_when(beat)}: the worker is {alive}."
+        stat("stats:worker", line)
+        digest.append(("host", line))
 
 
 _SYNTH = re.compile(
