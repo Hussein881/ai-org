@@ -1,6 +1,10 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Next: S21 (`[ ]`, read its TASKS.md section). S20 DONE 2026-12-16, merged to main, not deployed (record slices/S20.md).
+## Next: S21 IN PROGRESS (`[~]`) on branch `slice/S21-real-repos` (checkout it; never restart the worker from it).
+- Session 1 did plan + chunk A (registry, workspace, egress proxy). `docs/state/slices/S21.md` "Remaining" lists
+  chunks B-E in order: do them from there; don't re-plan. Read that record first, then only the files it names.
+
+## S20 DONE 2026-12-16, merged to main, not deployed (record slices/S20.md).
 - S20: cheap checks before QA, QA on claude_cli read-only (no test tool), verify rounds, fingerprints (repeat → failed_qa +
   alert), no-progress stop, out-of-scope → draft backlog task, warm coder sessions, F1 (plan steps code). Migration 0014.
 - Review: R1 FAIL (scope fail-open) → repaired by class → R2 PASS_WITH_NOTES. Full pytest 1449; Playwright 73 + 1 skip.

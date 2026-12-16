@@ -154,12 +154,19 @@ def argv(
     home: Path | None = None,
     run_dir: Path | None = None,
     sessions_dir: str | Path | None = None,
+    egress_dir: str | Path | None = None,
+    cache_dir: str | Path | None = None,
+    env: dict[str, str] | None = None,
+    cap_memory: bool = True,
 ) -> list[str]:
     """The bwrap command line that runs `inner` with `workdir` as its only project directory.
 
     `network` gives the sandbox its own network namespace for slirp4netns (see `run`); without a
     `run_dir` (made by `run`) HOME is an empty tmpfs and DNS is the host's (unreachable).
-    `sessions_dir` (S20, Claude runtime only) keeps the CLI's session files across runs."""
+    `sessions_dir` (S20, Claude runtime only) keeps the CLI's session files across runs.
+    S21 install step (no network of its own): `egress_dir` holds the package-index proxy's
+    socket (bound at /egress), `cache_dir` is the task's package cache (bound at /cache), `env`
+    names the proxy; `cap_memory=False` drops the address-space cap (Node)."""
     wd = _workdir(workdir)
     home = home or Path.home()
     sessions = None
@@ -167,6 +174,24 @@ def argv(
         if not claude_runtime:
             raise ValueError("a session directory needs the Claude runtime")
         sessions = _sessions_dir(sessions_dir, wd)
+    extra: list[str] = []
+    if egress_dir is not None:
+        if network or claude_runtime:
+            raise ValueError("the egress proxy is for the offline install step only")
+        extra += ["--bind", str(_sessions_dir(egress_dir, wd)), "/egress"]
+    if cache_dir is not None:
+        cache = _sessions_dir(cache_dir, wd)
+        extra += ["--bind", str(cache), "/cache"]
+        env = {
+            **(env or {}),
+            "XDG_CACHE_HOME": "/cache",
+            "UV_CACHE_DIR": "/cache/uv",
+            "PIP_CACHE_DIR": "/cache/pip",
+            "npm_config_cache": "/cache/npm",
+        }
+    setenv: list[str] = []
+    for k, v in (env or {}).items():
+        setenv += ["--setenv", k, v]
     a = [BWRAP, "--die-with-parent", "--new-session", "--unshare-all"]
     a += ["--ro-bind", "/usr", "/usr"]
     for link, target in _MERGED:
@@ -186,6 +211,7 @@ def argv(
     if claude_runtime:
         a += _claude_runtime(home, sessions)
     a += ["--bind" if writable else "--ro-bind", str(wd), str(wd)]
+    a += extra + setenv
     a += [
         "--chdir",
         str(wd),
@@ -202,15 +228,15 @@ def argv(
         "GIT_CONFIG_NOSYSTEM",
         "1",
         "--",
-        *_limits(claude_runtime),
+        *_limits(claude_runtime or not cap_memory),
         *inner,
     ]
     return a
 
 
-def _limits(claude_runtime: bool) -> list[str]:
+def _limits(no_memory_cap: bool) -> list[str]:
     caps = [f"--nproc={MAX_PROCS}"]
-    if not claude_runtime:
+    if not no_memory_cap:
         caps.append(f"--as={MAX_ADDRESS_SPACE}")
     return [PRLIMIT, *caps, "--"]
 
@@ -389,6 +415,10 @@ def run(
     max_output: int = _MAX_OUTPUT,
     on_line: Callable[[str], None] | None = None,
     sessions_dir: str | Path | None = None,
+    egress_dir: str | Path | None = None,
+    cache_dir: str | Path | None = None,
+    env: dict[str, str] | None = None,
+    cap_memory: bool = True,
 ) -> tuple[int, bytes, bytes]:
     """Run `inner` in the sandbox; killed (whole process group) on timeout or a stop. With
     `network`, the program starts only after its user-mode network is up (fails closed). Each
@@ -407,6 +437,10 @@ def run(
             home=home,
             run_dir=run_dir,
             sessions_dir=sessions_dir,
+            egress_dir=egress_dir,
+            cache_dir=cache_dir,
+            env=env,
+            cap_memory=cap_memory,
         )
         fds: list[int] = []
         info_r = info_w = blk_r = blk_w = -1

@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     coder_timeout_s: float = 900.0
     coder_max_turns: int = 30
     qa_test_timeout_s: float = 120.0
+    # S21: the dependency install step (package indexes only, through app/engineering/egress.py)
+    install_timeout_s: float = 600.0
     # fake mode only: a canned coder (a defective first change, then a repair) and canned QA and
     # director replies, so the pipeline can be seen and tested end to end without a model
     fake_coding: bool = False
