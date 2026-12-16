@@ -273,6 +273,24 @@ class _Run:
         return final, model, [marks[i] for i in sorted(marks)]
 
 
+RISK_ORDER = ("low", "medium", "high")
+
+
+def stricter(draft: PlanOut, final: PlanOut) -> PlanOut:
+    """The final plan, never looser than the draft on what gates it: the higher risk, `major`
+    if either says so, and every hard-floor item declared in either (not declared in either
+    stays not declared, which waits for the founder). Deliberation may add care, never remove
+    it."""
+    floor: list[str] | None = None
+    if draft.hard_floor is not None and final.hard_floor is not None:
+        floor = list(dict.fromkeys([*draft.hard_floor, *final.hard_floor]))
+    body = final.model_dump(mode="json", include=set(PlanOut.model_fields))
+    body["risk"] = max(draft.risk, final.risk, key=RISK_ORDER.index)
+    body["change"] = "major" if "major" in (draft.change, final.change) else "minor"
+    body["hard_floor"] = floor
+    return PlanOut.model_validate_json(json.dumps(body))
+
+
 def _missing(final: FinalOut, n: int) -> list[int]:
     nums = [m.point for m in final.marks]
     if len(set(nums)) != len(nums) or any(x > n for x in nums):
@@ -317,9 +335,7 @@ def run(
         rejected = {m["point"] for m in got if m["mark"] == "rejected"}
         if not any(p.severity == "blocker" and i in rejected for i, p in enumerate(points, 1)):
             break  # a second round only for a rejected blocker
-    final_plan = PlanOut.model_validate_json(
-        current.model_dump_json(include=set(PlanOut.model_fields))
-    )
+    final_plan = stricter(draft, current)
     record = {
         "status": status,
         "reason": reason,

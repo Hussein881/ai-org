@@ -336,6 +336,36 @@ def test_a_failing_finalise_call_keeps_the_draft(org):
     assert the_plan().status == "approved" and provs["anthropic_api"].calls == []
 
 
+@pytest.mark.parametrize("final_floor", [[], None])
+def test_the_final_plan_can_never_loosen_what_gates_it(org, final_floor):
+    """A critique may talk the CEO into a lower risk, a minor change or dropping a hard-floor
+    item; the stamped plan keeps the draft's stricter values, so the founder still decides."""
+    tid = request_task()
+    draft = plan_json(risk="high", change="major", hard_floor=["secrets"])
+    loose = json.loads(final_json([mk(1)], risk="low", change="minor"))
+    loose["hard_floor"] = final_floor
+    g, _ = talk(claude=[draft, json.dumps(loose)], codex=[critique(pt())])
+    run_next(g, tid)
+    plan, d = the_plan(), the_talk()
+    assert (d.final["risk"], d.final["change"]) == ("high", "major")
+    assert d.final["hard_floor"] == (["secrets"] if final_floor == [] else None)
+    assert plan.risk == "high" and plan.approval_mode == "founder"  # not auto-approved
+    assert plan.status == "in_review" and all(c.status == "draft" for c in children())
+    assert any("secrets" in x or "not declared" in x for x in plan.risk_reasons)
+
+
+def test_stricter_keeps_the_higher_values():
+    from app.org.planning import PlanOut
+
+    def p(risk, change, floor):
+        return PlanOut.model_validate_json(plan_json(risk=risk, change=change, hard_floor=floor))
+
+    got = deliberation.stricter(p("medium", "minor", ["spend"]), p("low", "major", ["root"]))
+    assert (got.risk, got.change, got.hard_floor) == ("medium", "major", ["spend", "root"])
+    got = deliberation.stricter(p("low", "minor", []), p("high", "minor", []))
+    assert (got.risk, got.hard_floor) == ("high", [])
+
+
 # ---- a second round -----------------------------------------------------------------------------
 
 
