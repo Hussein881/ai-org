@@ -35,7 +35,7 @@ from app.db.models import (
 from app.db.session import engine
 from app.gateway import cli
 from app.gateway.types import ProviderError, ProviderResponse
-from app.org import planning
+from app.org import org_settings, planning
 from app.org.seed import seed_roles
 from app.policy import chain
 from app.workers import echo
@@ -45,11 +45,19 @@ from tests.integration.test_echo_gateway import gw
 from tests.integration.test_worker import supervisor
 
 
+def founder_path(db) -> None:
+    """These tests cover the D-044 founder path (Board, then the founder), which is autonomy
+    level approve_all since S17; the default level is headless (D-054), tested in test_s17.py."""
+    org_settings.put_autonomy(db, org_settings.Autonomy(level="approve_all"), "test")
+
+
 @pytest.fixture
 def org(client):
-    """Seeded roles and a fresh, migrated database. Returns the (logged out) API client."""
+    """Seeded roles and a fresh, migrated database (autonomy approve_all). Returns the (logged
+    out) API client."""
     with Session(engine()) as db:
         seed_roles(db, "roles")
+        founder_path(db)
     return client
 
 

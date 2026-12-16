@@ -105,5 +105,5 @@ export function AutonomyTab() {
         <AlertDescription>Couldn't load the autonomy setting: {q.error.message}</AlertDescription>
       </Alert>
     )
-  return <AutonomyForm key={q.data.level} current={q.data} />
+  return <AutonomyForm current={q.data} />
 }

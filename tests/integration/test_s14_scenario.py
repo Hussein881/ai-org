@@ -44,6 +44,7 @@ from tests.integration.test_planning import (
     children,
     claimable_ids,
     decide,
+    founder_path,
     founder_releases,
     get,
     plan_json,
@@ -61,6 +62,7 @@ def org(client, monkeypatch, tmp_path):
     monkeypatch.setenv("AIORG_WORKSPACES_DIR", str(tmp_path / "ws"))
     with Session(engine()) as db:
         seed_roles(db, "roles")
+        founder_path(db)  # the scenario walks the founder's approval (autonomy approve_all)
     return client
 
 

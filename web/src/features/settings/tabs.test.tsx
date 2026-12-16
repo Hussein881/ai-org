@@ -109,7 +109,7 @@ describe('PromptsTab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save new version' }))
     expect(save).toHaveBeenCalledWith('qa', 'Review it. well')
     const views = screen.getAllByRole('button', { name: 'View and diff' })
-    await userEvent.click(views[1])
+    await userEvent.click(views[1]!)
     expect(await screen.findByLabelText('Diff against the current version')).toHaveTextContent('+Review it.')
     await userEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
     expect(reset).toHaveBeenCalledWith('qa')
