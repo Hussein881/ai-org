@@ -14,6 +14,7 @@ import { FlowEdge } from './FlowEdge'
 import { buildGraph, layout, NODE_H, NODE_W, type CardData } from './layout'
 import { CONVO_MS, messageEdges, pairKey, type Convo } from './messages'
 import { useCountTween, useOrgEntrance, useSparkPlayer } from './motion'
+import { resolveSparks } from './sparks'
 import { FounderNode, RoleCardBody, RoleNode, type CardInfo } from './RoleCard'
 import { RoleDrawer } from './RoleDrawer'
 import { RoleIcon } from './roleIcon'
@@ -177,7 +178,11 @@ export function OrgPage() {
   const chartRef = useRef<HTMLDivElement>(null)
   const [flowReady, setFlowReady] = useState(false)
   useOrgEntrance(chartRef, flowReady && laidOut.length > 0)
-  useSparkPlayer(chartRef, sparks)
+  const resolved = useMemo(() => {
+    const assignee = new Map((tasks.data ?? []).map((t) => [t.id, t.assignee]))
+    return resolveSparks(sparks, (id) => assignee.get(id))
+  }, [sparks, tasks.data])
+  useSparkPlayer(chartRef, resolved)
   const graph = useMemo(() => buildGraph(roles.data ?? []), [roles.data])
   useEffect(() => {
     if (!roles.data?.length) return

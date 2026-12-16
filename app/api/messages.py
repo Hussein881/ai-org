@@ -95,14 +95,12 @@ def get_thread(
     plan_ids = {m.plan_id for m in rows if m.plan_id}
     plans = list(db.scalars(select(Plan).where(Plan.id.in_(plan_ids)))) if plan_ids else []
     task_ids = {m.task_id for m in rows if m.task_id} | {p.request_task_id for p in plans}
-    secret_tasks = (
-        {t.id for t in db.scalars(select(Task).where(Task.id.in_(task_ids))) if is_secret(t)}
-        if task_ids
-        else set()
-    )
+    found = list(db.scalars(select(Task).where(Task.id.in_(task_ids)))) if task_ids else []
+    # fail closed: a link to a task or plan that no longer exists counts as secret
+    secret_tasks = {t.id for t in found if is_secret(t)} | (task_ids - {t.id for t in found})
     secret_plans = {
         p.id for p in plans if _secret_class(p.data_class) or p.request_task_id in secret_tasks
-    }
+    } | (plan_ids - {p.id for p in plans})
     out = []
     for m in reversed(rows):
         hidden = (

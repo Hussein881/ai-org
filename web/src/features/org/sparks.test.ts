@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { messageEdges } from './messages'
-import { handoffOf, sparkOf } from './sparks'
+import { handoffOf, resolveSparks, sparkOf } from './sparks'
 
-const ev = (kind: string, actor: string, payload: Record<string, unknown> = {}) => ({ kind, actor, payload })
+const ev = (kind: string, actor: string, payload: Record<string, unknown> = {}, task_id: string | null = null) => ({ kind, actor, payload, task_id })
 
 describe('activity sparks', () => {
   it('lights the role behind a model call, not the provider that is the actor', () => {
@@ -17,6 +17,7 @@ describe('activity sparks', () => {
     expect(sparkOf(ev('alert.created', 'ceo'))).toBeNull()
     // class: only role slugs are spark targets; run.finished is emitted by the echo worker
     expect(sparkOf(ev('run.finished', 'echo-worker'))).toBeNull()
+    expect(sparkOf(ev('run.finished', 'echo-worker', {}, 't1'))).toEqual({ taskId: 't1', label: 'done' })
     expect(sparkOf(ev('briefing.written', 'chief-of-staff'))).toEqual({ slug: 'chief-of-staff', label: 'briefing' })
   })
   it('turns a task one role makes for another into a handoff, never a self-handoff', () => {
@@ -67,5 +68,19 @@ describe('message vs handoff on one link', () => {
       { from: 'dir', to: 'cw', escalation: false, handoff: true, until: 2 },
     ])
     expect(e).toMatchObject({ ariaLabel: 'Message from dir to cw', data: { kind: 'message' } })
+  })
+})
+
+describe('done spark', () => {
+  it('lights the assignee of the finished task, never the echo worker, and drops unknown tasks', () => {
+    const out = resolveSparks(
+      [
+        { id: 1, taskId: 't1', label: 'done', until: 1 },
+        { id: 2, taskId: 'gone', label: 'done', until: 1 },
+        { id: 3, slug: 'qa', label: 'model call', until: 1 },
+      ],
+      (id) => ({ t1: 'coding-workers' })[id],
+    )
+    expect(out.map((s) => [s.slug, s.label])).toEqual([['coding-workers', 'done'], ['qa', 'model call']])
   })
 })

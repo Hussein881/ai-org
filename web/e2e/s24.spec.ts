@@ -71,5 +71,20 @@ test('S24: the org chart animates activity, runs a red request dot and opens the
   await page.keyboard.press('Escape')
   await expect(thread).toBeHidden()
   await expect(cloud).toBeFocused() // keyboard focus returns to the cloud
+
+  // an escalation lights its line red and labelled; a task handoff travels its reporting line
+  sql(
+    ev('message', 'qa', { from: 'qa', to: 'founder', escalation: true, purpose: PURPOSE }) +
+      ev('task.created', 'ceo', { title: 'S24 handoff', assignee: 'engineering-director', purpose: PURPOSE }),
+  )
+  await expect(page.locator('.react-flow__edge.edge-escalation[aria-label="Escalation from qa to founder"]')).toBeAttached({ timeout: 15_000 })
+  await expect(page.locator('.react-flow__edge[aria-label="Task handoff from ceo to engineering-director"]')).toBeAttached()
+  await expect(page.locator('.org-node[data-slug="engineering-director"] .org-spark-label')).toHaveText('new task')
+
+  // reduced motion: the moving dots are hidden, the coloured line alone shows the link
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  sql(ev('message', 'chief-of-staff', { from: 'chief-of-staff', to: 'ceo', purpose: PURPOSE }))
+  await expect(page.locator('.react-flow__edge.edge-message[aria-label="Message from chief-of-staff to ceo"]')).toBeAttached({ timeout: 15_000 })
+  await expect(page.locator('.flow-dots').first()).toBeHidden()
   expect(problems).toEqual([])
 })

@@ -3,6 +3,7 @@ both directions, oldest first, bodies redacted, secret tasks hidden, limit cappe
 
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db.models import Message, Plan, Task
@@ -93,3 +94,19 @@ def test_plan_only_message_of_a_secret_request_is_hidden(client):
     rows = client.get("/api/messages/thread", params={"a": "founder", "b": "board-advisor"}).json()
     assert [r["hidden"] for r in rows] == [True, False]
     assert all("SECRETPLAN" not in r["body"] for r in rows)
+
+
+def test_a_message_linked_to_a_missing_task_or_plan_is_hidden(client):
+    """Class: fail closed. A dangling task_id or plan_id hides the body."""
+    with Session(engine()) as db:
+        db.execute(
+            text("SET session_replication_role = replica")
+        )  # allow dangling ids for the test
+        _msg(db, "ceo", "qa", "orphan task body", 1, task_id="00000000-0000-0000-0000-00000000dead")
+        _msg(db, "ceo", "qa", "orphan plan body", 2, plan_id="00000000-0000-0000-0000-00000000beef")
+        _msg(db, "ceo", "qa", "plain body", 3)
+        db.commit()
+    assert login(client).status_code == 200
+    rows = client.get("/api/messages/thread", params={"a": "ceo", "b": "qa"}).json()
+    assert [r["hidden"] for r in rows] == [True, True, False]
+    assert rows[2]["body"] == "plain body"

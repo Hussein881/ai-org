@@ -50,11 +50,11 @@ export function useOrgEntrance(scope: RefObject<HTMLElement | null>, ready: bool
 /** Plays each new spark once on its role's card: the card bumps, a ring ripples out and a word
  *  ("model call", "tool step", "new task") floats up and fades. With reduced motion only the word
  *  shows, fading in and out in place. */
-export function useSparkPlayer(scope: RefObject<HTMLElement | null>, sparks: Spark[]) {
+export function useSparkPlayer(scope: RefObject<HTMLElement | null>, sparks: (Spark & { slug: string })[]) {
   const played = useRef(new Set<number>())
   const { contextSafe } = useGSAP({ scope })
 
-  const play = contextSafe((s: Spark) => {
+  const play = contextSafe((s: Spark & { slug: string }) => {
     const root = scope.current
     const node = root?.querySelector<HTMLElement>(`.org-node[data-slug="${CSS.escape(s.slug)}"]`)
     if (!node) return

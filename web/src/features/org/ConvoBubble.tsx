@@ -18,7 +18,8 @@ export function ConvoBubble({ c }: { c: ConvoView }) {
   const name = (slug: string) => (slug === 'founder' ? 'Founder' : (roles.data?.find((r) => r.slug === slug)?.name ?? fallback(slug)))
   const closeRef = useRef<HTMLButtonElement>(null)
   const thread = useQuery({ queryKey: ['thread', c.key], queryFn: () => api.thread(c.a, c.b), staleTime: 5_000 })
-  const msgs = thread.data ?? []
+  const more = (thread.data?.length ?? 0) > THREAD_LIMIT
+  const msgs = (thread.data ?? []).slice(-THREAD_LIMIT)
   const last = msgs.at(-1)
   const listRef = useRef<HTMLOListElement>(null)
 
@@ -71,7 +72,9 @@ export function ConvoBubble({ c }: { c: ConvoView }) {
   return (
     <div ref={ref} className="nodrag nopan nowheel pointer-events-auto relative" data-testid="convo-bubble">
       {c.open ? (
-        <div role="dialog" aria-label={`Conversation: ${title}`} className={`convo-panel ${c.escalation ? 'convo-escalation' : ''}`}>
+        // non-modal on purpose (S24 decision): the chart stays live and clickable behind it, so no focus
+        // trap; focus moves in on open, back to the cloud on close, and Escape closes it
+        <div role="dialog" aria-modal="false" aria-label={`Conversation: ${title}`} className={`convo-panel ${c.escalation ? 'convo-escalation' : ''}`}>
           <div className="flex items-center gap-2 border-b px-3 py-2">
             <MessageCircle aria-hidden className="size-4 text-[var(--org-request)]" />
             <span className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</span>
@@ -120,7 +123,7 @@ export function ConvoBubble({ c }: { c: ConvoView }) {
             <span className="font-semibold">{name(last?.sender ?? c.from)}:</span>{' '}
             {last ? last.body : thread.isPending ? '…' : 'sent a message'}
           </span>
-          {msgs.length > 1 && <span className="convo-count">{msgs.length >= THREAD_LIMIT ? `${THREAD_LIMIT}+` : msgs.length}</span>}
+          {msgs.length > 1 && <span className="convo-count">{more ? `${THREAD_LIMIT}+` : msgs.length}</span>}
         </button>
       )}
     </div>
