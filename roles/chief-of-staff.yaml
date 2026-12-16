@@ -2,10 +2,11 @@ id: chief-of-staff
 name: Chief of Staff
 department: executive
 reports_to: founder
-model: "Sonnet 5.5"
-provider: claude_cli
-summary: "Keeps the founder in the loop: briefings, summaries, decisions needed."
+model: "Codex (ChatGPT plan)"
+provider: codex_cli
+summary: "The CEO's sparring partner on every plan (Codex, a second vendor), and the founder's briefings, summaries and decisions needed."
 responsibilities:
-  - Produce the morning briefing
+  - Critique each CEO draft plan in at most five points
+  - Produce the morning briefing and the weekly review
   - Summarize the organization channel
   - Bring decisions to the founder

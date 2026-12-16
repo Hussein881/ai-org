@@ -20,6 +20,7 @@ from app.db.models import (
     Approval,
     AuditLog,
     BriefingItem,
+    Deliberation,
     Event,
     Message,
     ModelUsage,
@@ -84,14 +85,17 @@ def calls(provs):
 
 def test_request_to_briefing_is_traceable_end_to_end(org):
     g, provs = gw()
-    # CEO and QA use codex_cli; the Board and the coding worker use claude_cli (config/model_policy)
+    # S19: the CEO, the Board and the coding worker use claude_cli; the Chief of Staff's critique
+    # (no points: the draft is stamped as it is) and QA use codex_cli (config/model_policy)
     script(
         provs,
-        codex_cli=[
+        codex_cli=[reply('{"points": []}'), qa_reply("pass")],
+        claude_cli=[
             reply(plan_json([card("a", title="Write the slugify helper")])),
-            qa_reply("pass"),
+            reply(board_json("agree")),
+            coder,
+            coder,
         ],
-        claude_cli=[reply(board_json("agree")), coder, coder],
     )
 
     # 1. founder request -> CEO plan -> Board review -> founder approval
@@ -99,6 +103,13 @@ def test_request_to_briefing_is_traceable_end_to_end(org):
     run_next(g, tid)
     plan = the_plan()
     assert plan.status == "in_review" and get(Task, tid).status == "completed"
+    (talk,) = rows(Deliberation)  # S19: the CEO ran its draft by the Chief of Staff (Codex)
+    assert (talk.plan_id, talk.status, talk.cos_vendor, talk.changed) == (
+        plan.id,
+        "reviewed",
+        "codex",
+        False,
+    )
     (step,) = children()
     assert step.status == "draft" and claimable_ids() == [plan.review_task_id]  # nothing runs yet
     founder_releases(org, g)
@@ -175,8 +186,8 @@ def test_denied_approval_runs_nothing_and_is_visible(org):
     g, provs = gw()
     script(
         provs,
-        codex_cli=[reply(plan_json([card("a"), card("b", "a")]))],
-        claude_cli=[reply(board_json("agree"))],
+        codex_cli=[reply('{"points": []}')],
+        claude_cli=[reply(plan_json([card("a"), card("b", "a")])), reply(board_json("agree"))],
     )
     run_next(g, request_task("Rework the docs"))
     run_next(g, the_plan().review_task_id)
@@ -184,7 +195,7 @@ def test_denied_approval_runs_nothing_and_is_visible(org):
     assert the_plan().status == "rejected"
     assert [c.status for c in children()] == ["cancelled", "cancelled"]
     assert claimable_ids() == []
-    assert calls(provs) == {"codex_cli": 1, "claude_cli": 1}  # no worker call was ever made
+    assert calls(provs) == {"codex_cli": 1, "claude_cli": 2}  # no worker call was ever made
     assert rows(Approval)[0].reason == "not now"
     assert decide(org, "approve").status_code == 409  # a decision is final
 
@@ -194,25 +205,28 @@ def test_denied_approval_runs_nothing_and_is_visible(org):
 
 def test_exhausted_quota_queues_the_plan_and_nothing_is_invented(org):
     g, provs = gw()
-    script(provs, codex_cli=[RateLimited(datetime.now(UTC) + timedelta(hours=3))])
+    script(provs, claude_cli=[RateLimited(datetime.now(UTC) + timedelta(hours=3))])
+    # D-055: the paid API is the CEO's overflow (test_s19_deliberation.py); out of reach here
+    provs["anthropic_api"].is_available = False
     tid = request_task("Plan the launch")
     run_next(g, tid)
     assert rows(Plan) == [] and children() == []  # no plan from nowhere
     assert get(Task, tid).status == "ready"  # handed back to the queue, not completed, not failed
-    (quota,) = rows(ProviderQuota, ProviderQuota.provider == "codex_cli")
+    (quota,) = rows(ProviderQuota, ProviderQuota.provider == "claude_cli")
     assert quota.blocked_until is not None and quota.blocked_until > datetime.now(UTC)
-    assert calls(provs) == {"codex_cli": 1}  # the blocked provider is not hammered
+    assert calls(provs) == {"claude_cli": 1}  # the blocked provider is not hammered
     assert not [u for u in rows(ModelUsage) if u.outcome == "ok"]
 
 
 def test_provider_outage_fails_safe_and_visible(org):
     g, provs = gw()
-    script(provs, codex_cli=[ProviderError("timeout")])
+    # S19: Opus, then its Sonnet fallback; an outage never reaches the paid API (overflow only)
+    script(provs, claude_cli=[ProviderError("timeout"), ProviderError("timeout")])
     tid = request_task("Plan the launch")
     run_next(g, tid)
-    assert rows(Plan)[0].error and children() == []
+    assert rows(Plan)[0].error == "outcome unknown" and children() == []
     assert get(Task, tid).status == "failed_qa"  # a visible failed state, with its reason
-    assert calls(provs) == {"codex_cli": 1}  # not resent: the first attempt may have been sent
+    assert calls(provs) == {"claude_cli": 2}  # never run again: an attempt may have been sent
     assert not [u for u in rows(ModelUsage) if u.outcome == "ok"]
 
 
@@ -220,8 +234,8 @@ def test_a_review_outage_hands_the_decision_to_the_founder_not_to_chance(org):
     g, provs = gw()
     script(
         provs,
-        codex_cli=[reply(plan_json())],
-        claude_cli=[ProviderError("timeout")],
+        codex_cli=[reply('{"points": []}')],
+        claude_cli=[reply(plan_json()), ProviderError("timeout")],
     )
     run_next(g, request_task())
     run_next(g, the_plan().review_task_id)

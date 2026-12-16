@@ -17,6 +17,7 @@ from app.api import (
     auth,
     briefings,
     chat,
+    deliberations,
     departments,
     messages,
     policies,
@@ -64,6 +65,7 @@ app.include_router(departments.router)
 app.include_router(system.router)
 app.include_router(settings_api.router)
 app.include_router(activity.router)
+app.include_router(deliberations.router)
 
 
 @app.get("/api/health", tags=["ops"])

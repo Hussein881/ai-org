@@ -111,6 +111,9 @@ class Gateway:
         override = org_settings.budgets(db).route_overrides.get(route_key)
         return org_settings.apply_override(cands, override)
 
+    def _paid(self, provider: str) -> bool:
+        return self.policy.providers[provider].pricing_basis == "api"
+
     @staticmethod
     def _allowed(provider: str, pp_classes: Sequence[str], data_class: DataClass) -> bool:
         if data_class == "secret":
@@ -157,8 +160,11 @@ class Gateway:
         cancelled: Callable[[], bool] = lambda: False,
         workspace: Workspace | None = None,
         prompt_versions: dict[str, int] | None = None,
+        deadline: float | None = None,
     ) -> Result:
-        """`prompt_versions` ({prompt key: version}, S17) is stored on each ledger row."""
+        """`prompt_versions` ({prompt key: version}, S17) is stored on each ledger row.
+        `deadline` (time.monotonic()) caps the whole call: each attempt gets at most the time
+        left, so a fallback never restarts the budget (S19)."""
         declared = check_class(data_class)
         if workspace is not None and role != CODER_ROLE:
             raise WorkspaceRefused(f"role {role!r} may not use tools or a work directory")
@@ -189,11 +195,22 @@ class Gateway:
         with self.sf() as db:
             now = self.clock()
             candidates = self._candidates(role, purpose, db, now)
+        overflow = self.policy.route_key(role, purpose) in self.policy.overflow_only
+        if overflow:  # D-055: paid entries go last, whatever the override or ordering said
+            candidates = sorted(candidates, key=lambda c: self._paid(c[0]))  # stable
+        # overflow routes: subscription entries blocked by their quota, and those that were not
+        # (skipped, failed or paused). A paid entry is tried only if all of them hit their quota.
+        sub_quota = sub_other = 0
         for provider, model in candidates:
             if self.halted() or cancelled():
                 raise Halted(sent=maybe_sent)
             pp = self.policy.providers[provider]
             prov = self.providers.get(provider)
+            sub = overflow and not self._paid(provider)
+            if overflow and not sub and (sub_other or not sub_quota):
+                log.info("route %s:%s for %s skipped: overflow only", provider, model, role)
+                continue
+            sub_other += sub  # until this entry turns out to be blocked by its quota (below)
             if not pp.enabled:
                 log.info("route %s:%s for %s skipped: provider disabled", provider, model, role)
                 continue
@@ -210,6 +227,11 @@ class Gateway:
                 skipped += 1
                 resets.append(self.clock() + BUILD_PAUSE_RETRY)  # paused: queue, not fail
                 continue
+            attempt_s = timeout_s
+            if deadline is not None:
+                attempt_s = min(timeout_s, deadline - time.monotonic())
+                if attempt_s <= 0:
+                    raise Halted(sent=maybe_sent)
             outcome = self._attempt(
                 prov,
                 provider,
@@ -220,7 +242,7 @@ class Gateway:
                 prompt,
                 schema,
                 max_output_tokens,
-                timeout_s,
+                attempt_s,
                 cancelled,
                 workspace,
                 prompt_versions,
@@ -236,6 +258,7 @@ class Gateway:
             if kind != "blocked":
                 failures.append(kind == "retryable")
             else:
+                sub_quota, sub_other = sub_quota + sub, sub_other - sub
                 skipped += 1
                 if reset:
                     resets.append(reset)

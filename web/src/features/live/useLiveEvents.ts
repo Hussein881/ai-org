@@ -60,6 +60,8 @@ export function useLiveEvents() {
       if (e.kind.startsWith('task.') || e.kind.startsWith('run.')) {
         void qc.invalidateQueries({ queryKey: ['tasks'] })
         void qc.invalidateQueries({ queryKey: ['task'] }) // a step's blocked/waiting note follows other tasks
+        // a plan request's CEO/CoS exchange is stored with its plan: ask again until it is there
+        void qc.invalidateQueries({ queryKey: ['deliberation'], predicate: (q) => q.state.data == null })
       }
       if (e.kind === 'alert.created' || e.kind === 'approval.decided') void qc.invalidateQueries({ queryKey: ['approvals'] })
       if (e.kind === 'message') {

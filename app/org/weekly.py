@@ -113,8 +113,11 @@ def metrics(db: Session, start: datetime, end: datetime) -> dict[str, Any]:
         )
         or 0
     )
+    from app.org import deliberation  # deferred: keeps the import graph acyclic
+
     return {
         "qa": qa,
+        "cos": deliberation.effectiveness(db, start, end),  # S19
         "quota": quota,
         "corrections": {"total": sum(by_status.values()), "by_status": by_status},
         "escalations": {"total": sum(escalations.values()), "by_role": escalations},
@@ -132,6 +135,25 @@ def metrics(db: Session, start: datetime, end: datetime) -> dict[str, Any]:
     }
 
 
+def _cos_line(c: dict[str, Any]) -> str:
+    """S19: the Chief of Staff's effect on this week's plans, plus the all-time advice."""
+    if not c["plans"]:
+        line = "Chief of Staff: no plans deliberated this week."
+    else:
+        acc = "n/a" if c["acceptance_pct"] is None else f"{c['acceptance_pct']:g}%"
+        chg = "n/a" if c["changed_pct"] is None else f"{c['changed_pct']:g}%"
+        p50 = "n/a" if c["added_ms_p50"] is None else f"{c['added_ms_p50'] / 1000:.1f} s"
+        p95 = "n/a" if c["added_ms_p95"] is None else f"{c['added_ms_p95'] / 1000:.1f} s"
+        line = (
+            f"Chief of Staff: {c['reviewed']} of {c['plans']} plan(s) reviewed, {c['accepted']} "
+            f"of {c['points']} point(s) accepted ({acc}), {chg} of plans changed, added "
+            f"{p50} p50 / {p95} p95, {c['codex_calls']} Codex call(s)."
+        )
+    if c.get("recommendation"):
+        line += " " + c["recommendation"]
+    return line
+
+
 def _lines(m: dict[str, Any]) -> list[str]:
     qa, work = m["qa"], m["work"]
     out = [
@@ -141,6 +163,8 @@ def _lines(m: dict[str, Any]) -> list[str]:
         f"Work: {work['created']} task(s) created, {work['completed']} completed, "
         f"{m['open_tasks']} still open.",
     ]
+    if (cos := m.get("cos")) is not None:
+        out.append(_cos_line(cos))
     if m["quota"]:
         out.append(
             "Quota: "

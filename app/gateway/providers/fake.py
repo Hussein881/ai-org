@@ -25,6 +25,37 @@ def _canned_planning_reply(prompt: str) -> str | None:
         return json.dumps(
             {"summary": summary, "risk": "low", "change": "minor", "tasks": cards, "hard_floor": []}
         )
+    if "You are the Chief of Staff, the CEO's sparring partner." in prompt:  # S19 critique
+        point = {
+            "severity": "minor",
+            "step": "b",
+            "issue": "Step b does not say how we know it is done.",
+            "suggestion": "Add a check of the result to step b.",
+        }
+        return json.dumps({"points": [point]})
+    if "Your Chief of Staff critiqued your draft plan." in prompt:  # S19 final plan
+        cards = [
+            {"key": "a", "title": "Scope the request", "description": "", "depends_on": []},
+            {
+                "key": "b",
+                "title": "Carry it out and check the result",
+                "description": "",
+                "depends_on": ["a"],
+            },
+        ]
+        for c in cards:
+            c["assignee"] = "engineering-director"
+        mark = {"point": 1, "mark": "accepted", "reason": "Agreed: b now checks the result."}
+        return json.dumps(
+            {
+                "summary": "Scope the request, then carry it out and check it.",
+                "risk": "low",
+                "change": "minor",
+                "tasks": cards,
+                "hard_floor": [],
+                "marks": [mark],
+            }
+        )
     if "Review the CEO's plan independently." in prompt:
         strong = "[fake:disagree]" in prompt
         verdict = "strong_disagreement" if strong else "agree"

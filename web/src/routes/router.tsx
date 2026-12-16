@@ -20,6 +20,7 @@ import { SkillsPage } from '@/features/skills/SkillsPage'
 import { HealthPage } from '@/features/health/HealthPage'
 import { ReportPage } from '@/features/report/ReportPage'
 import { ActivityPage } from '@/features/activity/ActivityPage'
+import { UsagePage } from '@/features/usage/UsagePage'
 
 const root = createRootRouteWithContext<{ queryClient: QueryClient }>()()
 
@@ -60,6 +61,7 @@ const departments = createRoute({ getParentRoute: () => shell, path: '/departmen
 const skills = createRoute({ getParentRoute: () => shell, path: '/skills', component: SkillsPage })
 const health = createRoute({ getParentRoute: () => shell, path: '/health', component: HealthPage })
 const report = createRoute({ getParentRoute: () => shell, path: '/report', component: ReportPage })
+const usage = createRoute({ getParentRoute: () => shell, path: '/usage', component: UsagePage })
 const reviews = createRoute({ getParentRoute: () => shell, path: '/reviews', component: ReviewsPage })
 const reviewDetail = createRoute({ getParentRoute: () => shell, path: '/reviews/$reviewId', component: ReviewsPage }) // alert links
 const alertsPage =createRoute({ getParentRoute: () => shell, path: '/alerts', component: AlertsPage })
@@ -68,7 +70,7 @@ const evidence = createRoute({ getParentRoute: () => shell, path: '/evidence/$ki
 
 const routeTree = root.addChildren([
   login,
-  shell.addChildren([home, org, activity, tasks, taskDetail, failedTasks, briefings, briefingDetail, alertsPage, settings, evidence, approvals, policies, reviews, reviewDetail, departments, skills, health, report]),
+  shell.addChildren([home, org, activity, tasks, taskDetail, failedTasks, briefings, briefingDetail, alertsPage, settings, evidence, approvals, policies, reviews, reviewDetail, departments, skills, health, report, usage]),
 ])
 export const router = createRouter({ routeTree, context: { queryClient: undefined! } })
 

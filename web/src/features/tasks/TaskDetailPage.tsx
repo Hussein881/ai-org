@@ -3,8 +3,10 @@ import { Link, useParams } from '@tanstack/react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, type OrgEvent } from '@/lib/api'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { api, type OrgEvent, type TaskDetail } from '@/lib/api'
 import { stepsOf } from '@/lib/events'
+import { DeliberationError, DeliberationTab } from './DeliberationTab'
 import { EngineeringSection } from './EngineeringSection'
 import { RunStrip } from './RunStrip'
 import { displayStatus, taskNote } from './note'
@@ -31,9 +33,49 @@ function ToolSteps({ events }: { events: OrgEvent[] }) {
   )
 }
 
+function Overview({ task }: { task: TaskDetail }) {
+  return (
+    <div className="space-y-4">
+      <TaskOutput events={task.events} />
+      {task.engineering && <EngineeringSection eng={task.engineering} status={task.status} />}
+      {task.runs.length > 0 && (
+        <section aria-label="Runs">
+          <h2 className="mb-2 text-sm font-medium">Runs</h2>
+          <ol className="space-y-3">
+            {task.runs.map((r) => (
+              <RunStrip key={r.id} run={r} />
+            ))}
+          </ol>
+        </section>
+      )}
+      <ToolSteps events={task.events} />
+      <section aria-label="Timeline">
+        <h2 className="mb-2 text-sm font-medium">Timeline</h2>
+        <ol className="space-y-1 border-l pl-4 text-sm">
+          {task.events.filter((e) => e.kind !== 'run.step').map((e) => (
+            <li key={e.seq}>
+              <span className="font-medium">{e.kind}</span>{' '}
+              <span className="text-muted-foreground">
+                {e.actor} · {new Date(e.created_at).toLocaleTimeString()}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  )
+}
+
 export function TaskDetailPage() {
   const { taskId } = useParams({ from: '/shell/tasks/$taskId' })
   const q = useQuery({ queryKey: ['task', taskId], queryFn: () => api.task(taskId) })
+  // Plan requests go to the CEO; null means no deliberation (yet), so no tab.
+  const dq = useQuery({
+    queryKey: ['deliberation', taskId],
+    queryFn: () => api.deliberation(taskId),
+    enabled: q.data?.assignee === 'ceo',
+  })
+  const showTabs = dq.data != null || dq.isError
   return (
     <div className="h-full overflow-y-auto">
     <div className="mx-auto max-w-5xl space-y-4 px-4 py-6 md:px-8">
@@ -59,32 +101,22 @@ export function TaskDetailPage() {
             {taskNote(q.data) && <p className="mt-1 text-sm text-muted-foreground">{taskNote(q.data)}</p>}
             {q.data.description && <p className="mt-2 text-sm">{q.data.description}</p>}
           </div>
-          <TaskOutput events={q.data.events} />
-          {q.data.engineering && <EngineeringSection eng={q.data.engineering} status={q.data.status} />}
-          {q.data.runs.length > 0 && (
-            <section aria-label="Runs">
-              <h2 className="mb-2 text-sm font-medium">Runs</h2>
-              <ol className="space-y-3">
-                {q.data.runs.map((r) => (
-                  <RunStrip key={r.id} run={r} />
-                ))}
-              </ol>
-            </section>
+          {showTabs ? (
+            <Tabs defaultValue="overview">
+              <TabsList className="max-w-full overflow-x-auto">
+                <TabsTrigger value="overview">Overview</TabsTrigger>
+                <TabsTrigger value="deliberation">Deliberation</TabsTrigger>
+              </TabsList>
+              <TabsContent value="overview" className="pt-3">
+                <Overview task={q.data} />
+              </TabsContent>
+              <TabsContent value="deliberation" className="pt-3">
+                {dq.data ? <DeliberationTab d={dq.data} /> : <DeliberationError message={dq.error?.message ?? 'unknown error'} />}
+              </TabsContent>
+            </Tabs>
+          ) : (
+            <Overview task={q.data} />
           )}
-          <ToolSteps events={q.data.events} />
-          <section aria-label="Timeline">
-            <h2 className="mb-2 text-sm font-medium">Timeline</h2>
-            <ol className="space-y-1 border-l pl-4 text-sm">
-              {q.data.events.filter((e) => e.kind !== 'run.step').map((e) => (
-                <li key={e.seq}>
-                  <span className="font-medium">{e.kind}</span>{' '}
-                  <span className="text-muted-foreground">
-                    {e.actor} · {new Date(e.created_at).toLocaleTimeString()}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </section>
         </>
       )}
     </div>

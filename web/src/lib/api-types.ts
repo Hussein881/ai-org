@@ -408,6 +408,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deliberations/{deliberation_id}/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rate Point */
+        post: operations["rate_point_api_deliberations__deliberation_id__rating_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/departments": {
         parameters: {
             query?: never;
@@ -899,6 +916,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/deliberation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Deliberation
+         * @description The exchange behind a plan request; null while there is none (not yet, or not a plan
+         *     request), so the task page can ask without an error. 404 only for an unknown task.
+         */
+        get: operations["get_deliberation_api_tasks__task_id__deliberation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/transition": {
         parameters: {
             query?: never;
@@ -925,6 +963,23 @@ export interface paths {
         };
         /** Usage */
         get: operations["usage_api_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/usage/cos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cos Effectiveness */
+        get: operations["cos_effectiveness_api_usage_cos_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1418,6 +1473,24 @@ export interface components {
             /** Version Id */
             version_id: string | null;
         };
+        /** CosPoint */
+        CosPoint: {
+            /** Issue */
+            issue: string;
+            /** Point */
+            point: number;
+            /** Round */
+            round: number;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "blocker" | "major" | "minor";
+            /** Step */
+            step: string;
+            /** Suggestion */
+            suggestion: string;
+        };
         /** DeadLetter */
         DeadLetter: {
             /** Assignee */
@@ -1448,6 +1521,68 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** DeliberationCall */
+        DeliberationCall: {
+            /** Model */
+            model?: string | null;
+            /** Ms */
+            ms: number;
+            /** Ok */
+            ok: boolean;
+            /** Provider */
+            provider?: string | null;
+            /** Readable */
+            readable?: boolean | null;
+            /** Round */
+            round: number;
+            /** Step */
+            step: string;
+            /** Tokens In */
+            tokens_in?: number | null;
+            /** Tokens Out */
+            tokens_out?: number | null;
+        };
+        /** DeliberationOut */
+        DeliberationOut: {
+            /** Added Ms */
+            added_ms: number;
+            /** Calls */
+            calls: components["schemas"]["DeliberationCall"][];
+            /** Changed */
+            changed: boolean;
+            /** Cos Vendor */
+            cos_vendor: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Critique */
+            critique: components["schemas"]["CosPoint"][];
+            draft: components["schemas"]["PlanBody"];
+            final: components["schemas"]["PlanBody"];
+            /** Id */
+            id: string;
+            /** Marks */
+            marks: components["schemas"]["PointMark"][];
+            /** Plan Id */
+            plan_id: string | null;
+            /** Ratings */
+            ratings: {
+                [key: string]: "up" | "down";
+            };
+            /** Reason */
+            reason: string | null;
+            /** Request Task Id */
+            request_task_id: string;
+            /** Rounds */
+            rounds: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "reviewed" | "not_reviewed";
         };
         /**
          * DepartmentIn
@@ -1532,6 +1667,41 @@ export interface components {
             free_mb: number;
             /** Total Mb */
             total_mb: number;
+        };
+        /** EffectivenessOut */
+        EffectivenessOut: {
+            /** Acceptance Pct */
+            acceptance_pct: number | null;
+            /** Accepted */
+            accepted: number;
+            /** Added Ms P50 */
+            added_ms_p50: number | null;
+            /** Added Ms P95 */
+            added_ms_p95: number | null;
+            changed_outcomes: components["schemas"]["Outcomes"];
+            /** Changed Pct */
+            changed_pct: number | null;
+            /** Codex Calls */
+            codex_calls: number;
+            /** Not Reviewed */
+            not_reviewed: number;
+            /** Plans */
+            plans: number;
+            /** Points */
+            points: number;
+            /** Recommendation */
+            recommendation: string | null;
+            /** Reviewed */
+            reviewed: number;
+            /** Same Vendor */
+            same_vendor: number;
+            /** Thumbs Down */
+            thumbs_down: number;
+            /** Thumbs Up */
+            thumbs_up: number;
+            /** Thumbs Up Pct */
+            thumbs_up_pct: number | null;
+            unchanged_outcomes: components["schemas"]["Outcomes"];
         };
         /**
          * EngineeringOut
@@ -1752,6 +1922,32 @@ export interface components {
             /** Ok */
             ok: boolean;
         };
+        /** Outcomes */
+        Outcomes: {
+            /** Corrections */
+            corrections: number;
+            /** Failed Steps Pct */
+            failed_steps_pct: number | null;
+            /** Plans */
+            plans: number;
+            /** Qa First Pass Pct */
+            qa_first_pass_pct: number | null;
+            /** Steps */
+            steps: number;
+        };
+        /** PlanBody */
+        PlanBody: {
+            /** Change */
+            change: string;
+            /** Hard Floor */
+            hard_floor?: string[] | null;
+            /** Risk */
+            risk: string;
+            /** Summary */
+            summary: string;
+            /** Tasks */
+            tasks: components["schemas"]["PlanStep"][];
+        };
         /** PlanDetailOut */
         PlanDetailOut: {
             /** Board Alternative */
@@ -1777,6 +1973,19 @@ export interface components {
             /** Tasks */
             tasks: components["schemas"]["PlanTaskOut"][];
         };
+        /** PlanStep */
+        PlanStep: {
+            /** Assignee */
+            assignee: string;
+            /** Depends On */
+            depends_on: string[];
+            /** Description */
+            description: string;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
         /** PlanTaskOut */
         PlanTaskOut: {
             /** Assignee */
@@ -1789,6 +1998,20 @@ export interface components {
             key: string;
             /** Title */
             title: string;
+        };
+        /** PointMark */
+        PointMark: {
+            /**
+             * Mark
+             * @enum {string}
+             */
+            mark: "accepted" | "rejected" | "unanswered";
+            /** Point */
+            point: number;
+            /** Reason */
+            reason: string;
+            /** Round */
+            round: number;
         };
         /** PolicyOut */
         PolicyOut: {
@@ -1971,6 +2194,15 @@ export interface components {
             answer: string | null;
             /** Question */
             question: string;
+        };
+        /** RatingIn */
+        RatingIn: {
+            /** Point */
+            point: number;
+            /** Rating */
+            rating: ("up" | "down") | null;
+            /** Round */
+            round: number;
         };
         /** ReadIn */
         ReadIn: {
@@ -3108,6 +3340,41 @@ export interface operations {
             };
         };
     };
+    rate_point_api_deliberations__deliberation_id__rating_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deliberation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RatingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliberationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_departments_api_departments_get: {
         parameters: {
             query?: never;
@@ -3990,6 +4257,37 @@ export interface operations {
             };
         };
     };
+    get_deliberation_api_tasks__task_id__deliberation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliberationOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     transition_task_api_tasks__task_id__transition_post: {
         parameters: {
             query?: never;
@@ -4041,6 +4339,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageOut"];
+                };
+            };
+        };
+    };
+    cos_effectiveness_api_usage_cos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivenessOut"];
                 };
             };
         };

@@ -14,7 +14,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core import tasks
-from app.db.models import AuditLog, BriefingItem, Event, Plan, Task
+from app.db.models import AuditLog, BriefingItem, Event, ModelUsage, Plan, Task
 from app.db.session import engine
 from app.gateway.redact import is_secret_key, redact_json
 from app.org import briefing, chat, planning
@@ -155,9 +155,13 @@ def test_the_board_prompt_carries_the_plan_rows_class():
         review = db.get(Task, the_plan().review_task_id)
         parts, _ = planning._board_parts(db, review)
     assert max(p.data_class for p in parts if p.kind == "task") == "secret"
+    before = len(provs["claude_cli"].calls)  # the CEO drafts on claude_cli too (S19)
     run_next(g, the_plan().review_task_id)
     # the gateway refuses a secret part: the Board model never saw the plan
-    assert len(provs["claude_cli"].calls) == 0
+    assert len(provs["claude_cli"].calls) == before
+    with Session(engine()) as db:
+        board = select(ModelUsage).where(ModelUsage.role == "board-advisor")
+        assert db.scalars(board).all() == []
 
 
 # ---- 2. secret task titles ------------------------------------------------------------

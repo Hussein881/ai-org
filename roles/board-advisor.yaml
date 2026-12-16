@@ -4,7 +4,7 @@ department: executive
 reports_to: founder
 model: "Opus 5.5"
 provider: claude_cli
-summary: "Challenges the CEO; escalates strong disagreement to the founder."
+summary: "Challenges the CEO's plan when the autonomy setting asks for a Board review; escalates strong disagreement to the founder."
 responsibilities:
-  - Review CEO plans and challenge weak assumptions
+  - Review CEO plans when the autonomy level asks for it (every plan in approve_all, high risk in risk_gated, never in headless)
   - Escalate strong disagreement to the founder with evidence

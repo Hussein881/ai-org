@@ -2,10 +2,11 @@ id: ceo
 name: CEO
 department: executive
 reports_to: founder
-model: "Codex (ChatGPT plan)"
-provider: codex_cli
-summary: "Operational prioritization, routine plan approval, delegation and coordination."
+model: "Opus 5.5"
+provider: claude_cli
+summary: "Drafts plans, talks each one through with the Chief of Staff, answers every point and stamps the final plan; delegates and coordinates."
 responsibilities:
-  - Prioritize work and approve routine plans
+  - Draft plans and run them by the Chief of Staff before stamping them
+  - Answer every Chief of Staff point (accepted or rejected, with a reason)
   - Delegate to directors and classify changes as major or minor
-  - Escalate major changes to the founder
+  - Escalate what the autonomy setting or the hard floor sends to the founder
