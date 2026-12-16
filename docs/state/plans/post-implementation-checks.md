@@ -80,5 +80,14 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - The engineering pipeline still requeues on `Queued` even after a maybe-sent attempt (pipeline.py `_gateway_outcome`, by design:
   local work, but the call itself may repeat on a subscription CLI).
 
+## S15 accepted lows (D-043, 2026-12-16; Claude reviewer r1 FAIL -> r2 PASS_WITH_NOTES -> r3 PASS)
+- Chat: a claim citing only `stats:*` keeps the model's words when no number/stamp/quote/name is unvouched; its meaning is not
+  checked (e.g. "the last backup failed" citing "No backup has been recorded yet." passes). A failing one is replaced by the stats
+  line (three existing grounding tests pin that) instead of going to the fallback.
+- Worker: with the reply gateway on, a secret non-CEO `work` task or a role with a card but no model route (e.g. a new department
+  role) ends `failed_execution` (nothing sent). Add the route to config/model_policy.yaml when a department's build slice lands.
+- Cost: every approved non-CEO plan step now makes one model call (up to 800 output tokens) when `AIORG_CEO_LIVE_REPLY=true`;
+  engineering-director's route lists paid anthropic_api (Sonnet) first. Watch the API fuel gauge after the deploy.
+
 ## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.

@@ -117,20 +117,60 @@ def _abandon(db: Session, task: Task, run: Run, reason: str) -> None:
     db.commit()
 
 
-def _card_text(db: Session, slug: str) -> str:
+def _card(db: Session, slug: str) -> dict[str, Any] | None:
+    """The role's card at its current version, or None if the role or that version is missing."""
     role = db.scalar(select(Role).where(Role.slug == slug))
+    if role is None:
+        return None
     rv = db.scalar(
         select(RoleVersion).where(
-            RoleVersion.role_id == (role.id if role else ""),
-            RoleVersion.version == (role.current_version if role else 0),
+            RoleVersion.role_id == role.id, RoleVersion.version == role.current_version
         )
     )
-    card = rv.card if rv else {}
+    return rv.card if rv else None
+
+
+def _card_text(db: Session, slug: str) -> str:
+    card = _card(db, slug) or {}
     return f"You are the {card.get('name', slug)}. {card.get('summary', '')}"
 
 
+WORK_PURPOSE = "work"  # no `<role>.work` route exists: each role's own route applies (S15)
+WORK_MAX_TOKENS = 800
+WORK_REPLY_CHARS = 4000
+
+
+def _works(task: Task) -> bool:
+    """A non-CEO `work` task gets a real answer; the CEO keeps its one-line acknowledgement."""
+    return task.assignee != "ceo"
+
+
+def _work_refusal(db: Session, task: Task, gateway: Gateway) -> str | None:
+    """Why a non-CEO work task cannot be sent, checked before any intent is written."""
+    if tasks.is_secret(task):  # its words never go to a model, and an echo is not done work
+        return "secret task: not sent to any model"
+    policy = getattr(gateway, "policy", None)
+    if policy is not None:
+        try:
+            policy.route_for(task.assignee, WORK_PURPOSE)
+        except KeyError:
+            return "no_model_route"
+    return None
+
+
 def live_reply(db: Session, task: Task, run: Run, gateway: Gateway) -> dict[str, str]:
-    """One model call: a one-line acknowledgement. Malformed output never triggers a second call."""
+    """One model call. The CEO: a one-line acknowledgement. Any other role (S15): the role does
+    the task in text: no tools, no new tasks, no pipeline. Malformed output is never re-asked."""
+    work = _works(task)
+    if work:
+        ask = (
+            "Do this task as your role and reply with the result as plain text, at most about "
+            "300 words. You have no tools: you cannot run code, browse, send anything or start "
+            "other work. If the task needs those, say exactly what is needed and give the best "
+            "answer you can from what you know."
+        )
+    else:
+        ask = "Acknowledge this task from the founder in one short sentence."
     parts = [
         PromptPart("role_card", _card_text(db, task.assignee), "public"),
         PromptPart(
@@ -141,7 +181,7 @@ def live_reply(db: Session, task: Task, run: Run, gateway: Gateway) -> dict[str,
                 if tasks.is_secret(task)
                 else f"Task title: {task.title}\nDetails: {task.description}\n"
             )
-            + "Acknowledge this task from the founder in one short sentence.",
+            + ask,
             "founder_private",
             untrusted=True,
         ),
@@ -159,10 +199,13 @@ def live_reply(db: Session, task: Task, run: Run, gateway: Gateway) -> dict[str,
         parts,
         None,
         "founder_private",
-        purpose="ack",
-        max_output_tokens=60,
+        purpose=WORK_PURPOSE if work else "ack",
+        max_output_tokens=WORK_MAX_TOKENS if work else 60,
         cancelled=run_cancelled,
     )
+    if work:  # empty stays empty: the non-empty check then fails it instead of faking a result
+        reply = res.text.strip()[:WORK_REPLY_CHARS]
+        return {"reply": reply, "provider": res.provider, "model": res.model, "source": "model"}
     line = next((x.strip() for x in res.text.splitlines() if x.strip()), "")[:300]
     if not line:
         return {
@@ -423,7 +466,8 @@ def finish(
         pipeline.finish(db, task, run, planning_gateway)
         return
     output: dict[str, str] = {"echo": task.title}
-    live = gateway is not None and task.assignee == "ceo"
+    # S15: every role with a role card answers through the gateway; the CEO keeps its ack
+    live = gateway is not None and (task.assignee == "ceo" or _card(db, task.assignee) is not None)
     # looked up even with live replies off: a recovered task must not skip an unresolved call
     saved = effects.latest(db, task.id, effects.MODEL_ACK)
     effect_id: str | None = None
@@ -434,6 +478,11 @@ def finish(
         effects.resolve(db, saved.id, "unknown")
         _fail(db, task, run, "effect_unknown")
         return
+    if live and gateway is not None and _works(task):
+        refusal = _work_refusal(db, task, gateway)
+        if refusal is not None:  # nothing was sent and no intent was written
+            _fail(db, task, run, refusal)
+            return
     if live:
         crash.point("before_intent")
         effect_id = effects.begin(db, task.id, run.id, effects.MODEL_ACK).id

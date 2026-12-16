@@ -1,6 +1,6 @@
 """Founder controls: worker health, emergency stop / resume, dead-letter list. CSRF on writes."""
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -14,8 +14,7 @@ from app.core.state import InvalidTransitionError
 from app.db.models import Run, Task, WorkerStatus
 from app.db.session import get_db
 from app.gateway.types import utcnow
-
-HEARTBEAT_FRESH = timedelta(seconds=10)
+from app.ops.health import HEARTBEAT_FRESH
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(current_session)])
 
