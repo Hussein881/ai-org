@@ -31,8 +31,28 @@ _AUTH_TEXT = re.compile(
 
 
 def _auth_failure(*texts: str) -> bool:
-    """A failed CLI call whose own error text says the sign-in is gone (checked on errors only)."""
+    """A failed CLI call whose own error text says the sign-in is gone. Pass only text the CLI
+    itself wrote (stderr, its error fields): a model answer or a command's output in a transcript
+    is untrusted and may say anything (`401 Unauthorized` in a page the model read)."""
     return any(_AUTH_TEXT.search(t[:2000]) for t in texts)
+
+
+def _codex_error_text(out: str) -> str:
+    """The messages of codex's own `error` / `turn.failed` events; never the items (tool output,
+    model text) in the same JSONL stream."""
+    found: list[str] = []
+    for line in out.splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict) or ev.get("type") not in ("error", "turn.failed"):
+            continue
+        err = ev.get("error")
+        for msg in (ev.get("message"), err.get("message") if isinstance(err, dict) else err):
+            if isinstance(msg, str):
+                found.append(msg[:500])
+    return "\n".join(found)
 
 
 def _int_or_none(v: Any) -> int | None:
@@ -113,7 +133,9 @@ class ClaudeCli:
         except json.JSONDecodeError:
             if failed_diag:
                 raise RateLimited(None) from None
-            if code != 0 and _auth_failure(out, err):
+            # plain stdout is the CLI's own message; JSON-shaped text may carry a model reply
+            plain = "" if out.lstrip().startswith(("{", "[")) else out
+            if code != 0 and _auth_failure(plain, err):
                 raise ProviderError(AUTH_FAILED) from None
             raise MalformedOutput() from None
         if not isinstance(data, dict):
@@ -122,7 +144,9 @@ class ClaudeCli:
         if data.get("is_error") or code != 0:
             if failed_diag or _LIMIT_TEXT.search(str(data.get("result", ""))[:2000]):
                 raise RateLimited(None)
-            if _auth_failure(str(data.get("result", "")), err):
+            # `result` is the CLI's message only when it flags an error; otherwise it's the reply
+            cli_text = str(data.get("result", "")) if data.get("is_error") else ""
+            if _auth_failure(cli_text, err):
                 raise ProviderError(AUTH_FAILED)
             raise ProviderError("cli_error")
         text = data.get("result")
@@ -156,7 +180,7 @@ class CodexCli:
         code, out, err = run_cli(argv, req.prompt, req.timeout_s)
         if code != 0 and _LIMIT_TEXT.search(err[:2000] + out[:2000]):
             raise RateLimited(None)
-        if code != 0 and _auth_failure(err, out):
+        if code != 0 and _auth_failure(err, _codex_error_text(out)):
             raise ProviderError(AUTH_FAILED)
         text, tin, tout = "", None, None
         for line in out.splitlines():

@@ -242,13 +242,13 @@ def cli_auth_alerts(
     db: Session, entries: list[dict[str, Any]], previous: list[dict[str, Any]], now: datetime
 ) -> None:
     """One alert per sign-in state change: into `failed` (at once, critical) or into `expiring`
-    (72 h before the end, or when the end date moves). A state that holds raises nothing more."""
+    (72 h before the end). A state that holds raises nothing more."""
     before = {p.get("cli"): p for p in previous if isinstance(p, dict)}
     for e in entries:
         state, old = e["state"], before.get(e["cli"])
         if state not in ("failed", "expiring"):
             continue
-        if old and old.get("state") == state and old.get("expires_at") == e["expires_at"]:
+        if old and old.get("state") == state:  # a moving expiry date (token renewal) is no change
             continue
         payload = {k: e[k] for k in ("cli", "state", "expires_at", "days_left")}
         ev = _event(db, "health.cli_auth", payload, now)
@@ -319,12 +319,16 @@ def tick(engine: Engine, settings: Settings, state: OpsState, now: datetime | No
 
     def observe() -> None:
         previous = (health.load(db) or {}).get("cli_auth", []) if state.cli_watch else []
+        if not isinstance(previous, list):
+            previous = []
         if state.cli_watch:
             try:
                 state.cli_entries = cli_auth.watch(db, state.cli_cache, now)
             except Exception as e:  # noqa: BLE001 (the sign-in watch never costs the snapshot)
                 log.warning("cli sign-in watch failed: %s", type(e).__name__)
                 db.rollback()
+            if not state.cli_entries:  # keep the last known cards: an empty list would re-alert
+                state.cli_entries = [p for p in previous if isinstance(p, dict)]
         snap = health.snapshot(
             backup_dir=backup_dir, log_dir=log_dir, now=now, cli_auth=state.cli_entries
         )

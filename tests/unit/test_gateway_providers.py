@@ -250,6 +250,48 @@ def test_codex_auth_failure_is_its_own_kind(tmp_path, monkeypatch):
     assert e.value.kind == "auth_failed"
 
 
+def test_codex_transcript_text_is_never_a_sign_in_signal(tmp_path, monkeypatch):
+    """Class: untrusted text (tool output, model words) in a failed call. Only codex's own stderr
+    and its error events count."""
+    item = {
+        "type": "item.completed",
+        "item": {"type": "command_execution", "aggregated_output": "HTTP/1.1 401 Unauthorized"},
+    }
+    msg = {"type": "item.completed", "item": {"type": "agent_message", "text": "token expired"}}
+    fake_cli(tmp_path, monkeypatch, "codex", "\n".join(json.dumps(x) for x in (item, msg)), code=1)
+    with pytest.raises(MalformedOutput):
+        CodexCli().call(REQ)
+    # codex's own error event is the CLI speaking: that still counts
+    for event in (
+        {"type": "error", "message": "401 Unauthorized"},
+        {
+            "type": "turn.failed",
+            "error": {"message": "Your access token could not be refreshed: token expired"},
+        },
+    ):
+        fake_cli(tmp_path, monkeypatch, "codex", json.dumps(event), code=1)
+        with pytest.raises(ProviderError) as e:
+            CodexCli().call(REQ)
+        assert e.value.kind == "auth_failed"
+
+
+def test_claude_answer_text_is_never_a_sign_in_signal(tmp_path, monkeypatch):
+    answer = json.dumps({"is_error": False, "result": "The API returns 401 when unauthorized."})
+    fake_cli(tmp_path, monkeypatch, "claude", answer, code=1)
+    with pytest.raises(ProviderError) as e:
+        ClaudeCli().call(REQ)
+    assert e.value.kind == "cli_error"
+    # JSON-shaped output that does not parse (truncated) may carry a reply too: not a signal
+    fake_cli(tmp_path, monkeypatch, "claude", '{"result": "returns 401 Unauthorized', code=1)
+    with pytest.raises(MalformedOutput):
+        ClaudeCli().call(REQ)
+    # plain text on stdout is the CLI's own message
+    fake_cli(tmp_path, monkeypatch, "claude", "Invalid API key · Please run /login", code=1)
+    with pytest.raises(ProviderError) as e2:
+        ClaudeCli().call(REQ)
+    assert e2.value.kind == "auth_failed"
+
+
 def test_auth_words_in_a_good_reply_or_a_limit_error_do_not_count(tmp_path, monkeypatch):
     fake_cli(tmp_path, monkeypatch, "claude", json.dumps({"result": "Your token expired: 401."}))
     assert ClaudeCli().call(REQ).text.startswith("Your token")

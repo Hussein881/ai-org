@@ -93,12 +93,23 @@ def test_state_changes_each_alert_once(db):
     ]
 
 
-def test_a_new_expiry_date_after_a_relogin_rearms_the_warning(db):
-    a = _entry(state="expiring", expires=T0 + timedelta(hours=40))
-    b = _entry(state="expiring", expires=T0 + timedelta(hours=60))  # date moved: a new state
-    tick.cli_auth_alerts(db, [a], [], T0)
-    tick.cli_auth_alerts(db, [a], [a], T0 + timedelta(minutes=1))
-    tick.cli_auth_alerts(db, [b], [a], T0 + timedelta(minutes=2))
+def test_a_moving_expiry_date_is_not_a_state_change(db):
+    """A short-lived token that renews every few hours must not warn after every renewal."""
+    prev: list[dict[str, Any]] = []
+    for hours in range(0, 48, 8):
+        e = _entry(state="expiring", expires=T0 + timedelta(hours=hours + 8))
+        tick.cli_auth_alerts(db, [e], prev, T0 + timedelta(hours=hours))
+        prev = [e]
+    db.commit()
+    assert len(_alerts(db)) == 1
+    # after a real recovery (ok) the next warning is a new state change
+    tick.cli_auth_alerts(db, [_entry()], prev, T0 + timedelta(days=3))
+    tick.cli_auth_alerts(
+        db,
+        [_entry(state="expiring", expires=T0 + timedelta(days=4))],
+        [_entry()],
+        T0 + timedelta(days=4),
+    )
     db.commit()
     assert len(_alerts(db)) == 2
 
@@ -190,6 +201,30 @@ def test_a_crashing_watch_never_costs_the_snapshot(db, tmp_path, monkeypatch):
     snap = health.load(db)
     assert snap is not None and snap["cli_auth"] == []
     assert _alerts(db, "ops.") == []
+
+
+def test_a_watch_crash_after_a_restart_keeps_the_last_cards_and_never_re_alerts(
+    db, tmp_path, monkeypatch
+):
+    s = _settings(tmp_path)
+    monkeypatch.setattr(cli_auth, "probe", lambda cli: {"verdict": "failed", "expires": None})
+    tick.tick(engine(), s, tick.OpsState(cli_watch=True), BEFORE_BACKUP)
+    assert len(_alerts(db)) == 2  # both CLIs signed out: one alert each
+    real = cli_auth.watch
+
+    def broken(*_a, **_k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cli_auth, "watch", broken)
+    restarted = tick.OpsState(cli_watch=True)
+    tick.tick(engine(), s, restarted, BEFORE_BACKUP + timedelta(minutes=1))
+    db.expire_all()
+    snap = health.load(db)
+    assert snap is not None and [c["state"] for c in snap["cli_auth"]] == ["failed", "failed"]
+    monkeypatch.setattr(cli_auth, "watch", real)  # the watch recovers: still the same state
+    tick.tick(engine(), s, restarted, BEFORE_BACKUP + timedelta(minutes=2))
+    db.expire_all()
+    assert len(_alerts(db)) == 2
 
 
 def test_watch_is_off_by_default_so_tests_never_spawn_a_cli(db, tmp_path, monkeypatch):
