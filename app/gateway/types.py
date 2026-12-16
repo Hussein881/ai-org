@@ -33,16 +33,24 @@ class PromptPart:
     untrusted: bool = False
 
 
-CODER_ROLE = "coding-workers"  # the only role whose calls may get tools and a work directory
+CODER_ROLE = "coding-workers"  # the only role whose calls may get a writable work directory
+QA_ROLE = "qa"  # may get a READ-ONLY work directory (S20: QA checks claims over a checkout)
 
 
 @dataclass(frozen=True)
 class Workspace:
-    """A coding worker's sandboxed work directory and its tool allowlist (S09)."""
+    """A sandboxed work directory and its tool allowlist (S09). `writable=False` mounts it
+    read-only and gives no editing tools (QA, S20). `session_id` keeps the CLI session per task
+    (S20 warm repair): `resume` continues it; `session_dir` is the host directory the CLI's
+    session files live in (bound into the sandbox; never inside the work directory)."""
 
     path: str
     allowed_tools: tuple[str, ...]
     max_turns: int
+    writable: bool = True
+    session_id: str | None = None
+    resume: bool = False
+    session_dir: str | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +70,8 @@ class ProviderResponse:
     text: str
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # tool names the CLI refused under the allowlist (names only, never their inputs; S20)
+    denials: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -75,6 +85,7 @@ class Result:
     # how many secret-looking spans were removed from the reply. A caller that parses the reply
     # must refuse it when this is not 0: redaction may have changed its structure (S08)
     redactions: int = 0
+    denials: tuple[str, ...] = ()  # tool names refused under the allowlist (S20)
 
 
 class GatewayError(Exception):

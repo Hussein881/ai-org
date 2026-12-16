@@ -282,7 +282,15 @@ def test_low_risk_plan_needs_board_and_founder_then_runs_in_dependency_order(org
     assert (a.status, b.status) == ("ready", "ready")
     assert claimable_ids() == [a.id]
     run_next(g, a.id)
-    assert claimable_ids() == [b.id]
+    # F1 (S20): the Director's step dispatched a code task; b waits for it (its QA), not for the
+    # hand-off alone
+    (code,) = rows(Task, Task.parent_id == a.id)
+    assert (get(Task, a.id).kind, get(Task, a.id).status, code.kind) == (
+        "engineering",
+        "completed",
+        "code",
+    )
+    assert claimable_ids() == [code.id]
     assert [(x.kind, x.status) for x in rows(Approval)] == [("plan", "approved")]
 
 
@@ -835,7 +843,9 @@ def test_nothing_public_quotes_the_request_the_plan_or_the_review(org):
     # and the records that do quote them exist, classed private
     runs = rows(Run)
     assert len(runs) == 3 and {r.data_class for r in runs} == {"founder_private"}
-    assert all(MARK in str(r.result) for r in runs if r.task_id != the_plan().review_task_id)
+    # the released step is the Director's (F1, S20): its run records the dispatch, not the text
+    quoting = [r for r in runs if r.task_id not in (the_plan().review_task_id, child)]
+    assert quoting and all(MARK in str(r.result) for r in quoting)
     outputs = rows(Event, Event.kind == "run.output")
     assert len(outputs) == 3 and {e.data_class for e in outputs} == {"founder_private"}
     assert {t.data_class for t in rows(Task)} == {"founder_private"}

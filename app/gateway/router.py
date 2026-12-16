@@ -19,6 +19,7 @@ from app.gateway.redact import redact, redact_json, redact_text
 from app.gateway.steps import StepBatcher
 from app.gateway.types import (
     CODER_ROLE,
+    QA_ROLE,
     AllRoutesFailed,
     Clock,
     DataClass,
@@ -166,7 +167,9 @@ class Gateway:
         `deadline` (time.monotonic()) caps the whole call: each attempt gets at most the time
         left, so a fallback never restarts the budget (S19)."""
         declared = check_class(data_class)
-        if workspace is not None and role != CODER_ROLE:
+        if workspace is not None and not (
+            role == CODER_ROLE or (role == QA_ROLE and not workspace.writable)
+        ):
             raise WorkspaceRefused(f"role {role!r} may not use tools or a work directory")
         if declared == "secret":
             raise DataClassRefused("secret data is never sent to any model")
@@ -428,4 +431,5 @@ class Gateway:
             resp.input_tokens,
             resp.output_tokens,
             redactions,
+            tuple(resp.denials),
         )

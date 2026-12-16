@@ -249,6 +249,10 @@ class QaReview(_Row, Base):
     defects: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     reviewer: Mapped[str] = mapped_column(String(80))
     diff: Mapped[str] = mapped_column(Text, default="")
+    # S20: `full` (round 1, the whole diff) or `verify` (listed defects against the repair diff);
+    # `checked` = [{id, fixed, note}] for the defects a verify round was asked to check
+    mode: Mapped[str] = mapped_column(String(8), default="full", server_default="full")
+    checked: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
 
 
 class AuditLog(_Row, Base):

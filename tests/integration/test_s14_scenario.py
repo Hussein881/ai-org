@@ -5,11 +5,10 @@ worker -> QA (rejects, then passes) -> Chief of Staff briefing. Providers are fa
 the chain of command, the sandbox and git are real. Each step is asserted from the ledger and the
 audit rows, not from what the code printed.
 
-Known gap this file does NOT hide (recorded in FINAL_REPORT): a plan's steps are plain `work`
-tasks, so an approved plan does not itself start the coding pipeline; only a founder request
-addressed to the Engineering Director does (S09 design). The scenario therefore runs the two
-halves in one organization and checks that the briefing traces both."""
+S20 closed the gap this file used to record (F1): the approved plan step is the Director's
+`engineering` task, so it starts the coding pipeline itself; no separate founder request."""
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -38,7 +37,7 @@ from app.org.seed import seed_roles
 from app.policy import chain
 from tests.integration.test_api import _csrf
 from tests.integration.test_echo_gateway import gw
-from tests.integration.test_engineering import coder, founder_request, qa_reply
+from tests.integration.test_engineering import coder, founder_request, qa_reply, scripted
 from tests.integration.test_planning import (
     board_json,
     card,
@@ -84,19 +83,18 @@ def calls(provs):
 
 
 def test_request_to_briefing_is_traceable_end_to_end(org):
-    g, provs = gw()
     # S19: the CEO, the Board and the coding worker use claude_cli; the Chief of Staff's critique
-    # (no points: the draft is stamped as it is) and QA use codex_cli (config/model_policy)
-    script(
-        provs,
-        codex_cli=[reply('{"points": []}'), qa_reply("pass")],
-        claude_cli=[
-            reply(plan_json([card("a", title="Write the slugify helper")])),
+    # (no points: the draft is stamped as it is) uses codex_cli. S20: QA is claude_cli too.
+    g, provs = scripted(
+        code=[coder, coder],
+        qa=[qa_reply("pass")],
+        other=[
+            reply(plan_json([card("a", title="Add slugify to toy")])),
             reply(board_json("agree")),
-            coder,
-            coder,
         ],
     )
+    script(provs, codex_cli=[reply('{"points": []}')])
+    started = time.monotonic()
 
     # 1. founder request -> CEO plan -> Board review -> founder approval
     tid = request_task("Add slugify to the toy project")
@@ -117,19 +115,20 @@ def test_request_to_briefing_is_traceable_end_to_end(org):
     (approval,) = rows(Approval)
     assert (approval.kind, approval.status) == ("plan", "approved")
 
-    # 2. the approved step runs (the Director's own step; a work task) and completes
+    # 2. the approved step is the Director's engineering task (F1, S20): it dispatches the card
+    assert step.kind == "engineering"
     run_next(g, step.id)
     assert get(Task, step.id).status == "completed"
+    eid = step.id
 
-    # 3. a founder engineering request -> Director -> coding worker -> QA reject -> repair -> pass
-    eid = founder_request()
-    run_next(g, eid)
+    # 3. Director -> coding worker -> cheap checks red -> repair -> QA passes
     (code,) = rows(Task, Task.parent_id == eid)
-    run_next(g, code.id)  # round 1: defective change, its own test fails
+    run_next(g, code.id)  # round 1: defective change, its own test fails (no QA call)
     run_next(g, code.id)  # round 2: repaired, QA passes
     task = get(Task, code.id)
     reviews = sorted(rows(QaReview, QaReview.task_id == code.id), key=lambda r: r.round)
     assert [r.verdict for r in reviews] == ["fail", "pass"]
+    assert [r.reviewer.split(":")[0] for r in reviews] == ["deterministic", "claude_cli"]
     assert task.status == "completed"  # no self-certification: the QA row is the gate
     assert task.check_record == {"kind": "qa", "qa_review_id": reviews[1].id, "passed": True}
 
@@ -148,7 +147,7 @@ def test_request_to_briefing_is_traceable_end_to_end(org):
             for i in items
             if i.section == "progress" and i.text.startswith("Completed:")
         }
-        assert {tid, step.id, eid, code.id} <= done
+        assert {tid, step.id, code.id} <= done
         summary_usage = db.get(ModelUsage, b.summary_usage_id)
         assert summary_usage.role == "chief-of-staff" and summary_usage.purpose == "briefing"
 
@@ -158,7 +157,7 @@ def test_request_to_briefing_is_traceable_end_to_end(org):
         run = db.scalars(select(Run).where(Run.task_id == code.id)).first()
         assert run is not None
         usage = list(db.scalars(select(ModelUsage).where(ModelUsage.task_id == code.id)))
-        assert {u.provider for u in usage} == {"claude_cli", "codex_cli"}
+        assert {u.provider for u in usage} == {"claude_cli"}  # S20: no Codex in QA
         assert all(u.outcome == "ok" and u.pricing_basis == "subscription" for u in usage)
         assert ".lower()" in db.get(QaReview, reviews[1].id).diff
 
@@ -177,6 +176,9 @@ def test_request_to_briefing_is_traceable_end_to_end(org):
     with Session(engine()) as db:
         used = set(db.scalars(select(ModelUsage.provider)))
     assert used <= {"claude_cli", "codex_cli"}  # no free-tier or API provider in the ledger
+    # 8. S20 speed record (slice record): model calls and wall time of this scenario
+    print(f"\nS20-SPEED calls={calls(provs)} wall_s={time.monotonic() - started:.2f}")
+    assert calls(provs) == {"claude_cli": 6, "codex_cli": 1}
 
 
 # ---- negative: approval denied ------------------------------------------------------------------

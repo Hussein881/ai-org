@@ -241,13 +241,13 @@ def test_budgets_api_saves_and_reports_limits_and_route_options(org):
 # ---- budgets at call time ----------------------------------------------------------------
 def test_the_gateway_applies_the_route_override_at_call_time(org):
     g, _ = gw()
-    with Session(engine()) as db:
-        assert g._candidates("qa", "review", db, utcnow())[0] == ("codex_cli", "default")
-    set_budgets(route_overrides={"qa": "claude_cli:opus"})
+    with Session(engine()) as db:  # S20: qa = [claude_cli:opus, claude_cli:sonnet]
+        assert g._candidates("qa", "review", db, utcnow())[0] == ("claude_cli", "opus")
+    set_budgets(route_overrides={"qa": "claude_cli:sonnet"})
     with Session(engine()) as db:
         assert g._candidates("qa", "review", db, utcnow()) == [
+            ("claude_cli", "sonnet"),
             ("claude_cli", "opus"),
-            ("codex_cli", "default"),
         ]
         # a stored override that is not in the route (written around the API) changes nothing
         db.execute(
@@ -256,7 +256,7 @@ def test_the_gateway_applies_the_route_override_at_call_time(org):
             .values(value={"route_overrides": {"qa": "openai_api:default"}})
         )
         db.commit()
-        assert g._candidates("qa", "review", db, utcnow())[0] == ("codex_cli", "default")
+        assert g._candidates("qa", "review", db, utcnow())[0] == ("claude_cli", "opus")
 
 
 def test_parallel_coders_caps_the_dispatch_slots(org):

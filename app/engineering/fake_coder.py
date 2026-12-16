@@ -48,11 +48,12 @@ def _shq(s: str) -> str:
 
 
 def reply(req: ProviderRequest) -> str | None:
-    if req.workspace is not None:
+    # QA (S20) also gets a workspace, read-only: only a writable one is the coder's
+    if req.workspace is not None and req.workspace.writable:
         return _code(req)
     # matches the built-in default texts (an edited prompt in Settings > Prompts gets None)
     if prompts.DEFAULTS["qa"][:40] in req.prompt:
-        return json.dumps({"verdict": "pass", "defects": []})
+        return json.dumps({"verdict": "pass", "checked": [], "defects": []})
     if prompts.DEFAULTS["answer"][:40] in req.prompt:
         return "Use the simplest option that meets the task card."
     return None

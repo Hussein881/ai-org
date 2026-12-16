@@ -7,11 +7,14 @@ test checkouts are made from the bare repository.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
 
@@ -204,21 +207,194 @@ def diff(s: Settings, sha: str) -> str:
     return text
 
 
+MAX_COMPILE_FILES = 200
+
+
+def changed_python(s: Settings, sha: str) -> list[str]:
+    """Python files added or changed on the branch (paths are untrusted data)."""
+    out = git(["diff", "--name-only", "--diff-filter=AMR", "-z", f"{MAIN}...{sha}"], toy_repo(s))
+    names = [n.decode("utf-8", errors="replace") for n in out.split(b"\0") if n]
+    return [n for n in names if n.endswith(".py")][:MAX_COMPILE_FILES]
+
+
 def run_tests(s: Settings, sha: str) -> tuple[bool, str]:
-    """The project's tests on a fresh checkout of `sha`, in the sandbox with no network."""
+    """The cheap checks (S20) on a fresh checkout of `sha`, in the sandbox with no network: a
+    syntax check of the changed Python files, then the project's tests. Red output goes back to
+    the coder and no QA model call is made."""
     archive = git(["archive", "--format=tar", sha], toy_repo(s))
+    files = changed_python(s, sha)
     with tempfile.TemporaryDirectory(prefix="aiorg-qa-") as tmp:
         with tarfile.open(fileobj=BytesIO(archive)) as tar:
             tar.extractall(tmp, filter="data")  # no absolute paths, links out or devices
-        try:
-            code, out, err = sandbox.run(
-                tmp,
-                ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
-                timeout_s=s.qa_test_timeout_s,
+        steps: list[tuple[str, list[str]]] = []
+        if files:  # "./" so that no file name can read as an option
+            steps.append(
+                ("Syntax check", ["python3", "-m", "py_compile", *(f"./{f}" for f in files)])
             )
-        except ProviderError as e:
-            if e.kind != "timeout":  # killed by a stop or cancel, or no sandbox: not a verdict
-                raise
-            return False, f"the test run timed out after {s.qa_test_timeout_s:.0f} s"
-    text = (err + out).decode("utf-8", errors="replace")
-    return code == 0, redact_text(text[-MAX_TEST_OUTPUT:])
+        steps.append(("Tests", ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]))
+        for label, cmd in steps:
+            try:
+                code, out, err = sandbox.run(tmp, cmd, timeout_s=s.qa_test_timeout_s)
+            except ProviderError as e:
+                if e.kind != "timeout":  # killed by a stop or cancel, or no sandbox: no verdict
+                    raise
+                return False, f"{label}: timed out after {s.qa_test_timeout_s:.0f} s"
+            text = (err + out).decode("utf-8", errors="replace")
+            if code != 0 or label == "Tests":
+                prefix = "" if label == "Tests" else f"{label} failed:\n"
+                return code == 0, redact_text(prefix + text[-MAX_TEST_OUTPUT:])
+    raise AssertionError("unreachable: the test step always returns")  # pragma: no cover
+
+
+def files_at(s: Settings, sha: str) -> frozenset[str] | None:
+    """Every file path in commit `sha` (trusted repository). None = unknown: callers then treat
+    every defect as in scope (fail closed)."""
+    try:
+        out = git(["ls-tree", "-r", "--name-only", "-z", sha], toy_repo(s))
+    except WorkspaceError:
+        return None
+    return frozenset(n.decode("utf-8", errors="replace") for n in out.split(b"\0") if n)
+
+
+def tree_of(s: Settings, sha: str) -> str:
+    return git(["rev-parse", f"{sha}^{{tree}}"], toy_repo(s)).decode().strip()
+
+
+def repair_diff(s: Settings, prev_sha: str, sha: str) -> str:
+    """What changed since the last reviewed commit (verify rounds, S20)."""
+    out = git(["diff", "--no-color", "--no-ext-diff", "--no-textconv", prev_sha, sha], toy_repo(s))
+    text = redact_text(out.decode("utf-8", errors="replace"))
+    if len(text) > MAX_DIFF:
+        text = text[:MAX_DIFF] + "\n[diff truncated]\n"
+    return text
+
+
+_HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+Ranges = dict[str, list[tuple[int, int]]]
+WHOLE_FILE = 10**9
+
+
+def parse_ranges(patch: bytes) -> Ranges | None:
+    """File -> new-side line ranges (inclusive) of a `git diff -U0` patch. Hunk bodies are
+    consumed by their line counts, so a changed line that looks like a header (`+++ b/x`) can't
+    switch files. Returns None when anything can't be parsed (a quoted path, a broken hunk):
+    callers then treat every defect as in scope (fail closed)."""
+    ranges: Ranges = {}
+    current: str | None = None
+    old_left = new_left = 0
+    for line in patch.split(b"\n"):
+        if old_left > 0 or new_left > 0:  # inside a hunk body
+            if line.startswith(b"-") and old_left > 0:
+                old_left -= 1
+            elif line.startswith(b"+") and new_left > 0:
+                new_left -= 1
+            elif line.startswith(b"\\"):  # "\ No newline at end of file"
+                continue
+            else:
+                return None
+            continue
+        if line.startswith(b"\\"):
+            continue
+        if line.startswith(b"diff --git "):
+            current = None
+        elif line.startswith(b"+++ "):
+            path = line[4:].rstrip(b"\t")  # git ends a path that has spaces with a tab
+            if path == b"/dev/null":  # a deleted file: nothing on the new side
+                current = None
+                continue
+            if not path.startswith(b"b/"):
+                return None  # a quoted (unusual) path: don't guess
+            current = path[2:].decode("utf-8", errors="replace")
+            ranges.setdefault(current, [])
+        elif m := _HUNK.match(line):
+            old_left = int(m.group(1) or b"1")
+            start, new_left = int(m.group(2)), int(m.group(3) or b"1")
+            if current is not None:  # a deletion-only hunk covers the line where text went
+                ranges[current].append((start, start + max(new_left, 1) - 1))
+    if old_left > 0 or new_left > 0:
+        return None  # cut off mid-hunk
+    return ranges
+
+
+def changed_ranges(s: Settings, base: str, sha: str, merge_base: bool = True) -> Ranges | None:
+    """The lines `sha` changed against `base` (`base...sha` with `merge_base`, else
+    `base..sha`), straight from the trusted repository: never the shown diff, which is redacted
+    and may be truncated. None = unknown (fail closed)."""
+    spec = [f"{base}...{sha}"] if merge_base else [base, sha]
+    flags = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"]
+    try:
+        names = git(["diff", "--name-only", "-z", "--diff-filter=d", *flags, *spec], toy_repo(s))
+        patch = git(
+            [
+                "-c",
+                "core.quotePath=false",
+                "diff",
+                "-U0",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                *spec,
+            ],
+            toy_repo(s),
+        )
+    except WorkspaceError:
+        return None
+    ranges = parse_ranges(patch)
+    if ranges is None:
+        return None
+    # a changed file the patch parse did not place (a binary, an odd header) counts as changed
+    # throughout: never let a parser gap move its defects to the backlog
+    for raw in names.split(b"\0"):
+        name = raw.decode("utf-8", errors="replace")
+        if name and not ranges.get(name):
+            ranges[name] = [(1, WHOLE_FILE)]
+    return ranges
+
+
+def _session_path(s: Settings, task_id: str) -> Path:
+    return Path(s.workspaces_dir) / f"{uuid.UUID(task_id)}.session"
+
+
+def session_dir(s: Settings, task_id: str) -> Path:
+    """`<workspaces_dir>/<uuid>.session`: the coder's CLI session (S20 warm repair). A host-owned
+    sibling of the clone, never inside it (the coder controls everything in its clone)."""
+    p = _session_path(s, task_id)
+    p.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return p
+
+
+def has_session(s: Settings, task_id: str, session_id: str) -> bool:
+    """The CLI stores a session as `projects/<project>/<session id>.jsonl`."""
+    p = _session_path(s, task_id)
+    if p.is_symlink() or not p.is_dir():
+        return False
+    return any(p.glob(f"*/{uuid.UUID(session_id)}.jsonl"))
+
+
+def drop_session(s: Settings, task_id: str) -> None:
+    """Delete the task's session files (task end). A link is removed, never followed."""
+    p = _session_path(s, task_id)
+    if p.is_symlink():
+        p.unlink()
+    elif p.is_dir():
+        shutil.rmtree(p, ignore_errors=True)  # rmtree does not follow links inside it
+
+
+@contextmanager
+def review_checkout(s: Settings, task_id: str, sha: str) -> Iterator[Path]:
+    """A fresh, trusted repository for QA (S20): only `main` and the task branch, fetched from
+    the trusted bare repository. Never the coder's clone, whose `.git/config` can run commands.
+    QA reads it read-only in the sandbox; it is deleted afterwards."""
+    bare, branch = toy_repo(s), branch_for(task_id)
+    with tempfile.TemporaryDirectory(prefix="aiorg-review-") as tmp:
+        repo = Path(tmp) / "repo"
+        git(["init", "-q", "-b", MAIN, str(repo)])
+        ref = f"refs/heads/{branch}"
+        # --update-head-ok: the new repo's (unborn) HEAD names main, which git otherwise guards
+        fetch = ["fetch", "-q", "--update-head-ok", "--no-tags", str(bare)]
+        git([*fetch, f"{MAIN}:{MAIN}", f"{ref}:{ref}"], repo)
+        git(["checkout", "-q", branch], repo)
+        if git(["rev-parse", "HEAD"], repo).decode().strip() != sha:
+            raise WorkspaceError("the branch moved before its review")
+        yield repo
