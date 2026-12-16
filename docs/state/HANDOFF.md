@@ -1,6 +1,13 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Next: S22 (Context engineering), `[ ]`. Read only its TASKS.md section.
+## Next: resume S22 (Context engineering), `[~]`, branch `slice/S22-context` (record slices/S22.md).
+All five tasks are built and targeted-tested. Remaining, in order:
+1. `git checkout slice/S22-context`; e2e: `docker build --network host -t aiorg-e2e-api .`,
+   `bash scripts/e2e-stack.sh up --no-build`, run `web/e2e/s22.spec.ts` (never run yet).
+2. Run the changed-file tests once (the big targeted set last ran before the repair-output change).
+3. `/review-slice`; then full pytest + Playwright once; merge to main; TASKS `[x]`; `down` e2e.
+- Note for the record: the 40% repair-prompt target is missed (16% / 1%); report it, don't hide it.
+- Switch back to `main` before exiting (the live worker runs this tree).
 
 ## S21 DONE 2026-12-16, merged to main, not deployed (record slices/S21.md).
 - Repo registry (migration 0015, Settings > Repositories, Tasks > New picker), bare cache per repo + isolated task clone,
