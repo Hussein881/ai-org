@@ -285,15 +285,15 @@ Skills: plan K4 · TDD · review K2 K3 · finish K18
 **Acceptance:** fake-provider tests: happy path, CoS timeout, CoS quota, unreadable reply, CEO skips a point, second-round trigger, budget 1 blocks round 2; Codex ledger accounting; metric queries on seeded rows; Playwright for the Deliberation tab and the effectiveness card. Deliberation adds at most 2 model calls per plan by default.
 **What you'll see:** every plan shows the CEO–CoS exchange and whether the CoS changed anything; Usage shows if it's worth it.
 
-### S20: Loop-proof engineering pipeline and QA `[~]`
+### S20: Loop-proof engineering pipeline and QA `[x]`
 Tier **T2** · Model `opus` · Review `reviewer` (Claude, D-048) (D-047 budget) + sandbox tests · Depends S19
 Read: plan §H4 and "Global test and speed rules"; `app/engineering/pipeline.py`, `app/engineering/sandbox.py`, `app/gateway/providers/live.py`, `app/workers/echo.py`, `tests/integration/test_s14_scenario.py` (code)
 Skills: plan K4 · TDD · review K2 K3 K19 · finish K18
-- [ ] Cheap checks first: a sandboxed lint + targeted-test step before any QA model call; red goes back to the coder with the output and no QA call.
-- [ ] QA = `claude_cli:opus` in a fresh context with read-only tools over the clone (Read, Grep, Glob, running the test command, `git diff`/`git log`); route `qa: [claude_cli:opus, claude_cli:sonnet]`; Codex removed from QA (D-054).
-- [ ] Round 1 reviews the full diff; later rounds get the listed defects + the repair diff only (verify mode). Defect fingerprint (file + normalised issue): the same fingerprint failing twice → escalate (`failed_qa` + alert), not another round. An unchanged diff between rounds → stop. Defects outside the changed lines → a backlog task, not a fail. Round limit from S17 budgets.
-- [ ] Warm repair rounds: keep the coder session per task (`--session-id` on round 1, `--resume` on repair, inside the same sandbox clone; session data stays in the task's workspace and is deleted with it).
-- [ ] F1: an approved plan step owned by an engineering role becomes an `engineering` task (Director → coder → QA). In `approve_all` it waits for the founder like today.
+- [x] Cheap checks first: a sandboxed lint + targeted-test step before any QA model call; red goes back to the coder with the output and no QA call. (lint = `py_compile`; see slices/S20.md)
+- [x] QA = `claude_cli:opus` in a fresh context with read-only tools over the clone (Read, Grep, Glob, running the test command, `git diff`/`git log`); route `qa: [claude_cli:opus, claude_cli:sonnet]`; Codex removed from QA (D-054). (no test-running tool: forged-result risk; QA gets the sandboxed test output)
+- [x] Round 1 reviews the full diff; later rounds get the listed defects + the repair diff only (verify mode). Defect fingerprint (file + normalised issue): the same fingerprint failing twice → escalate (`failed_qa` + alert), not another round. An unchanged diff between rounds → stop. Defects outside the changed lines → a backlog task, not a fail. Round limit from S17 budgets.
+- [x] Warm repair rounds: keep the coder session per task (`--session-id` on round 1, `--resume` on repair, inside the same sandbox clone; session data stays in the task's workspace and is deleted with it).
+- [x] F1: an approved plan step owned by an engineering role becomes an `engineering` task (Director → coder → QA). In `approve_all` it waits for the founder like today.
 **Acceptance:** scenario tests: a repeated defect escalates; an unchanged diff stops; an out-of-scope defect in round 2 is filed in the backlog and doesn't fail; a QA tool denial is audited; resume uses the same session id (fake CLI); plan step → code task end to end with fakes. Record wall time and model calls of the S14 scenario before/after in the slice record (target 30% fewer calls).
 **What you'll see:** approved engineering steps start real coding; QA rounds show "verify" with the defects they check.
 

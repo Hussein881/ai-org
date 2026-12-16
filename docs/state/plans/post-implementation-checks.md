@@ -151,6 +151,10 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - S20 deviations from the acceptance text (declared, reviewer agreed): QA has no test-running tool (forged-result risk; it gets
   the sandboxed test output), the lint step is `py_compile`, the 30% fewer-calls target is not met on S14 (7 -> 7).
 - The coder session dir (like the clone, pre-existing) stays on disk after a cancel or failed_execution with no Retry.
+- Pre-existing e2e fragility: the e2e Postgres volume survives `e2e-stack.sh up`, so each run adds decided plans. At 29
+  Decided cards the last `axe` scan in `s08.spec.ts` overran the 30 s test limit (4/4 failed; 6/6 passed after
+  `e2e-stack.sh down` + `up`). The Approvals "Decided" list is also unbounded (no pagination). Fix: paginate Decided, or have
+  `up` clear old plans the way it marks alerts read.
 
 ## S12 note
 - S12: `skills.load_skill` (the approved-and-pinned gate) has no runtime caller yet; wire it where the first runtime skill load is added (Skills Librarian, backlog). A department's policy record is `enacted: false` until its build slice adds the comm_matrix and model-policy rows. A department name (slug) cannot be reused after a rejection.

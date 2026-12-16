@@ -1,18 +1,15 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Next: S20 CONTINUE on branch `slice/S20-loop-proof-pipeline` (not main), marker `[~]`.
-- Session 2 (2026-12-16) implemented everything and the targeted tests pass (279). Last commit f490a2a. Record:
-  `docs/state/slices/S20.md` (plan with ⚠ deviations, files, speed record).
-- Remaining, in order: (1) `/review-slice` round 1 on `main...HEAD` (T2, acceptance in TASKS.md S20). Tell the reviewer
-  about the deviations: QA has NO unittest tool (forged-result risk), no `git diff --check`, the 30% call target is not
-  met on S14 (7→7). (2) Fixes + verify rounds. (3) Full pytest once (`bash scripts/test-db.sh -q -n 4`). (4) Playwright
-  once: `docker build --network host -t aiorg-e2e-api .`, then `bash scripts/e2e-stack.sh up --no-build`, then `test`
-  (new web/e2e/s20.spec.ts seeds a failed_qa code task with a verify round). (5) Merge, set `[x]`, record.
+## Next: S21 (`[ ]`, read its TASKS.md section). S20 DONE 2026-12-16, merged to main, not deployed (record slices/S20.md).
+- S20: cheap checks before QA, QA on claude_cli read-only (no test tool), verify rounds, fingerprints (repeat → failed_qa +
+  alert), no-progress stop, out-of-scope → draft backlog task, warm coder sessions, F1 (plan steps code). Migration 0014.
+- Review: R1 FAIL (scope fail-open) → repaired by class → R2 PASS_WITH_NOTES. Full pytest 1449; Playwright 73 + 1 skip.
 - F1 side effect: the CEO can only assign the Director, so every approved plan step now runs the coding pipeline.
+- e2e: the e2e DB persists across `up`; if `s08` times out in its last axe scan, run `e2e-stack.sh down` then `up --no-build`.
 
 ## S19 DONE 2026-12-16 (merged to main, not deployed; record slices/S19.md).
 - CEO drafts, Codex CoS critiques, CEO finalises (`deliberations`, 0013); Deliberation tab + `/usage` card. Full pytest 1429.
-- Deploying S16-S20 needs migrations 0011-0014, an API image rebuild and a worker restart. After deploy check once: a real plan
+- Deploying S16-S20 needs migrations 0011-0014 (0014 = S20), an API image rebuild and a worker restart. After deploy check once: a real plan
   shows a Codex critique; one coder task shows `run.step` lines on Activity (else record a real stream, fix `StepTracker`).
 
 ## Phase G (headless): plan `docs/state/plans/headless-plan.md` (D-054, D-055); S17, S18 done (records in slices/).
@@ -24,13 +21,13 @@
 - Flaky under load: `tests/unit/test_sandbox.py::test_coder_network_cannot_reach_host_loopback` (`-n 4`); e2e timing waits in
   `s05b` (30 s limit) and `s08` (edge pulse), both pass alone.
 
-## State 2026-12-16: S00 to S15 done and DEPLOYED; S16 to S19 merged, not deployed.
+## State 2026-12-16: S00 to S15 done and DEPLOYED; S16 to S20 merged, not deployed.
 - Live: everything on main up to S15; DB at migration 0010 (S17 adds 0011, S18 0012, S19 0013); worker runs main.
 - Run history wiped 2026-12-16 02:19 UTC after backup `20261216T021919Z`.
 - Project verdict PARTIAL (docs/FINAL_REPORT.md).
 
 ## Open findings (FINAL_REPORT)
-- F1 plan steps never start the coding pipeline (-> S20). F3 S04 H1/H2 timing items (accept or fix).
+- F1 fixed in S20 (merged, not deployed). F3 S04 H1/H2 timing items (accept or fix).
 - F5 chat name check rejects a capitalised sentence start ("Your") -> fallback reply. Low.
 - F6 engineering-director route uses paid anthropic_api first (-> S19/D-054; S17 route override can reorder it).
 - Pre-existing, in post-implementation-checks: AlertBell label says "100 unread" but shows "99+" (axe fails above 99 unread).
