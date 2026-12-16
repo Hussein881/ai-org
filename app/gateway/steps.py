@@ -52,10 +52,11 @@ class Step:
 
 # Secrets that redact.py's shapes do not see on a command line: a password glued to `-p` (mysql;
 # not a port like `-p2222`) and the value of a long secret-named flag, quoted or not.
-_VALUE = r"""(?:"[^"]*"|'[^']*'|\S+)"""
+# a whole shell word: quoted parts and bare parts glued together; an unterminated quote runs on
+_VALUE = r"""(?:"[^"]*"?|'[^']*'?|[^\s"'])+"""
 _ARG_SECRET = re.compile(
     rf"""(?ix)
-    (?<=\s)-p(?=[^\s\d]\S{{3,}}|["']){_VALUE}
+    (?<=\s)-p(?!\d+(?:\s|$))(?=\S{{4}}|["']){_VALUE}
     |(?<=\s)(--[\w-]*(?:password|passwd|token|secret|api[-_]?key|access[-_]?key|credential)
              [\w-]*[=\s]+){_VALUE}
     """

@@ -95,6 +95,9 @@ def test_command_is_first_line_only_redacted_and_cut():
         ("tool --api_key abc --access-token abc2 --client-secret abc3", None),
         ("mkdir -p build/out && cp -p a b", "mkdir -p build/out && cp -p a b"),  # not secrets
         ("ssh -p2222 host", "ssh -p2222 host"),
+        ("mysql -p9xK2secret db", "mysql -p[REDACTED:arg] db"),  # a digit first is not a port
+        ('tool --password pa"ss wo"rd x', "tool --password [REDACTED:arg] x"),
+        ('tool --password "abc def', "tool --password [REDACTED:arg]"),  # unterminated quote
     ],
 )
 def test_secret_flags_on_a_command_line_are_redacted(command, shown):
