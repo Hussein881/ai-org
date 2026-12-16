@@ -1,12 +1,14 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Next: S20 CONTINUE on branch `slice/S20-loop-proof-pipeline` (not main).
-- Session 1 (2026-12-16) read the slice code and wrote the T2 plan + "before" speed record into `docs/state/slices/S20.md`.
-  No code changed yet. Next session: `git checkout slice/S20-loop-proof-pipeline`, read slices/S20.md (plan steps 1-11),
-  implement in order, targeted tests, `/review-slice`, full suites once, merge. Do not re-read the code files the plan
-  already summarises unless editing them.
-- Key design facts: QA reviews a trusted fresh checkout (never the coder's clone); the coder's session dir is a host-owned
-  sibling `<workspaces_dir>/<uuid>.session/` (inside the clone it would be a symlink/bind escape); migration 0014.
+## Next: S20 CONTINUE on branch `slice/S20-loop-proof-pipeline` (not main), marker `[~]`.
+- Session 2 (2026-12-16) implemented everything and the targeted tests pass (279). Last commit f490a2a. Record:
+  `docs/state/slices/S20.md` (plan with ⚠ deviations, files, speed record).
+- Remaining, in order: (1) `/review-slice` round 1 on `main...HEAD` (T2, acceptance in TASKS.md S20). Tell the reviewer
+  about the deviations: QA has NO unittest tool (forged-result risk), no `git diff --check`, the 30% call target is not
+  met on S14 (7→7). (2) Fixes + verify rounds. (3) Full pytest once (`bash scripts/test-db.sh -q -n 4`). (4) Playwright
+  once: `docker build --network host -t aiorg-e2e-api .`, then `bash scripts/e2e-stack.sh up --no-build`, then `test`
+  (new web/e2e/s20.spec.ts seeds a failed_qa code task with a verify round). (5) Merge, set `[x]`, record.
+- F1 side effect: the CEO can only assign the Director, so every approved plan step now runs the coding pipeline.
 
 ## S19 DONE 2026-12-16 (merged to main, not deployed; record slices/S19.md).
 - The Claude CEO drafts a plan, the Codex CoS critiques it (falling back to Claude sonnet, labelled "same-vendor"), and the CEO
