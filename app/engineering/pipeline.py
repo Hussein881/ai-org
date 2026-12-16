@@ -459,10 +459,11 @@ def _ask(db: Session, task: Task, run: Run, question: str, denied: Sequence[str]
 
 # ---- loop guards (S20): fingerprints, scope, verify rounds -------------------------------------
 def _norm_file(path: Any) -> str:
+    """A repository path as QA wrote it, minus a leading `./` (nothing else is guessed: `a/x`
+    may be a real directory, and a mismatch would move a defect to the backlog)."""
     p = str(path or "").strip()
-    for prefix in ("./", "b/", "a/"):
-        if p.startswith(prefix):
-            p = p[len(prefix) :]
+    while p.startswith("./"):
+        p = p[2:]
     return p[:200]
 
 

@@ -261,6 +261,7 @@ def repair_diff(s: Settings, prev_sha: str, sha: str) -> str:
 
 _HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 Ranges = dict[str, list[tuple[int, int]]]
+WHOLE_FILE = 10**9
 
 
 def parse_ranges(patch: bytes) -> Ranges | None:
@@ -287,7 +288,7 @@ def parse_ranges(patch: bytes) -> Ranges | None:
         if line.startswith(b"diff --git "):
             current = None
         elif line.startswith(b"+++ "):
-            path = line[4:]
+            path = line[4:].rstrip(b"\t")  # git ends a path that has spaces with a tab
             if path == b"/dev/null":  # a deleted file: nothing on the new side
                 current = None
                 continue
@@ -310,7 +311,9 @@ def changed_ranges(s: Settings, base: str, sha: str, merge_base: bool = True) ->
     `base..sha`), straight from the trusted repository: never the shown diff, which is redacted
     and may be truncated. None = unknown (fail closed)."""
     spec = [f"{base}...{sha}"] if merge_base else [base, sha]
+    flags = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"]
     try:
+        names = git(["diff", "--name-only", "-z", "--diff-filter=d", *flags, *spec], toy_repo(s))
         patch = git(
             [
                 "-c",
@@ -327,7 +330,16 @@ def changed_ranges(s: Settings, base: str, sha: str, merge_base: bool = True) ->
         )
     except WorkspaceError:
         return None
-    return parse_ranges(patch)
+    ranges = parse_ranges(patch)
+    if ranges is None:
+        return None
+    # a changed file the patch parse did not place (a binary, an odd header) counts as changed
+    # throughout: never let a parser gap move its defects to the backlog
+    for raw in names.split(b"\0"):
+        name = raw.decode("utf-8", errors="replace")
+        if name and not ranges.get(name):
+            ranges[name] = [(1, WHOLE_FILE)]
+    return ranges
 
 
 def _session_path(s: Settings, task_id: str) -> Path:

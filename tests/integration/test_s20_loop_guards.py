@@ -213,9 +213,28 @@ def test_scope_parsing_fails_closed_and_ignores_header_lookalikes():
         b"+++ b/elsewhere.py\n+x\n@@ -9 +10,0 @@\n-gone\n"
     )
     assert workspace.parse_ranges(patch) == {"a.py": [(2, 3), (10, 10)]}
+    spaced = b"--- a/my file.py\t\n+++ b/my file.py\t\n@@ -1 +1 @@\n-a\n+b\n"
+    assert workspace.parse_ranges(spaced) == {"my file.py": [(1, 1)]}  # git's trailing tab
+    assert pipeline._norm_file("./b/x.py") == "b/x.py"  # a real `b/` directory is kept
     assert workspace.parse_ranges(b'--- a/x\n+++ "b/we\\tird"\n@@ -1 +1 @@\n-a\n+b\n') is None
     assert workspace.parse_ranges(b"--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n-a\n") is None  # cut off
     assert pipeline._in_scope({"file": "x.py", "line": 500, "issue": "i"}, None)  # unknown: in
+
+
+def test_changed_ranges_come_from_git_and_cover_files_the_patch_cannot_place(eng):  # noqa: F811
+    from tests.integration.test_engineering import founder_request
+
+    s = get_settings()
+    tid = founder_request()
+    wd = workspace.ensure_clone(s, tid)
+    (wd / "blob.bin").write_bytes(b"\x00\x01binary")
+    (wd / "my notes.py").write_text("x = 1\n++ b/fake.py\n")
+    workspace.git(["add", "-A"], wd)
+    workspace.git(["commit", "-q", "-m", "c"], wd)
+    sha = workspace.export_head(s, tid)
+    got = workspace.changed_ranges(s, workspace.MAIN, sha)
+    assert got == {"blob.bin": [(1, workspace.WHOLE_FILE)], "my notes.py": [(1, 2)]}
+    assert pipeline._in_scope({"file": "blob.bin", "line": 99, "issue": "i"}, got)
 
 
 # ---- acceptance: a QA tool denial is audited -----------------------------------------------------
