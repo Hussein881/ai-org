@@ -115,12 +115,31 @@ def remote_kind(url: str) -> str:
     raise RepoError("remote URL must be ssh://, user@host:path, https:// or an absolute path")
 
 
-def check_key_path(path: str, workspaces_dir: str) -> str:
-    """The key must be a private regular file (no link), owned by this user, outside every
-    directory a sandbox mounts. Only its path is stored."""
+def check_key_location(path: str, workspaces_dir: str) -> Path:
+    """Rules on the path's text alone (the API runs in a container that cannot see host files;
+    the worker runs `check_key_path` at every use): absolute, no '..', not where a sandbox can
+    see it. Stricter than the file check: any `.claude*` or `.local/bin|share/claude` part."""
+    if len(path) > 500 or any(c in path for c in "\0\n\r"):
+        raise RepoError("deploy key path is not allowed")
     p = Path(path)
     if not p.is_absolute() or ".." in p.parts:
         raise RepoError("deploy key path must be absolute")
+    ws = Path(workspaces_dir)
+    if p == ws or ws in p.parents:
+        raise RepoError("deploy key must not live under the workspaces directory")
+    text = p.as_posix() + "/"
+    seen = any(part in (".claude", ".claude.json") for part in p.parts) or any(
+        s in text for s in ("/.local/bin/", "/.local/share/claude/")
+    )
+    if seen or any(p == Path(t) or Path(t) in p.parents for t in _SANDBOX_VISIBLE):
+        raise RepoError("deploy key must not live where a sandbox can see it")
+    return p
+
+
+def check_key_path(path: str, workspaces_dir: str) -> str:
+    """The key must be a private regular file (no link), owned by this user, outside every
+    directory a sandbox mounts. Only its path is stored."""
+    p = check_key_location(path, workspaces_dir)
     real = Path(os.path.realpath(p))
     ws = Path(os.path.realpath(workspaces_dir))
     if real == ws or ws in real.parents:
@@ -151,6 +170,7 @@ def check_spec(
     merge_mode: str,
     deploy_hook: bool,
     workspaces_dir: str,
+    key_file: bool = True,  # False in the API container: location rules only (see above)
 ) -> None:
     check_name(name)
     kind = remote_kind(remote_url)
@@ -162,4 +182,7 @@ def check_spec(
     if deploy_key_path:
         if kind != "ssh":
             raise RepoError("a deploy key is only used with an SSH remote")
-        check_key_path(deploy_key_path, workspaces_dir)
+        if key_file:
+            check_key_path(deploy_key_path, workspaces_dir)
+        else:
+            check_key_location(deploy_key_path, workspaces_dir)

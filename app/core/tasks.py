@@ -98,6 +98,7 @@ def create_task(
     commit: bool = True,
     message_body: str | None = None,
     data_class: str = "founder_private",
+    repo_id: str | None = None,  # S21: the repository its engineering work runs on (None = toy)
 ) -> Task:
     """Creates a task and routes the hand-off through the chain of command. A founder-created CEO
     task is a `plan_request` (the CEO answers with a plan; nothing else runs from it). With
@@ -128,6 +129,7 @@ def create_task(
         kind=kind,
         plan_id=plan_id,
         data_class=data_class,
+        repo_id=repo_id,
     )
     db.add(task)
     db.flush()

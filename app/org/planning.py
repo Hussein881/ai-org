@@ -525,6 +525,7 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
             plan_id=plan.id,
             commit=False,
             data_class=cls,  # text derived from the request
+            repo_id=task.repo_id,  # S21: the repository the founder picked for the request
         )
     for item in cards:
         for dep in set(item["depends_on"]):

@@ -1,7 +1,8 @@
-"""aiorgctl: stop | resume | status. Works without the dashboard."""
+"""aiorgctl: stop | resume | status | import-slices. Works without the dashboard."""
 
 import argparse
 import sys
+from pathlib import Path
 
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -9,8 +10,10 @@ from sqlalchemy.orm import Session
 from app.core import control
 from app.db.models import WorkerStatus
 from app.db.session import engine
+from app.engineering import importer
 
 ACTOR = "aiorgctl"
+DEFAULT_TASKS = Path(__file__).resolve().parents[1] / "docs" / "TASKS.md"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -19,9 +22,22 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stop", help="emergency stop").add_argument("--reason", default="aiorgctl stop")
     sub.add_parser("resume", help="allow work again")
     sub.add_parser("status", help="show stop flag and worker heartbeat")
+    imp = sub.add_parser("import-slices", help="open slices in docs/TASKS.md -> ai-org tasks")
+    imp.add_argument("--file", type=Path, default=DEFAULT_TASKS)
+    imp.add_argument("--ready", action="store_true", help="queue them now (default: drafts)")
     args = ap.parse_args(argv)
     with Session(engine()) as db:
-        if args.cmd == "stop":
+        if args.cmd == "import-slices":
+            try:
+                rep = importer.import_file(db, args.file, actor=ACTOR, ready=args.ready)
+            except (OSError, LookupError) as e:
+                print(f"import failed: {e}")
+                return 1
+            as_ = "ready" if args.ready else "draft"
+            print(f"created {len(rep.created)} ({as_}): {' '.join(rep.created) or '-'}")
+            print(f"already imported: {' '.join(rep.skipped) or '-'}")
+            print("dependencies: " + (" ".join(f"{a}<-{b}" for a, b in rep.dependencies) or "-"))
+        elif args.cmd == "stop":
             try:
                 n = control.request_stop(db, ACTOR, args.reason)
             except OperationalError:  # the database is busy; same rule as POST /api/admin/stop
