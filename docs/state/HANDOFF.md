@@ -1,34 +1,40 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## NEXT: S15 (post-deploy fixes, D-053). DEPLOYED 2026-12-15 23:06 UTC: live DB at 0010, worker runs main.
-- Live E2E (supervisor): reads, chat, CEO plan -> Board -> approval, engineering pipeline (real coder + QA), corrections,
-  stop/resume, weekly review all WORK. Broken: non-CEO plan steps echo; chat can't cite backups/health; stats-only claims repeat.
-- Do not restart the worker or redeploy from a slice session; the supervisor deploys after merge.
+## NEXT: supervisor deploys S15 (merged to main 2026-12-16, NOT deployed). No new slice is queued.
+- Deploy: no migration (DB stays at 0010). (1) `sudo -n systemctl stop aiorg-worker.service` (2) `docker compose up -d --build`
+  (API image ships the task-page Output section) (3) `sudo -n systemctl start aiorg-worker.service`. RUNBOOK §4.
+- After deploy, live check: approve a small plan -> a non-CEO step's task page shows Output with a model reply;
+  chat "When was the last backup taken?" cites the backup event. Watch the API fuel gauge (cost note below).
 
-## S14 DONE 2026-12-15 `[x]` (record slices/S14.md). All slices done; project verdict **PARTIAL** (docs/FINAL_REPORT.md)
-- Built + reviewed (Claude r1 PASS_WITH_NOTES -> r2 PASS): scenario + negative tests (tests/integration/test_s14_scenario.py),
-  "Final report" dashboard page (`/report`, `GET /api/system/report`, image ships docs/FINAL_REPORT.md), the report itself.
-  Full pytest 1081 passed; Playwright 47 passed, 1 skipped.
-- Why PARTIAL: S07-S13 are not deployed; 8 of 13 done slices closed with a failed/partial review; criteria 8, 9, 12 only partly provable.
-- F1 (founder decision): an approved CEO plan's steps are `work` tasks and do not start the Director->coder->QA pipeline;
-  only a request addressed to the Engineering Director does. F3: S04 H1/H2 etc. still open (post-implementation-checks.md).
+## S15 DONE 2026-12-16 `[x]` (record slices/S15.md). Review: r1 FAIL -> r2 PASS_WITH_NOTES -> r3 PASS (Claude Opus 5.5 subagent)
+- Non-CEO `work` tasks (approved plan steps) now make one real model call (role card, purpose `work` -> role's own route,
+  800 tokens, text only, no tools/tasks/pipeline; F1 unchanged). CEO keeps its one-line ack. No reply gateway -> echo.
+  Secret task or role without a model route -> failed_execution, nothing sent. Empty reply -> failed_qa.
+- Chat snapshot cites last backup / restore test (`event:` refs), health snapshot and worker heartbeat (`stats:health`,
+  `stats:worker`); odd stored values never break chat. Stats-only claims keep the model's text when vouched, else the stats
+  line; exact repeats dropped (bead4489 fixed). Existing grounding tests unchanged.
+- Task page: new **Output** section (model reply + provider/model, or "did no work" note for an echo).
+- Full pytest 1114 passed; Playwright 51 passed, 1 skipped. Lows accepted (D-043) in plans/post-implementation-checks.md.
+- Cost: engineering-director route lists paid anthropic_api (Sonnet) first; each approved step <= 800 output tokens when
+  AIORG_CEO_LIVE_REPLY=true (run-worker.sh defaults it to true). API caps: $1/day soft, $30/month hard.
 
-## Founder next actions (order in the report)
-1. Deploy: (1) `sudo -n systemctl stop aiorg-worker.service` (2) back up the DB, then `docker compose up -d --build` (applies 0006-0010,
-   ships the report) (3) `sudo -n systemctl start aiorg-worker.service`. Never migrate while the old worker runs. RUNBOOK §4.
-2. Decide F1; knowingly confirm D-050; set `AIORG_CEO_LIVE_REPLY=true` on the worker if wanted (chat, corrections, weekly review).
-3. `claude auth login` before 2026-12-18..21 (CLI sign-in expires).
-4. Phone check over Tailscale, outside-in port scan, one live chat/plan/coding task; run the ledger query from the report.
-5. Notification setup (postponed 2026-11-30): NOTION_FOUNDER_USER_ID + NTFY_* in /srv/aiorg/secrets/notify.env, restart worker, Settings.
+## Project status: verdict PARTIAL (docs/FINAL_REPORT.md, from S14; not regenerated for S15)
+
+## Founder next actions
+1. Deploy S15 (above). Decide F1 (plan step -> engineering pipeline); knowingly confirm D-050.
+2. `claude auth login` before 2026-12-18..21 (CLI sign-in expires).
+3. Phone check over Tailscale, outside-in port scan, ledger query from the report.
+4. Notification setup (postponed 2026-11-30): NOTION_FOUNDER_USER_ID + NTFY_* in /srv/aiorg/secrets/notify.env, restart worker.
 
 ## Facts the next session needs
 - Nothing pushed. Tags phase-a..d-done local only. Notion milestone page not written (outward-facing).
 - The live worker runs from this working tree on **main**; a session on a slice branch must not restart it and must switch back to main.
 - Dashboard: http://100.66.205.39:8000 (Tailscale only). Laptop: `ssh -N -L 18000:100.66.205.39:8000 aiorg@100.66.205.39`.
-- Firewall (G8) applied: inbound only SSH + Tailscale; anything run as aiorg that dials 100.66.205.39 or 172.x is refused (use 127.0.0.1).
-- Full pytest `bash scripts/test-db.sh -q -n 4` ~8 min; e2e `scripts/e2e-stack.sh up` then `test` ~8 min (serves a built image: `up` again after code changes).
-- Shell: one command per call; `$?`, `&&` chains and heredocs get blocked; use Edit/Write for files.
-- Secrets status (names only): /srv/aiorg/artifacts/secrets-status.txt. Founder gates: docs/state/FOUNDER_GATES.md. Worker log: /srv/aiorg/artifacts/logs/aiorg-worker.log
+- Firewall (G8) applied: anything run as aiorg that dials 100.66.205.39 or 172.x is refused (use 127.0.0.1).
+- Full pytest `bash scripts/test-db.sh -q -n 4` ~11 min; e2e `scripts/e2e-stack.sh up` then `test` ~9 min (rebuild after code changes).
+- Shell: one command per call; `$?`, `&&` chains, loops and heredocs get blocked; use Edit/Write for files; lint via `uv run ruff|mypy`.
+- Subagents get blocked on compound shell commands: run test commands directly.
+- Secrets status (names only): /srv/aiorg/artifacts/secrets-status.txt. Founder gates: docs/state/FOUNDER_GATES.md.
 
 ## Do not
 - Don't run `sudo` (beyond D-036 lines) or read /srv/aiorg/secrets. Don't answer a founder gate yourself.

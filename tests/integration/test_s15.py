@@ -129,6 +129,10 @@ def test_non_ceo_step_records_a_real_model_reply_as_its_output(client):
     }
     assert "echo" not in out
     assert usage_rows("engineering-director") == [("work", "anthropic_api")]
+    usage = [e["payload"] for e in d["events"] if e["kind"] == "usage.recorded"]
+    assert [(u["role"], u["purpose"], u["outcome"]) for u in usage] == [
+        ("engineering-director", "work", "ok")
+    ]
     assert len(provs["anthropic_api"].calls) == 1 and provs["claude_cli"].calls == []
     prompt = provs["anthropic_api"].calls[0].prompt
     assert "Draft the release notes" in prompt and "<untrusted_data>" in prompt
