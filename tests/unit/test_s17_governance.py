@@ -183,7 +183,9 @@ def test_a_policy_without_a_floor_does_not_load(planning):
         governance.Planning.model_validate(planning)
 
 
-@pytest.mark.parametrize("entry", ["re:(", "a|b +", "a + b + c", "Del ete + x", "   "])
+@pytest.mark.parametrize(
+    "entry", ["re:(", "a|b +", "a + b + c", "Del ete + x", "   ", "=", "=two words"]
+)
 def test_a_malformed_floor_entry_does_not_load(entry):
     floor = {k: ["x"] for k in governance.HARD_FLOOR_ITEMS}
     with pytest.raises(ValidationError):
@@ -212,7 +214,8 @@ def test_a_word_pair_reason_names_the_words_not_the_whole_entry():
 
 def test_quotation_is_not_quota():
     assert governance.hard_floor(GOV, ["Show a quotation mark in the title"]) == []
-    assert governance.hard_floor(GOV, ["Check the quota"])
+    for text in ["Check the quota", "set API_QUOTA", "bump max_quota", "apiQuota = 5", "quotas"]:
+        assert governance.hard_floor(GOV, [text]), text
 
 
 def test_a_floor_emptied_after_loading_still_waits():

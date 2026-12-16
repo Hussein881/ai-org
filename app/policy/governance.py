@@ -238,10 +238,17 @@ _FLOOR_WORD = re.compile(r"[a-z0-9]+\*?")
 
 
 @lru_cache(maxsize=1024)
-def _compile_floor(entry: str) -> re.Pattern[str] | tuple[tuple[str, ...], tuple[str, ...]] | None:
+def _compile_floor(
+    entry: str,
+) -> re.Pattern[str] | tuple[tuple[str, ...], tuple[str, ...]] | str | None:
     """A hard-floor entry: `re:<pattern>` (a regex, case-insensitive), `a|b* + c|d` (a word of
-    each group in the same text; words as in `_names`: whole word, `*` = start of a word), or a
-    phrase (None). Raises ValueError for a malformed entry."""
+    each group in the same text; words as in `_names`: whole word, `*` = start of a word),
+    `=word` (that whole word as `_names` reads it: quota, apiQuota, MAX_QUOTA, not quotation),
+    or a phrase (None). Raises ValueError for a malformed entry."""
+    if entry.startswith("="):
+        if not _FLOOR_WORD.fullmatch(entry[1:].lower()):
+            raise ValueError(f"hard_floor entry {entry!r}: want `=word`")
+        return entry[1:].lower()
     if entry.startswith("re:"):
         try:
             return re.compile(entry[3:], re.I)
@@ -264,6 +271,8 @@ def _floor_hit(entry: str, plain: str, blob: str, parts: list[str]) -> str | Non
     punctuation (rm -rf, /etc/) match as written only, so "etc." in prose is not "/etc/".
     Regex: anywhere in the plan. Word pair: both groups in one of `parts`."""
     rule = _compile_floor(entry)
+    if isinstance(rule, str):
+        return rule.rstrip("*") if _names(rule, plain) else None
     if isinstance(rule, re.Pattern):
         m = rule.search(plain)
         return m.group(0).strip()[:40] if m is not None else None

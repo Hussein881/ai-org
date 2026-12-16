@@ -47,6 +47,7 @@ planning:
   #   "a|b* + c|d"        a word from each group in the same text (title, description, ...);
   #                       a word is whole (plural allowed), `x*` is any word starting with x
   #   "re:<pattern>"      a regex anywhere in the plan
+  #   "=word"             that whole word, also inside an identifier (apiQuota, MAX_QUOTA)
   # Over-matching costs the founder a click; a missed entry lets a plan run unattended, so keep
   # these broad. Every item must stay present and non-empty (the loader refuses otherwise).
   hard_floor:
@@ -77,7 +78,7 @@ planning:
       - price
       - pricing
       - cost
-      - re:\bquotas?\b
+      - =quota
       - usage limit
       - spending limit
       - ceiling
