@@ -259,26 +259,75 @@ def repair_diff(s: Settings, prev_sha: str, sha: str) -> str:
     return text
 
 
-_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+_HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+Ranges = dict[str, list[tuple[int, int]]]
 
 
-def changed_lines(diff_text: str) -> dict[str, list[tuple[int, int]]]:
-    """File -> new-side line ranges (inclusive) the diff touched. A deletion-only hunk covers
-    the line where the text was removed."""
-    ranges: dict[str, list[tuple[int, int]]] = {}
+def parse_ranges(patch: bytes) -> Ranges | None:
+    """File -> new-side line ranges (inclusive) of a `git diff -U0` patch. Hunk bodies are
+    consumed by their line counts, so a changed line that looks like a header (`+++ b/x`) can't
+    switch files. Returns None when anything can't be parsed (a quoted path, a broken hunk):
+    callers then treat every defect as in scope (fail closed)."""
+    ranges: Ranges = {}
     current: str | None = None
-    for line in diff_text.splitlines():
-        if line.startswith("+++ "):
-            path = line[4:].strip()
-            current = path[2:] if path.startswith("b/") else None  # /dev/null: deleted file
-            if current is not None:
-                ranges.setdefault(current, [])
+    old_left = new_left = 0
+    for line in patch.split(b"\n"):
+        if old_left > 0 or new_left > 0:  # inside a hunk body
+            if line.startswith(b"-") and old_left > 0:
+                old_left -= 1
+            elif line.startswith(b"+") and new_left > 0:
+                new_left -= 1
+            elif line.startswith(b"\\"):  # "\ No newline at end of file"
+                continue
+            else:
+                return None
             continue
-        m = _HUNK.match(line)
-        if m and current is not None:
-            start, count = int(m.group(1)), int(m.group(2) or 1)
-            ranges[current].append((start, start + max(count, 1) - 1))
+        if line.startswith(b"\\"):
+            continue
+        if line.startswith(b"diff --git "):
+            current = None
+        elif line.startswith(b"+++ "):
+            path = line[4:]
+            if path == b"/dev/null":  # a deleted file: nothing on the new side
+                current = None
+                continue
+            if not path.startswith(b"b/"):
+                return None  # a quoted (unusual) path: don't guess
+            current = path[2:].decode("utf-8", errors="replace")
+            ranges.setdefault(current, [])
+        elif m := _HUNK.match(line):
+            old_left = int(m.group(1) or b"1")
+            start, new_left = int(m.group(2)), int(m.group(3) or b"1")
+            if current is not None:  # a deletion-only hunk covers the line where text went
+                ranges[current].append((start, start + max(new_left, 1) - 1))
+    if old_left > 0 or new_left > 0:
+        return None  # cut off mid-hunk
     return ranges
+
+
+def changed_ranges(s: Settings, base: str, sha: str, merge_base: bool = True) -> Ranges | None:
+    """The lines `sha` changed against `base` (`base...sha` with `merge_base`, else
+    `base..sha`), straight from the trusted repository: never the shown diff, which is redacted
+    and may be truncated. None = unknown (fail closed)."""
+    spec = [f"{base}...{sha}"] if merge_base else [base, sha]
+    try:
+        patch = git(
+            [
+                "-c",
+                "core.quotePath=false",
+                "diff",
+                "-U0",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                *spec,
+            ],
+            toy_repo(s),
+        )
+    except WorkspaceError:
+        return None
+    return parse_ranges(patch)
 
 
 def _session_path(s: Settings, task_id: str) -> Path:
@@ -320,7 +369,9 @@ def review_checkout(s: Settings, task_id: str, sha: str) -> Iterator[Path]:
         repo = Path(tmp) / "repo"
         git(["init", "-q", "-b", MAIN, str(repo)])
         ref = f"refs/heads/{branch}"
-        git(["fetch", "-q", "--no-tags", str(bare), f"{MAIN}:{MAIN}", f"{ref}:{ref}"], repo)
+        # --update-head-ok: the new repo's (unborn) HEAD names main, which git otherwise guards
+        fetch = ["fetch", "-q", "--update-head-ok", "--no-tags", str(bare)]
+        git([*fetch, f"{MAIN}:{MAIN}", f"{ref}:{ref}"], repo)
         git(["checkout", "-q", branch], repo)
         if git(["rev-parse", "HEAD"], repo).decode().strip() != sha:
             raise WorkspaceError("the branch moved before its review")

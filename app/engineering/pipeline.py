@@ -58,15 +58,11 @@ ALLOWED_TOOLS = (
     "Bash(git log:*)",
     "Bash(python3 -m unittest:*)",
 )
-# S20: QA reads a trusted checkout of the branch (read-only mount) and may run the tests
-QA_TOOLS = (
-    "Read",
-    "Grep",
-    "Glob",
-    "Bash(git diff:*)",
-    "Bash(git log:*)",
-    "Bash(python3 -m unittest:*)",
-)
+# S20: QA reads a trusted checkout of the branch (read-only mount). It does NOT run the branch's
+# code: a test run inside QA's own sandbox could write a forged final answer to the CLI's stdout
+# (same user, same PID namespace) and fake a pass. It gets the deterministic sandboxed test
+# output instead.
+QA_TOOLS = ("Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)")
 QA_MAX_TURNS = 30
 QA_TIMEOUT_S = 600.0
 MAX_BACKLOG = 5  # out-of-scope defects filed per code task
@@ -417,7 +413,8 @@ def _audit_denials(db: Session, actor: str, task: Task, names: Sequence[str]) ->
     """A tool the allowlist refused (S20): audited by name, never with its input."""
     if names:
         detail = {"tools": sorted(set(names))[:20], "count": len(names)}
-        db.add(AuditLog(actor=actor, action=f"{actor}.tool_denied", task_id=task.id, detail=detail))
+        action = "qa.tool_denied" if actor == QA else "coder.tool_denied"
+        db.add(AuditLog(actor=actor, action=action, task_id=task.id, detail=detail))
 
 
 def _ask(db: Session, task: Task, run: Run, question: str, denied: Sequence[str] = ()) -> None:
@@ -490,10 +487,11 @@ def _failing_tests(output: str) -> list[str]:
     return names or sorted(set(_TRACE_FILE.findall(output)))
 
 
-def _in_scope(d: dict[str, Any], ranges: dict[str, list[tuple[int, int]]]) -> bool:
-    """A defect without a file and line can't be placed: it counts as the change's own."""
+def _in_scope(d: dict[str, Any], ranges: workspace.Ranges | None) -> bool:
+    """A defect without a file and line can't be placed: it counts as the change's own, and so
+    does every defect when the changed lines are unknown (fail closed)."""
     file, line = _norm_file(d.get("file")), d.get("line")
-    if not file or not isinstance(line, int):
+    if ranges is None or not file or not isinstance(line, int):
         return True
     return any(lo - SCOPE_SLACK <= line <= hi + SCOPE_SLACK for lo, hi in ranges.get(file, []))
 
@@ -520,8 +518,10 @@ def _review_parts(
 ) -> list[PromptPart]:
     where = (
         "You have read-only tools over a fresh checkout of the branch in your working directory "
-        "(Read, Grep, Glob, `git diff`, `git log`, `python3 -m unittest`): check claims there "
-        "instead of guessing from the diff. `git diff main...HEAD` shows the whole change."
+        "(Read, Grep, Glob, `git diff`, `git log`): check claims there instead of guessing from "
+        "the diff. `git diff main...HEAD` shows the whole change. The test output below comes "
+        "from a sandboxed run of this commit. If the change breaks code it did not touch, report "
+        "the defect at the changed line that causes it."
     )
     if mode == "verify":
         how = (
@@ -578,6 +578,10 @@ def _review_call(
             scope_diff, mode = workspace.repair_diff(s, prior.commit_sha, sha), "verify"
         except workspace.WorkspaceError:  # the old commit is gone: review the whole change
             listed = []
+    if mode == "verify" and prior is not None and prior.commit_sha:
+        ranges = workspace.changed_ranges(s, prior.commit_sha, sha, merge_base=False)
+    else:
+        ranges = workspace.changed_ranges(s, workspace.MAIN, sha)
     protocol = prompts.resolve(db, "qa", task.id)
     parts = _review_parts(db, task, protocol, mode, scope_diff, tests_out, listed)
     db.rollback()
@@ -602,7 +606,6 @@ def _review_call(
         out.defects = [{"issue": UNREADABLE}]
         return out
     raw = said.get("defects")
-    ranges = workspace.changed_lines(scope_diff)
     found: list[dict[str, Any]] = []
     for d in (raw if isinstance(raw, list) else [])[:20]:
         if not isinstance(d, dict):
@@ -635,13 +638,13 @@ def _review_call(
                     "note": str(c.get("note") or "")[:300],
                 }
             )
+            base = {k: d.get(k) for k in ("file", "line", "issue")}
             if fixed is False:  # still there: the same defect, so the same fingerprint
-                not_fixed.append(
-                    {
-                        **{k: d.get(k) for k in ("file", "line", "issue")},
-                        "fp": d.get("fp") or fingerprint(d),
-                    }
-                )
+                not_fixed.append({**base, "fp": d.get("fp") or fingerprint(d)})
+            elif fixed is None:
+                # a pass needs every listed defect confirmed fixed. Unconfirmed, it stays listed
+                # for the next verify round, without a fingerprint: QA's omission is not a repeat
+                not_fixed.append({**base, "fp": None, "unconfirmed": True})
     failing = not_fixed + [d for d in found if not d.get("backlog")]
     backlog = [d for d in found if d.get("backlog")]
     if said.get("verdict") == "pass" and not failing:
@@ -661,7 +664,7 @@ def _same_tree(s: Settings, prior: QaReview | None, sha: str) -> bool:
     repair changed nothing, so another round would repeat the last one."""
     if prior is None or prior.verdict != "fail" or not prior.commit_sha:
         return False
-    if not any(isinstance(d, dict) and fingerprint(d) for d in prior.defects):
+    if not any(isinstance(d, dict) and d.get("fp") for d in prior.defects):
         return False  # the last round failed for reasons the coder can't fix (infra)
     try:
         return workspace.tree_of(s, sha) == workspace.tree_of(s, prior.commit_sha)

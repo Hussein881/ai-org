@@ -2,6 +2,7 @@
 (deterministic tests, then an independent review), repair rounds, failed_qa, awaiting_info, the
 completion gate and migration 0008. Providers are faked; the sandbox and git are real."""
 
+import hashlib
 import json
 import subprocess
 
@@ -51,11 +52,44 @@ def qa_reply(verdict="pass", defects=()):
     return ProviderResponse(text=json.dumps({"verdict": verdict, "defects": list(defects)}))
 
 
-def scripted(code=(), qa=()):
+def is_coder(req):
+    """The coder's call has a writable workspace; QA's (S20) a read-only one."""
+    return req.workspace is not None and req.workspace.writable
+
+
+def scripted(code=(), qa=(), other=()):
+    """S20: the coder, QA and (`other`) tool-less roles all run on claude_cli; replies are
+    dispatched by kind of call: writable workspace, read-only workspace, none."""
     g, provs = gw()
-    provs["claude_cli"].script.extend(code)
-    provs["codex_cli"].script.extend(qa)
+    fake = provs["claude_cli"]
+    queues = {"code": list(code), "qa": list(qa), "other": list(other)}
+
+    def call(req):
+        fake.calls.append(req)
+        kind = "other" if req.workspace is None else "code" if is_coder(req) else "qa"
+        if not queues[kind]:  # unscripted: the fake's own default reply
+            digest = hashlib.sha256(req.prompt.encode()).hexdigest()[:8]
+            return ProviderResponse(text=f"fake:{digest}")
+        item = queues[kind].pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item(req) if callable(item) else item
+
+    fake.call = call
     return g, provs
+
+
+def coder_calls(provs):
+    return [c for c in provs["claude_cli"].calls if is_coder(c)]
+
+
+def qa_calls(provs):
+    return [c for c in provs["claude_cli"].calls if c.workspace is not None and not is_coder(c)]
+
+
+def no_fp(defects):
+    """Defects as the reviewer stated them (S20 adds a fingerprint to each)."""
+    return [{k: v for k, v in d.items() if k != "fp"} for d in defects]
 
 
 def founder_request(
@@ -121,16 +155,17 @@ def test_defective_change_is_rejected_repaired_and_completed_on_its_branch(eng):
     assert (r1.verdict, r1.tests_passed, r1.round) == ("fail", False, 1)
     assert any("tests failed" in d["issue"] for d in r1.defects)
     assert get(Task, cid).status == "ready"
-    assert provs["codex_cli"].calls == []
+    assert qa_calls(provs) == []  # S20: red cheap checks never spend a QA call
 
     run_next(g, cid)  # round 2: the repair prompt carries QA's defects
-    repair_prompt = provs["claude_cli"].calls[1].prompt
+    repair_prompt = coder_calls(provs)[1].prompt
     assert "QA rejected your previous attempt (round 1)" in repair_prompt
     assert "the tests failed" in repair_prompt
     r1, r2 = reviews(cid)
     assert (r2.verdict, r2.tests_passed) == ("pass", True)
     assert "toy/slug.py" in r2.diff and ".lower()" in r2.diff
-    assert r2.reviewer.startswith("codex_cli:")
+    assert r2.reviewer.startswith("claude_cli:opus")  # S20 (D-054): Codex is out of QA
+    assert (r1.mode, r2.mode) == ("full", "full")  # QA's first look is always a full review
     task = get(Task, cid)
     assert task.status == "completed"
     assert task.check_record == {"kind": "qa", "qa_review_id": r2.id, "passed": True}
@@ -140,10 +175,14 @@ def test_defective_change_is_rejected_repaired_and_completed_on_its_branch(eng):
     assert git(["rev-parse", f"refs/heads/{branch}"]) == r2.commit_sha
     assert ".lower()" in git(["show", f"{r2.commit_sha}:toy/slug.py"])
     assert git(["rev-list", "--count", "main"]) == "1"
-    # the coder always ran with its workspace, the reviewer never did
-    assert all(c.workspace is not None for c in provs["claude_cli"].calls)
-    assert all(c.workspace is None for c in provs["codex_cli"].calls)
-    assert provs["claude_cli"].calls[0].workspace.allowed_tools == pipeline.ALLOWED_TOOLS
+    # the coder ran with its writable clone; QA with read-only tools over a separate checkout
+    assert len(coder_calls(provs)) == 2 and provs["codex_cli"].calls == []
+    assert coder_calls(provs)[0].workspace.allowed_tools == pipeline.ALLOWED_TOOLS
+    (review_call,) = qa_calls(provs)
+    ws = review_call.workspace
+    assert ws.writable is False and ws.allowed_tools == pipeline.QA_TOOLS
+    assert ws.session_id is None and ws.path != str(workspace.path_for(get_settings(), cid))
+    assert not any(t.startswith(("Edit", "Write")) for t in ws.allowed_tools)
     # the hand-offs went through the chain of command (they draw the chart edges)
     purposes = [(m.sender, m.recipient, m.purpose) for m in rows(Message, Message.task_id == cid)]
     for edge in (
@@ -181,8 +220,8 @@ def test_three_failed_rounds_end_in_failed_qa_and_the_reviewer_cannot_be_talked_
     assert [r.verdict for r in (r1, r2, r3)] == ["fail", "fail", "fail"]
     assert r2.tests_passed and r3.tests_passed
     assert r2.defects == [{"issue": "the independent review reply was unreadable"}]
-    assert r3.defects == [{"file": "toy/slug.py", "line": 2, "issue": "no unicode"}]
-    assert "unreadable" in provs["claude_cli"].calls[2].prompt
+    assert no_fp(r3.defects) == [{"file": "toy/slug.py", "line": 2, "issue": "no unicode"}]
+    assert "unreadable" in coder_calls(provs)[2].prompt
     task = get(Task, cid)
     assert task.status == "failed_qa"
     assert task.check_record["passed"] is False
@@ -321,14 +360,24 @@ def test_code_tasks_cannot_complete_without_their_own_passing_qa_review(eng):
 
 # ---- gateway and workspace guards ------------------------------------------------------------
 def test_only_the_coding_worker_role_may_get_tools_and_a_workspace(eng, tmp_path):
+    """S20: QA may get a READ-ONLY workspace; nobody else gets any."""
     g, provs = gw()
     ws = Workspace(str(tmp_path), pipeline.ALLOWED_TOOLS, 5)
-    for role in ("qa", "engineering-director", "ceo"):
+    ro = Workspace(str(tmp_path), pipeline.QA_TOOLS, 5, writable=False)
+    part = [PromptPart("task", "x", "public")]
+    for role, w in [
+        ("qa", ws),
+        ("engineering-director", ws),
+        ("ceo", ws),
+        ("engineering-director", ro),
+        ("ceo", ro),
+    ]:
         with pytest.raises(WorkspaceRefused):
-            g.complete(
-                role, TaskRef(), [PromptPart("task", "x", "public")], None, "public", workspace=ws
-            )
+            g.complete(role, TaskRef(), part, None, "public", workspace=w)
     assert sum(len(p.calls) for p in provs.values()) == 0
+    provs["claude_cli"].script.append(qa_reply())
+    g.complete("qa", TaskRef(), part, None, "public", purpose="review", workspace=ro)
+    assert provs["claude_cli"].calls[0].workspace == ro
 
 
 def test_an_oversized_tree_is_refused_and_its_branch_removed(eng, monkeypatch):

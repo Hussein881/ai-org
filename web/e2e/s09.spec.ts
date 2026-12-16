@@ -66,6 +66,9 @@ test('S09: an engineering request goes Director -> coding worker -> QA, with dif
   const r2 = section.getByTestId('qa-round-2')
   await expect(r2).toContainText('QA passed')
   await expect(r2).toContainText('tests passed')
+  // S20: round 1 never reached QA (red tests); QA's first look is a full review
+  await expect(section.getByTestId('qa-mode-1')).toHaveCount(0)
+  await expect(section.getByTestId('qa-mode-2')).toHaveText('full review')
   await expect(section).toContainText(/task\/[0-9a-f]{8}/) // the branch; main is untouched
   const diff = r2.getByLabel('Diff for round 2')
   await expect(diff).toContainText('.lower()')
