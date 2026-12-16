@@ -22,6 +22,11 @@ const TEXT: Record<string, string> = {
   'gateway.queued': 'is waiting for quota',
   'build.started': 'started a build step',
   'build.finished': 'finished a build step',
+  'task.stuck': 'requeued a stuck task',
+  'task.dead_lettered': 'gave up on a stuck task',
+  'digest.computed': 'counted the daily numbers',
+  'push.completed': 'pushed main and tags to origin',
+  'push.failed': 'could not push to origin',
 }
 
 type Step = { tool?: unknown; target?: unknown; ms?: unknown; ok?: unknown }

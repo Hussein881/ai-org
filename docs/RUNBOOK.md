@@ -28,6 +28,12 @@ Logs over 20 MB are rotated by the worker (`.1.gz` .. `.5.gz`). Database rows ar
   a throwaway Postgres runs weekly. Failures and "no good backup for 36 h" raise an alert.
 - By hand: `uv run python -m app.ops.backup run` · `... list` · `... restore-test [STAMP]` · `... prune`.
 - **Same disk as the data (G7):** copy `/srv/aiorg/backups/` off the machine yourself until an external destination exists.
+- **Code copy (S23):** after the backup time the worker runs `git push origin main --tags` once a night with
+  `aiorg`'s SSH key (never forced; a failure alerts and waits for the next night). `AIORG_GIT_PUSH_ENABLED=false`
+  turns it off. It copies code and tags only, not the database backups.
+- **Stuck tasks (S23):** a running task silent for twice its step timeout is requeued once, then moved to the failed
+  list with an alert (Activity shows both). A task whose model call may have been received is not re-sent without
+  your Retry.
 - **Restore the live system from a set** (data loss since that set is accepted):
   1. `sudo -n systemctl stop aiorg-worker.service`; `docker compose stop api`
   2. `uv run python -m app.ops.backup restore-test STAMP` (proves the set is good first)

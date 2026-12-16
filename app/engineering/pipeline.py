@@ -840,9 +840,8 @@ def _qa(
 
     if not defects and sha is not None:
         # mark the commit as coded first: a parked review resumes here, never re-runs the coder
-        if not _mark_coded(db, task, run, sha):
+        if not _mark_coded(db, task, run, sha):  # also turns the QA card to Working
             return
-        _set_qa_status(db, "working", task.id)
         try:
             review = _review_call(db, task, run, gateway, s, sha, diff, tests_out, prior, repo)
             db.rollback()
@@ -852,13 +851,13 @@ def _qa(
         except AllRoutesFailed as e:
             db.rollback()
             if e.retryable:
-                _set_qa_status(db, "idle", task.id)
+                _free_qa(db, task.id)
                 _gateway_outcome(db, task, run, e)
                 return
             review.defects = [{"issue": UNAVAILABLE}]
         except GatewayError as e:
             db.rollback()
-            _set_qa_status(db, "idle", task.id)
+            _free_qa(db, task.id)
             _gateway_outcome(db, task, run, e)
             return
         defects = review.defects
@@ -882,16 +881,17 @@ def _mark_coded(db: Session, task: Task, run: Run, sha: str | None) -> bool:
     if not echo._lock_owned(db, task, run):
         return False
     run.result = {"coded": True, "commit": sha}
+    # under the ownership lock (task, run, then role): a run the watchdog or a cancel has closed
+    # must not turn the QA card back to Working after it was freed
+    tasks.set_role_status(db, QA, "working", task.id)
     db.commit()
     return True
 
 
-def _set_qa_status(db: Session, status: str, task_id: str) -> None:
+def _free_qa(db: Session, task_id: str) -> None:
+    """Frees the QA card; Working is set by `_mark_coded`, under the ownership lock."""
     db.rollback()
-    if status == "working":
-        tasks.set_role_status(db, QA, "working", task_id)
-    else:
-        control.set_idle_if_free(db, QA, task_id)
+    control.set_idle_if_free(db, QA, task_id)
     db.commit()
 
 

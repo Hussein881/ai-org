@@ -29,6 +29,7 @@ def raise_alert(
     action_needed: bool = False,
     dedupe_key: str | None = None,
     ntfy: bool | None = None,
+    push: bool = False,  # S23: also send to the phone whatever the severity (the daily digest)
 ) -> Alert | None:
     """Adds the alert and its outbox rows to the caller's transaction. A repeated dedupe_key is a
     no-op (returns None). Text is redacted first: nothing secret-looking leaves Postgres."""
@@ -54,7 +55,9 @@ def raise_alert(
     except IntegrityError:
         return None
     db.add(Outbox(alert_id=alert.id, channel="notion", data_class=alert.data_class))
-    wants_ntfy = severity == "critical" or (action_needed and notify.get(db).ntfy_action_items)
+    wants_ntfy = (
+        push or severity == "critical" or (action_needed and notify.get(db).ntfy_action_items)
+    )
     if wants_ntfy and (ntfy if ntfy is not None else ntfy_configured()):
         db.add(Outbox(alert_id=alert.id, channel="ntfy", data_class=alert.data_class))
     tasks.emit(

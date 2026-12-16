@@ -189,9 +189,13 @@ class Ntfy:
         return cls(_env("NTFY_URL").rstrip("/"), _env("NTFY_TOPIC"), _env("NTFY_TOKEN"))
 
     def write(self, alert: Alert, base_url: str, retry: bool) -> str:
+        # S23: the daily digest is routine, and only its numbers (the first paragraph) leave:
+        # the model's summary under them may name tasks
+        digest = alert.kind == "briefing"
+        body = alert.body.split("\n\n")[0] if digest else alert.body
         headers = {
             "Title": alert.title[:200].encode("ascii", "replace").decode(),
-            "Priority": "urgent",
+            "Priority": "default" if digest and alert.severity == "info" else "urgent",
         }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
@@ -201,7 +205,7 @@ class Ntfy:
         try:
             r = client.post(
                 f"{self.url}/{self.topic}",
-                content=(alert.body or alert.title)[:2000],
+                content=(body or alert.title)[:2000],
                 headers=headers,
             )
         except httpx.HTTPError as e:

@@ -13,6 +13,11 @@ export function describe(i: Pick<ActivityItem, 'kind' | 'actor' | 'payload'>): s
   }
   if (i.kind === 'build.started') return `Build runner started ${String(p.slice ?? '')} (${String(p.model ?? 'model unknown')})`
   if (i.kind === 'build.finished') return `Build runner finished ${String(p.slice ?? '')}: ${String(p.outcome ?? 'done')}`
+  if (i.kind === 'task.stuck' || i.kind === 'task.dead_lettered') {
+    const next = i.kind === 'task.stuck' ? 'requeued once' : 'moved to the failed list'
+    const quiet = typeof p.silent_s === 'number' ? ` for ${span(p.silent_s * 1000)}` : ''
+    return `Stuck: no activity${quiet}, ${next}`
+  }
   return eventText(i)
 }
 

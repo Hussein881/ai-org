@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     ops_enabled: bool = False  # only the live worker (run-worker.sh): it runs docker on the host
     backup_dir: str = "/srv/aiorg/backups"  # G7: same disk as the data (no off-machine copy yet)
     backup_keep_days: int = 14
+    git_push_enabled: bool = True  # S23: nightly push of main and tags (the worker only)
     backup_time: str = "03:30"  # UTC, once a day
     artifacts_dir: str = "/srv/aiorg/artifacts"
     log_dir: str = "/srv/aiorg/artifacts/logs"

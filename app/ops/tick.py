@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db.models import Alert, Event
-from app.ops import backup, build_log, cli_auth, deploy, health
+from app.ops import backup, build_log, cli_auth, deploy, health, offsite, watchdog
 from app.org import alerts
 
 log = logging.getLogger("aiorg.ops")
@@ -40,6 +40,7 @@ class OpsState:
     cli_entries: list[dict[str, Any]] = field(default_factory=list)  # for the post-backup refresh
     build_pos: build_log.LogPosition = field(default_factory=build_log.LogPosition)  # S18
     deploy_proc: "subprocess.Popen[bytes] | None" = None  # S21: the ai-org deploy child, if any
+    git_push: bool = False  # S23: the worker turns it on; tests and the e2e stack never push
 
 
 class StepError(Exception):
@@ -275,6 +276,8 @@ STEP_TITLES = {
     "health": "Health snapshot failed",
     "nightly": "Backup step failed",
     "build_log": "Reading the build runner log failed",
+    "watchdog": "The stuck-task check failed",
+    "offsite": "Nightly push step failed",
 }
 
 
@@ -362,12 +365,27 @@ def tick(engine: Engine, settings: Settings, state: OpsState, now: datetime | No
     def deploys() -> None:  # S21, D-055: starts or watches an owed ai-org deploy
         state.deploy_proc = deploy.tick(db, settings, state.deploy_proc)
 
+    def unstick() -> None:  # S23: silent running tasks, requeued once then dead-lettered
+        acted = watchdog.sweep(db, settings, now)
+        if acted:
+            log.warning("watchdog acted on %d stuck task(s)", len(acted))
+
+    def copy_out() -> None:  # S23: main and tags to origin, once a night
+        if not state.git_push:
+            return
+        start = due_window(now, settings.backup_time)
+        done = offsite.nightly(db, settings, now, start, deploy.LIVE_TREE)
+        if done:
+            log.info("operations: %s", done)
+
     with Session(engine) as db:
         _guarded(db, "log_rotation", now, rotate)
         _guarded(db, "build_log", now, builds)
         _guarded(db, "deploy", now, deploys)
+        _guarded(db, "watchdog", now, unstick)
         _guarded(db, "health", now, observe)
         ran = _guarded(db, "nightly", now, lambda: nightly(db, engine, settings, now))
         if ran:
             log.info("operations: %s", ran)
             _guarded(db, "health", now, refresh)
+        _guarded(db, "offsite", now, copy_out)  # last: a slow network delays nothing above

@@ -322,7 +322,7 @@ Skills: TDD · review K2 · finish K18
 **Acceptance:** byte-stable cache prefix snapshot test; ledger cache-token test; map size test; lessons limit + dedup test; Playwright for the Context card. Record the repair-round prompt size vs round 1 (target 40% smaller).
 **What you'll see:** Usage > Context shows prompt sizes and cache hit rate per role.
 
-### S23: Headless operations `[ ]`
+### S23: Headless operations `[~]`
 Tier **T1** · Model `sonnet` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S22
 Read: plan §H7; `app/ops/tick.py`, `app/org/briefing.py`, `app/org/notify.py`, `app/ops/backup.py` (code)
 Skills: TDD · review K2 · finish K18
