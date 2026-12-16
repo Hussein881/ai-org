@@ -24,6 +24,7 @@ from app.api import (
     tasks,
     usage,
 )
+from app.api import settings as settings_api
 from app.config import get_settings
 from app.db.session import engine
 from app.org import constitution, prompts
@@ -60,6 +61,7 @@ app.include_router(messages.router)
 app.include_router(policies.router)
 app.include_router(departments.router)
 app.include_router(system.router)
+app.include_router(settings_api.router)
 
 
 @app.get("/api/health", tags=["ops"])

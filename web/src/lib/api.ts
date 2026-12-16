@@ -33,6 +33,13 @@ export type DepartmentIn = components['schemas']['DepartmentIn']
 export type SkillEntry = components['schemas']['SkillOut']
 export type SystemHealth = components['schemas']['SystemHealth']
 export type FinalReport = components['schemas']['Report']
+export type AutonomyOut = components['schemas']['AutonomyOut']
+export type AutonomyLevel = components['schemas']['Autonomy']['level']
+export type Budgets = components['schemas']['Budgets']
+export type BudgetsOut = components['schemas']['BudgetsOut']
+export type PromptSummary = components['schemas']['PromptSummary']
+export type PromptDetail = components['schemas']['PromptDetail']
+export type PromptVersion = components['schemas']['PromptVersionOut']
 
 export class ApiError extends Error {
   status: number
@@ -111,6 +118,18 @@ export const api = {
   notifySettings: () => request<NotifySettings>('/api/settings/notify'),
   saveNotifySettings: (s: NotifySettings) =>
     request<NotifySettings>('/api/settings/notify', { method: 'PUT', body: JSON.stringify(s) }),
+  autonomy: () => request<AutonomyOut>('/api/settings/autonomy'),
+  saveAutonomy: (level: AutonomyLevel) =>
+    request<AutonomyOut>('/api/settings/autonomy', { method: 'PUT', body: JSON.stringify({ level }) }),
+  budgets: () => request<BudgetsOut>('/api/settings/budgets'),
+  saveBudgets: (b: Budgets) => request<BudgetsOut>('/api/settings/budgets', { method: 'PUT', body: JSON.stringify(b) }),
+  prompts: () => request<PromptSummary[]>('/api/prompts'),
+  prompt: (key: string) => request<PromptDetail>(`/api/prompts/${encodeURIComponent(key)}`),
+  promptVersion: (key: string, v: number) =>
+    request<PromptVersion>(`/api/prompts/${encodeURIComponent(key)}/versions/${v}`),
+  savePrompt: (key: string, text: string) =>
+    request<PromptVersion>(`/api/prompts/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ text }) }),
+  resetPrompt: (key: string) => request<PromptVersion>(`/api/prompts/${encodeURIComponent(key)}/reset`, { method: 'POST' }),
   chat: () => request<ChatMessage[]>('/api/chat'),
   postChat: (text: string, about?: string) =>
     request<ChatPosted>('/api/chat', { method: 'POST', body: JSON.stringify({ text, about: about ?? null }) }),

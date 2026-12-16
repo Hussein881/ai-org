@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import current_session
 from app.core import control, deps, effects, state, tasks
-from app.db.models import Event, QaReview, Task
+from app.db.models import Event, Plan, QaReview, Task
 from app.db.session import engine, get_db
 from app.engineering import pipeline, workspace
 
@@ -90,6 +90,8 @@ class TaskDetail(TaskOut):
     check_record: dict[str, Any] | None
     events: list[EventOut]
     engineering: EngineeringOut | None = None
+    # S17: founder | headless | risk_gated, when the task's plan is approved (None otherwise)
+    plan_approval: str | None = None
 
 
 FOUNDER_TARGETS = {"cancelled", "ready"}  # running/verifying/completed belong to workers
@@ -169,11 +171,17 @@ def get_task(task_id: str, db: Session = Depends(get_db)) -> TaskDetail:
     if task is None:
         raise HTTPException(404, "Task not found")
     events = db.scalars(select(Event).where(Event.task_id == task_id).order_by(Event.seq))
+    # S17: how this task's plan was approved (it is the request, or one of the plan's steps)
+    plan = db.get(Plan, task.plan_id) if task.plan_id else None
+    if plan is None:
+        plan = db.scalar(select(Plan).where(Plan.request_task_id == task.id).limit(1))
+    approved = plan is not None and plan.status == "approved"
     return TaskDetail(
         **_task_out(db, task).model_dump(),
         check_record=task.check_record,
         events=[_event_out(e) for e in events],
         engineering=_engineering(db, task),
+        plan_approval=plan.approval_mode if approved and plan is not None else None,
     )
 
 

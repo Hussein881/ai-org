@@ -1,0 +1,109 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { api, type AutonomyLevel, type AutonomyOut } from '@/lib/api'
+
+const LEVELS: { value: AutonomyLevel; title: string; body: string }[] = [
+  {
+    value: 'headless',
+    title: 'Headless',
+    body: 'Plans are approved automatically, with no Board review and no approval for you. Hard-floor items still wait for you.',
+  },
+  {
+    value: 'risk_gated',
+    title: 'Risk gated',
+    body: 'Only high-risk plans go to the Board and then to you. Low and medium plans are approved automatically.',
+  },
+  {
+    value: 'approve_all',
+    title: 'Approve all',
+    body: 'Every plan goes to the Board and then to you (the original behaviour).',
+  },
+]
+
+const FLOOR: Record<string, string> = {
+  spend: 'Spending past a hard cap',
+  secrets: 'Reading secrets',
+  root: 'Root (sudo) steps',
+  delete_production_data: 'Deleting production data',
+  send_as_founder: 'Sending anything outside under your name',
+}
+
+function AutonomyForm({ current }: { current: AutonomyOut }) {
+  const qc = useQueryClient()
+  const [level, setLevel] = useState<AutonomyLevel>(current.level)
+  const save = useMutation({
+    mutationFn: () => api.saveAutonomy(level),
+    onSuccess: (v) => qc.setQueryData(['settings', 'autonomy'], v),
+  })
+  return (
+    <section aria-labelledby="autonomy-h" className="rounded-xl border bg-card p-4">
+      <h2 id="autonomy-h" className="font-semibold">Autonomy</h2>
+      <p className="mb-3 text-sm text-muted-foreground">
+        Who approves a plan before its steps start. Read at the moment each plan is decided; every change is audited.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate()
+        }}
+      >
+        <fieldset className="grid gap-2">
+          <legend className="sr-only">Autonomy level</legend>
+          {LEVELS.map((l) => (
+            <label
+              key={l.value}
+              className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 has-[:checked]:border-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50"
+            >
+              <input
+                type="radio"
+                name="autonomy"
+                value={l.value}
+                checked={level === l.value}
+                onChange={() => setLevel(l.value)}
+                className="mt-1 accent-primary"
+              />
+              <span>
+                <span className="block font-medium">{l.title}</span>
+                <span className="block text-sm text-muted-foreground">{l.body}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Button type="submit" disabled={level === current.level || save.isPending}>
+            {save.isPending ? 'Saving…' : 'Save'}
+          </Button>
+          <span role="status" className="text-sm text-muted-foreground">
+            {save.isSuccess && level === current.level ? 'Saved.' : ''}
+          </span>
+        </div>
+        {save.isError && (
+          <Alert variant="destructive" className="mt-2">
+            <AlertDescription>Not saved: {save.error.message}</AlertDescription>
+          </Alert>
+        )}
+      </form>
+      <h3 className="mt-5 mb-1 text-sm font-semibold">Hard floor: always waits for you, at every level</h3>
+      <ul className="list-disc pl-5 text-sm text-muted-foreground">
+        {current.hard_floor.map((k) => (
+          <li key={k}>{FLOOR[k] ?? k}</li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+export function AutonomyTab() {
+  const q = useQuery({ queryKey: ['settings', 'autonomy'], queryFn: api.autonomy })
+  if (q.isPending) return <Skeleton className="h-64 w-full" />
+  if (q.isError)
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>Couldn't load the autonomy setting: {q.error.message}</AlertDescription>
+      </Alert>
+    )
+  return <AutonomyForm key={q.data.level} current={q.data} />
+}
