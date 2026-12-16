@@ -322,13 +322,13 @@ Skills: TDD · review K2 · finish K18
 **Acceptance:** byte-stable cache prefix snapshot test; ledger cache-token test; map size test; lessons limit + dedup test; Playwright for the Context card. Record the repair-round prompt size vs round 1 (target 40% smaller).
 **What you'll see:** Usage > Context shows prompt sizes and cache hit rate per role.
 
-### S23: Headless operations `[~]`
+### S23: Headless operations `[x]`
 Tier **T1** · Model `sonnet` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S22
 Read: plan §H7; `app/ops/tick.py`, `app/org/briefing.py`, `app/org/notify.py`, `app/ops/backup.py` (code)
 Skills: TDD · review K2 · finish K18
-- [ ] Watchdog: a running task with no event for 2× its timeout → requeue once, then dead-letter + alert; shown on `/activity`.
-- [ ] Daily digest (dashboard + Notion/ntfy when configured): done, failed, waiting on the founder (hard-floor items), spend, CoS effectiveness, sign-in days left.
-- [ ] Nightly `git push origin main --tags` from the ops tick (existing SSH key; failure → alert, no retry storm).
+- [x] Watchdog: a running task with no event for 2× its timeout → requeue once, then dead-letter + alert; shown on `/activity`.
+- [x] Daily digest (dashboard + Notion/ntfy when configured): done, failed, waiting on the founder (hard-floor items), spend, CoS effectiveness, sign-in days left.
+- [x] Nightly `git push origin main --tags` from the ops tick (existing SSH key; failure → alert, no retry storm).
 **Acceptance:** watchdog fake-clock tests; digest content from seeded rows; push step tested against a local bare remote.
 **What you'll see:** a daily digest in Briefings; stuck tasks flagged on Activity.
 
