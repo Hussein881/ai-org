@@ -6,6 +6,9 @@ export type RoleActivity = components['schemas']['RoleActivity']
 export type Task = components['schemas']['TaskOut']
 export type TaskDetail = components['schemas']['TaskDetail']
 export type OrgEvent = components['schemas']['EventOut']
+export type ThreadMessage = components['schemas']['ThreadMessage']
+/** How many messages a chat bubble shows; it fetches one more to know whether there are more. */
+export const THREAD_LIMIT = 12
 export type UsageOut = components['schemas']['UsageOut']
 export type ProviderGauge = components['schemas']['ProviderGauge']
 export type Session = components['schemas']['SessionOut']
@@ -110,6 +113,8 @@ export const api = {
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
   roles: () => request<Role[]>('/api/roles'),
   rolesActivity: () => request<RoleActivity[]>('/api/roles/activity'),
+  thread: (a: string, b: string) =>
+    request<ThreadMessage[]>(`/api/messages/thread?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}&limit=${THREAD_LIMIT + 1}`),
   tasks: () => request<Task[]>('/api/tasks'),
   task: (id: string) => request<TaskDetail>(`/api/tasks/${encodeURIComponent(id)}`),
   createTask: (title: string, description: string, repoId: string | null = null) =>

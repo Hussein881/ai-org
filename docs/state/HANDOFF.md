@@ -1,6 +1,9 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Next: no open slice. S00 to S23 are all done (S06, S11 `[-]`). Phase G DEPLOYED 2026-12-16 19:36 UTC.
+## Next: no open slice. S00 to S24 are all done (S06, S11 `[-]`). Phase G DEPLOYED 2026-12-16 19:36 UTC; S24 merged, NOT deployed.
+## S24 DONE 2026-12-16 (supervisor session, founder request; record slices/S24.md): animated org chart (GSAP skills in
+  ~/.claude/skills), red request dots, conversation bubbles, `GET /api/messages/thread`. No migration, no config change.
+  Review R1 FAIL, R2 FAIL, R3 PASS_WITH_NOTES; full pytest 1575 + 2 skip, Playwright 81 + 1 skip.
 ## Deploy 2026-12-16 (supervisor, RUNBOOK §4): backup `20261216T193310Z`; rehearsal OK (0010->0016, rollback OK);
   live image = the rehearsed `aiorg-rehearse:new` re-tagged `ai-org-api:latest` (`compose up -d`, no rebuild); rollback
   image `ai-org-api:pre-deploy`. DB at 0016. Builds need `docker build --network host` (G8 blocks bridge DNS);

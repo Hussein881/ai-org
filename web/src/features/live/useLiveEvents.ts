@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { ESCALATION_MS, MESSAGE_MS, type Pulse } from '@/features/org/messages'
+import { ESCALATION_MS, MESSAGE_MS, pairKey, type Pulse } from '@/features/org/messages'
+import { handoffOf, SPARK_MS, sparkOf, type Spark } from '@/features/org/sparks'
 import type { OrgEvent } from '@/lib/api'
 
 export type Conn = 'connecting' | 'live' | 'reconnecting'
@@ -11,6 +12,14 @@ export function useLiveEvents() {
   const [ticker, setTicker] = useState<OrgEvent[]>([])
   const [conn, setConn] = useState<Conn>('connecting')
   const [pulses, setPulses] = useState<Pulse[]>([])
+  const [sparks, setSparks] = useState<Spark[]>([])
+
+  // a spark is a one-shot flash on a card; the list only feeds new ones to the chart, so trim it
+  useEffect(() => {
+    if (!sparks.length) return
+    const timer = window.setTimeout(() => setSparks((x) => x.filter((s) => s.until > Date.now())), SPARK_MS + 50)
+    return () => window.clearTimeout(timer)
+  }, [sparks])
 
   // drop each pulse when it expires (they last different times)
   useEffect(() => {
@@ -64,9 +73,17 @@ export function useLiveEvents() {
         void qc.invalidateQueries({ queryKey: ['deliberation'], predicate: (q) => q.state.data == null })
       }
       if (e.kind === 'alert.created' || e.kind === 'approval.decided') void qc.invalidateQueries({ queryKey: ['approvals'] })
+      const spark = sparkOf(e)
+      if (spark) setSparks((x) => [...x.slice(-19), { ...spark, id: e.seq, until: Date.now() + SPARK_MS }])
+      const handoff = handoffOf(e)
+      if (handoff) {
+        const pulse = { ...handoff, escalation: false, handoff: true, until: Date.now() + MESSAGE_MS }
+        setPulses((x) => [...x.filter((y) => y.until > Date.now()), pulse])
+      }
       if (e.kind === 'message') {
         const p = e.payload as { from?: string; to?: string; escalation?: boolean }
         if (p.from && p.to) {
+          void qc.invalidateQueries({ queryKey: ['thread', pairKey(p.from, p.to)] }) // only that pair's bubble refetches
           const escalation = p.escalation === true
           const until = Date.now() + (escalation ? ESCALATION_MS : MESSAGE_MS)
           const pulse = { from: p.from, to: p.to, escalation, until }
@@ -80,5 +97,5 @@ export function useLiveEvents() {
     }
   }, [qc])
 
-  return { ticker, conn, pulses }
+  return { ticker, conn, pulses, sparks }
 }

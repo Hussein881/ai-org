@@ -3,9 +3,9 @@ import type { Edge, Node } from '@xyflow/react'
 import type { Role } from '@/lib/api'
 import type { CardInfo } from './RoleCard'
 
-export const NODE_W = 220
-export const NODE_H = 96
-export const FOUNDER_H = 56
+export const NODE_W = 248
+export const NODE_H = 116
+export const FOUNDER_H = 64
 const elk = new ELK()
 
 export type CardData = { role: Role; onOpen?: (slug: string) => void; info?: CardInfo } | { founder: true }
@@ -18,7 +18,7 @@ export function buildGraph(roles: Role[]): { nodes: Node<CardData>[]; edges: Edg
   ]
   const edges: Edge[] = roles.map((r) => {
     const source = r.reports_to === 'founder' || !slugs.has(r.reports_to) ? 'founder' : r.reports_to
-    return { id: `${source}->${r.slug}`, source, target: r.slug, type: 'smoothstep' }
+    return { id: `${source}->${r.slug}`, source, target: r.slug, type: 'flow', data: { shape: 'step' } }
   })
   return { nodes, edges }
 }
@@ -29,7 +29,7 @@ export async function layout(nodes: Node<CardData>[], edges: Edge[]): Promise<No
     layoutOptions: {
       'elk.algorithm': 'layered',
       'elk.direction': 'DOWN',
-      'elk.spacing.nodeNode': '32',
+      'elk.spacing.nodeNode': '28',
       'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
       'elk.layered.spacing.nodeNodeBetweenLayers': '56',
     },

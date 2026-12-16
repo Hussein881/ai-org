@@ -1,27 +1,97 @@
 import { useQuery } from '@tanstack/react-query'
 import { Background, Controls, MiniMap, ReactFlow, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useEffect, useMemo, useState } from 'react'
+import { useGSAP } from '@gsap/react'
+import gsap from 'gsap'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLive } from '@/features/live/LiveContext'
 import { api, type RoleActivity, type Task } from '@/lib/api'
 import { eventText } from '@/lib/events'
+import { FlowEdge } from './FlowEdge'
 import { buildGraph, layout, NODE_H, NODE_W, type CardData } from './layout'
-import { messageEdges } from './messages'
+import { CONVO_MS, messageEdges, pairKey, type Convo } from './messages'
+import { useCountTween, useOrgEntrance, useSparkPlayer } from './motion'
+import { resolveSparks } from './sparks'
 import { FounderNode, RoleCardBody, RoleNode, type CardInfo } from './RoleCard'
 import { RoleDrawer } from './RoleDrawer'
+import { RoleIcon } from './roleIcon'
+import { stateOf } from './roleState'
 
 const nodeTypes = { role: RoleNode, founder: FounderNode }
+const edgeTypes = { flow: FlowEdge }
 
+/** The live feed under the chart: the newest events, the latest sliding in from the left. */
 function Ticker({ events }: { events: ReturnType<typeof useLive>['ticker'] }) {
-  const recent = events.slice(-3).reverse()
+  const recent = events.slice(-4).reverse()
+  const ref = useRef<HTMLDivElement>(null)
+  const newest = recent[0]?.seq
+  useGSAP(
+    () => {
+      if (newest === undefined) return
+      const mm = gsap.matchMedia()
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        const first = ref.current?.querySelector('.feed-item')
+        if (first) gsap.from(first, { x: -24, autoAlpha: 0, duration: 0.45, ease: 'power3.out' })
+      })
+      return () => mm.revert()
+    },
+    { scope: ref, dependencies: [newest] },
+  )
   return (
-    <div role="log" aria-label="Activity" aria-live="polite" aria-relevant="additions" className="flex h-10 items-center gap-4 overflow-hidden border-t px-4 text-xs text-muted-foreground max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:bg-background">
-      {recent.length === 0 ? <span>No activity yet. Assign a task to the CEO to see it here.</span> : recent.map((e) => (
-        <span key={e.seq} className="truncate">{eventText(e)}</span>
-      ))}
+    <div
+      ref={ref}
+      role="log"
+      aria-label="Activity"
+      aria-live="polite"
+      aria-relevant="additions"
+      className="flex h-11 items-center gap-2 overflow-hidden border-t bg-card/60 px-4 text-xs text-muted-foreground backdrop-blur max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:bg-background"
+    >
+      <span className="org-live-dot shrink-0" aria-hidden />
+      <span className="shrink-0 font-medium text-foreground">Live</span>
+      {recent.length === 0 ? (
+        <span className="truncate">No activity yet. Assign a task to the CEO to see it here.</span>
+      ) : (
+        recent.map((e, i) => {
+          return (
+            <span key={e.seq} className={`feed-item flex min-w-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 ${i === 0 ? 'text-foreground' : 'max-lg:hidden'}`}>
+              <RoleIcon slug={e.actor} className="size-3.5 shrink-0" />
+              <span className="truncate">{eventText(e)}</span>
+            </span>
+          )
+        })
+      )}
+    </div>
+  )
+}
+
+/** "3 working · 1 waiting · 7 idle", each count tweening when it changes. */
+function Count({ n, label, status }: { n: number; label: string; status: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useCountTween(ref, n)
+  return (
+    <span className={`org-pill org-pill-${status}`}>
+      <span aria-hidden className="org-pill-dot" />
+      <span ref={ref} className="inline-block tabular-nums font-semibold">{n}</span> {label}
+    </span>
+  )
+}
+
+function Legend() {
+  const item = (cls: string, text: string) => (
+    <span className="flex items-center gap-1.5">
+      <span aria-hidden className={`org-legend ${cls}`} />
+      {text}
+    </span>
+  )
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+      {item('org-legend-request', 'Request (moving dot)')}
+      {item('org-legend-message', 'Message')}
+      {item('org-legend-handoff', 'Task handoff')}
+      {item('org-legend-escalation', 'Escalation')}
     </div>
   )
 }
@@ -38,6 +108,47 @@ export function cardInfo(activity: RoleActivity[] | undefined, tasks: Task[] | u
     if (!cur.task) out.set(t.assignee, { ...cur, task: t })
   }
   return out
+}
+
+/** Conversations seen on the chart: each message or escalation (not a task handoff) opens or
+ *  refreshes its pair's bubble; a bubble leaves CONVO_MS after the pair's last message unless open. */
+function useConvos(pulses: ReturnType<typeof useLive>['pulses']) {
+  const [convos, setConvos] = useState<Convo[]>([])
+  const [openKey, setOpen] = useState<string | null>(null)
+  const seen = useRef(new Set<string>())
+  const openRef = useRef<string | null>(null)
+  useEffect(() => {
+    const fresh = pulses.filter((p) => !p.handoff && !seen.current.has(`${p.from}>${p.to}@${p.until}`))
+    if (!fresh.length) return
+    for (const p of fresh) seen.current.add(`${p.from}>${p.to}@${p.until}`)
+    // keep only keys of pulses still live, so the set doesn't grow while the page stays open
+    const live = new Set(pulses.map((p) => `${p.from}>${p.to}@${p.until}`))
+    for (const k of seen.current) if (!live.has(k)) seen.current.delete(k)
+    setConvos((cs) => {
+      const next = new Map(cs.map((c) => [c.key, c]))
+      for (const p of fresh) {
+        const key = pairKey(p.from, p.to)
+        const [a, b] = [p.from, p.to].sort() as [string, string]
+        const prev = next.get(key)
+        next.set(key, { key, a, b, from: p.from, to: p.to, at: Date.now(), escalation: p.escalation || Boolean(prev?.escalation) })
+      }
+      return [...next.values()]
+    })
+  }, [pulses])
+  useEffect(() => {
+    if (!convos.length) return
+    const t = window.setInterval(() => {
+      const cut = Date.now() - CONVO_MS
+      setConvos((cs) => (cs.some((c) => c.at < cut && c.key !== openRef.current) ? cs.filter((c) => c.at >= cut || c.key === openRef.current) : cs))
+    }, 5_000)
+    return () => window.clearInterval(t)
+  }, [convos.length])
+  const setOpenKey = useCallback((k: string | null) => {
+    openRef.current = k
+    setOpen(k)
+    if (k === null) setConvos((cs) => cs.map((c) => ({ ...c, at: Math.max(c.at, Date.now() - CONVO_MS + 10_000) }))) // a just-closed bubble lingers briefly
+  }, [])
+  return { convos, openKey, setOpenKey }
 }
 
 /** A clock that ticks each second only while something is running (elapsed times move). */
@@ -63,7 +174,15 @@ export function OrgPage() {
   }, [activity.data, tasks.data, now])
   const [selected, setSelected] = useState<string | null>(null)
   const [laidOut, setLaidOut] = useState<Node<CardData>[]>([])
-  const { ticker, pulses } = useLive()
+  const { ticker, pulses, sparks } = useLive()
+  const chartRef = useRef<HTMLDivElement>(null)
+  const [flowReady, setFlowReady] = useState(false)
+  useOrgEntrance(chartRef, flowReady && laidOut.length > 0)
+  const resolved = useMemo(() => {
+    const assignee = new Map((tasks.data ?? []).map((t) => [t.id, t.assignee]))
+    return resolveSparks(sparks, (id) => assignee.get(id))
+  }, [sparks, tasks.data])
+  useSparkPlayer(chartRef, resolved)
   const graph = useMemo(() => buildGraph(roles.data ?? []), [roles.data])
   useEffect(() => {
     if (!roles.data?.length) return
@@ -91,8 +210,23 @@ export function OrgPage() {
     return { w: Math.max(...xs) - Math.min(...xs) + NODE_W, h: Math.max(...ys) - Math.min(...ys) + NODE_H }
   }, [laidOut])
 
-  const edges = useMemo(() => messageEdges(graph.edges, pulses), [graph.edges, pulses])
+  const { convos, openKey, setOpenKey } = useConvos(pulses)
+  const convoViews = useMemo(
+    () => convos.map((c) => ({ ...c, open: c.key === openKey, onToggle: setOpenKey })),
+    [convos, openKey, setOpenKey],
+  )
+  const edges = useMemo(() => messageEdges(graph.edges, pulses, convoViews), [graph.edges, pulses, convoViews])
   const escalating = new Set(pulses.filter((p) => p.escalation).map((p) => p.from))
+  const counts = useMemo(() => {
+    const c = { working: 0, waiting: 0, idle: 0 }
+    for (const r of roles.data ?? []) {
+      const st = stateOf(r, info.get(r.slug)?.activity).status
+      if (st === 'working') c.working++
+      else if (st === 'waiting' || st === 'blocked' || st === 'founder') c.waiting++
+      else c.idle++
+    }
+    return c
+  }, [roles.data, info])
 
   if (roles.isPending) return <Skeleton className="m-4 h-64" />
   if (roles.isError)
@@ -150,14 +284,23 @@ export function OrgPage() {
       </ul>
       </div>
       <div className="hidden h-[calc(100%-2.5rem)] flex-col md:flex">
-        <div className="flex items-baseline justify-between px-5 pt-5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 pt-5">
           <h1 className="text-page">Org chart</h1>
-          <p className="text-xs text-muted-foreground">Select a role for its card, route and usage.</p>
+          <div className="flex items-center gap-1.5" aria-label="Role states">
+            <Count n={counts.working} label="working" status="working" />
+            <Count n={counts.waiting} label="waiting" status="waiting" />
+            <Count n={counts.idle} label="idle" status="idle" />
+          </div>
+          <div className="ml-auto flex flex-col items-end gap-1">
+            <Legend />
+            <p className="text-[11px] text-muted-foreground">Select a role for its card, route and usage.</p>
+          </div>
         </div>
         {loadNote && <div className="px-5 pt-2">{loadNote}</div>}
         {bounds && (
           <div
-            className="mx-auto max-h-full min-h-0 w-full max-w-6xl"
+            ref={chartRef}
+            className="org-canvas mx-auto max-h-full min-h-0 w-full max-w-6xl"
             style={{ aspectRatio: `${bounds.w + 96} / ${bounds.h + 96}` }}
             data-testid="org-chart"
           >
@@ -166,6 +309,8 @@ export function OrgPage() {
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              onInit={() => setFlowReady(true)}
               fitView
               fitViewOptions={{ padding: 0.08, maxZoom: 1.1 }}
               nodesDraggable={false}
@@ -173,7 +318,7 @@ export function OrgPage() {
               minZoom={0.3}
               proOptions={{ hideAttribution: true }}
             >
-              <Background gap={24} size={1} color="var(--border)" />
+              <Background gap={22} size={1.2} color="var(--org-grid)" />
               <Controls showInteractive={false} />
               {laidOut.length > 12 && (
                 <MiniMap

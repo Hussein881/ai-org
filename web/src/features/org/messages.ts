@@ -1,13 +1,32 @@
 import type { Edge } from '@xyflow/react'
 
-export type Pulse = { from: string; to: string; escalation: boolean; until: number }
+/** `handoff`: a task created by one role for another (S24); drawn green, between message and escalation. */
+export type Pulse = { from: string; to: string; escalation: boolean; until: number; handoff?: boolean }
 
 export const MESSAGE_MS = 4000
 export const ESCALATION_MS = 8000
 
-/** Dashes flow from sender to recipient; escalations are red, labelled and flash. */
+export type FlowKind = 'message' | 'handoff' | 'escalation'
+/** A conversation between two roles, shown as a chat bubble on their line (S24). */
+export type Convo = { key: string; a: string; b: string; from: string; to: string; at: number; escalation: boolean }
+export type ConvoView = Convo & { open: boolean; onToggle: (key: string | null) => void }
+export type FlowData = { kind?: FlowKind; reverse?: boolean; shape?: 'step' | 'curve'; convo?: ConvoView }
+
+/** A bubble stays this long after the pair's last message (an open one stays until closed). */
+export const CONVO_MS = 90_000
+
+const COLOUR: Record<FlowKind, string> = {
+  message: 'var(--status-working)',
+  handoff: 'var(--status-ok)',
+  escalation: 'var(--status-blocked)',
+}
+const kindOf = (p: Pulse): FlowKind => (p.escalation ? 'escalation' : p.handoff ? 'handoff' : 'message')
+const WORD: Record<FlowKind, string> = { message: 'Message', handoff: 'Task handoff', escalation: 'Escalation' }
+
+/** Glowing dots travel from sender to recipient; escalations are red, labelled and flash. */
 function look(p: Pulse, reverse: boolean): Partial<Edge> {
-  const colour = p.escalation ? 'var(--status-blocked)' : 'var(--status-working)'
+  const kind = kindOf(p)
+  const colour = COLOUR[kind]
   return {
     animated: true,
     className: p.escalation ? 'edge-escalation' : 'edge-message',
@@ -17,19 +36,27 @@ function look(p: Pulse, reverse: boolean): Partial<Edge> {
       labelStyle: { fill: 'var(--foreground)', fontWeight: 600 },
       labelBgStyle: { fill: 'var(--card)', stroke: colour },
     }),
-    ariaLabel: `${p.escalation ? 'Escalation' : 'Message'} from ${p.from} to ${p.to}`,
+    ariaLabel: `${WORD[kind]} from ${p.from} to ${p.to}`,
   }
 }
 
-/** The pulse to show for one link: an escalation wins over a later ordinary message. */
-const shown = (hits: Pulse[]) => hits.findLast((p) => p.escalation) ?? hits.at(-1)
+/** The pulse to show for one link: an escalation wins over a later ordinary message, and a message
+ *  over a handoff (create_task sends the task's message just before its task.created event). */
+const shown = (hits: Pulse[]) => hits.findLast((p) => p.escalation) ?? hits.findLast((p) => !p.handoff) ?? hits.at(-1)
 
-const pairKey = (a: string, b: string) => [a, b].sort().join('|')
+export const pairKey = (a: string, b: string) => [a, b].sort().join('|')
+
+/** Every edge is drawn by the `flow` edge; `data` says whether (and which way) it is live. */
+const flow = (e: Edge, shape: FlowData['shape'], p?: Pulse, reverse = false): Edge => ({
+  ...e,
+  type: 'flow',
+  data: { ...(e.data ?? {}), shape, ...(p && { kind: kindOf(p), reverse }) } satisfies FlowData,
+})
 
 /** Reporting lines, lit up by live messages, plus a temporary edge for each message between
  *  roles that have no reporting line. */
-export function messageEdges(lines: Edge[], pulses: Pulse[]): Edge[] {
-  if (!pulses.length) return lines
+export function messageEdges(lines: Edge[], pulses: Pulse[], convos: ConvoView[] = []): Edge[] {
+  if (!pulses.length && !convos.length) return lines
   const byPair = new Map<string, Pulse[]>()
   for (const p of pulses) byPair.set(pairKey(p.from, p.to), [...(byPair.get(pairKey(p.from, p.to)) ?? []), p])
 
@@ -37,7 +64,7 @@ export function messageEdges(lines: Edge[], pulses: Pulse[]): Edge[] {
     const key = pairKey(e.source, e.target)
     const p = shown(byPair.get(key) ?? [])
     byPair.delete(key)
-    return p ? { ...e, ...look(p, p.from === e.target) } : e
+    return p ? { ...flow(e, 'step', p, p.from === e.target), ...look(p, p.from === e.target) } : e
   })
 
   const known = new Set(lines.flatMap((e) => [e.source, e.target]))
@@ -48,13 +75,35 @@ export function messageEdges(lines: Edge[], pulses: Pulse[]): Edge[] {
     const founder = p.from === 'founder' || p.to === 'founder'
     const source = founder ? 'founder' : p.from
     const target = source === p.from ? p.to : p.from
+    const base: Edge = { id: `msg:${p.from}->${p.to}`, source, target, ...(!founder && { targetHandle: 'msg-in' }) }
+    out.push({ ...flow(base, 'curve', p, source !== p.from), ...look(p, source !== p.from) })
+  }
+  return withConvos(out, convos, known)
+}
+
+/** Hangs each conversation's bubble on the edge between its two roles; a pair with no edge left
+ *  (a peer message whose pulse has ended) gets a quiet curve to hold the bubble. */
+function withConvos(edges: Edge[], convos: ConvoView[], known: Set<string>): Edge[] {
+  if (!convos.length) return edges
+  const byPair = new Map(convos.map((c) => [c.key, c]))
+  const out = edges.map((e) => {
+    const c = byPair.get(pairKey(e.source, e.target))
+    if (!c) return e
+    byPair.delete(c.key)
+    return { ...e, type: 'flow', data: { shape: 'step', ...(e.data ?? {}), convo: c } }
+  })
+  for (const c of byPair.values()) {
+    if (!known.has(c.a) || !known.has(c.b)) continue
+    const founder = c.a === 'founder' || c.b === 'founder'
+    const source = founder ? 'founder' : c.from
+    const target = source === c.a ? c.b : c.a
     out.push({
-      id: `msg:${p.from}->${p.to}`,
+      id: `convo:${c.key}`,
       source,
       target,
-      type: 'default',
+      type: 'flow',
       ...(!founder && { targetHandle: 'msg-in' }),
-      ...look(p, source !== p.from),
+      data: { shape: 'curve', convo: c } satisfies FlowData,
     })
   }
   return out
