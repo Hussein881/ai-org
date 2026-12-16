@@ -34,7 +34,7 @@ export type SkillEntry = components['schemas']['SkillOut']
 export type SystemHealth = components['schemas']['SystemHealth']
 export type FinalReport = components['schemas']['Report']
 export type AutonomyOut = components['schemas']['AutonomyOut']
-export type AutonomyLevel = components['schemas']['Autonomy']['level']
+export type AutonomyLevel = components['schemas']['AutonomyOut']['level']
 export type Budgets = components['schemas']['Budgets']
 export type BudgetsOut = components['schemas']['BudgetsOut']
 export type PromptSummary = components['schemas']['PromptSummary']
@@ -45,7 +45,11 @@ export type ActivityPage = components['schemas']['ActivityPage']
 export type BuildRun = components['schemas']['BuildRunOut']
 export type RunTimeline = components['schemas']['RunOut']
 export type RunSegment = components['schemas']['SegmentOut']
-export type ActivityFilter = { role?: string; task?: string; kind?: string; severity?: string }
+export type Repo = components['schemas']['RepoOut']
+export type RepoIn = components['schemas']['RepoIn']
+export type DeployStatus = components['schemas']['DeployStatus']
+export type RepoResult = components['schemas']['RepoResultOut']
+export type ActivityFilter ={ role?: string; task?: string; kind?: string; severity?: string }
 export type Deliberation = components['schemas']['DeliberationOut']
 export type PlanBody = components['schemas']['PlanBody']
 export type CosEffectiveness = components['schemas']['EffectivenessOut']
@@ -107,8 +111,15 @@ export const api = {
   rolesActivity: () => request<RoleActivity[]>('/api/roles/activity'),
   tasks: () => request<Task[]>('/api/tasks'),
   task: (id: string) => request<TaskDetail>(`/api/tasks/${encodeURIComponent(id)}`),
-  createTask: (title: string, description: string) =>
-    request<Task>('/api/tasks', { method: 'POST', body: JSON.stringify({ title, description, assignee: 'ceo' }) }),
+  createTask: (title: string, description: string, repoId: string | null = null) =>
+    request<Task>('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ title, description, assignee: 'ceo', repo_id: repoId }),
+    }),
+  repos: () => request<Repo[]>('/api/repos'),
+  createRepo: (r: RepoIn) => request<Repo>('/api/repos', { method: 'POST', body: JSON.stringify(r) }),
+  updateRepo: (id: string, r: RepoIn) =>
+    request<Repo>(`/api/repos/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(r) }),
   transition: (id: string, to: string) =>
     request<Task>(`/api/tasks/${encodeURIComponent(id)}/transition`, { method: 'POST', body: JSON.stringify({ to }) }),
   events: () => request<OrgEvent[]>('/api/events?limit=30'),
@@ -143,8 +154,11 @@ export const api = {
   saveNotifySettings: (s: NotifySettings) =>
     request<NotifySettings>('/api/settings/notify', { method: 'PUT', body: JSON.stringify(s) }),
   autonomy: () => request<AutonomyOut>('/api/settings/autonomy'),
-  saveAutonomy: (level: AutonomyLevel) =>
-    request<AutonomyOut>('/api/settings/autonomy', { method: 'PUT', body: JSON.stringify({ level }) }),
+  saveAutonomy: (level: AutonomyLevel, autoDeploy: boolean) =>
+    request<AutonomyOut>('/api/settings/autonomy', {
+      method: 'PUT',
+      body: JSON.stringify({ level, auto_deploy: autoDeploy }),
+    }),
   budgets: () => request<BudgetsOut>('/api/settings/budgets'),
   saveBudgets: (b: Budgets) => request<BudgetsOut>('/api/settings/budgets', { method: 'PUT', body: JSON.stringify(b) }),
   prompts: () => request<PromptSummary[]>('/api/prompts'),

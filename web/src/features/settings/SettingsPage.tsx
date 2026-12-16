@@ -15,6 +15,7 @@ import { api, type Constitution, type NotifySettings } from '@/lib/api'
 import { AutonomyTab } from './AutonomyTab'
 import { BudgetsTab } from './BudgetsTab'
 import { PromptsTab } from './PromptsTab'
+import { ReposTab } from './ReposTab'
 
 const MAX_TOKENS = 4000
 
@@ -238,7 +239,7 @@ function GeneralTab() {
   )
 }
 
-const TABS = ['general', 'autonomy', 'budgets', 'prompts'] as const
+const TABS = ['general', 'autonomy', 'budgets', 'prompts', 'repositories'] as const
 type Tab = (typeof TABS)[number]
 
 /** The open tab lives in the URL hash (#autonomy), so a link or a reload keeps it. */
@@ -269,6 +270,7 @@ export function SettingsPage() {
             <TabsTrigger value="autonomy">Autonomy</TabsTrigger>
             <TabsTrigger value="budgets">Budgets</TabsTrigger>
             <TabsTrigger value="prompts">Prompts</TabsTrigger>
+            <TabsTrigger value="repositories">Repositories</TabsTrigger>
           </TabsList>
           <TabsContent value="general" className="pt-3">
             <GeneralTab />
@@ -281,6 +283,9 @@ export function SettingsPage() {
           </TabsContent>
           <TabsContent value="prompts" className="pt-3">
             <PromptsTab />
+          </TabsContent>
+          <TabsContent value="repositories" className="pt-3">
+            <ReposTab />
           </TabsContent>
         </Tabs>
       </div>

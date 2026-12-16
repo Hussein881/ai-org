@@ -27,19 +27,30 @@ const budgets = {
 }
 
 describe('AutonomyTab', () => {
-  it('shows the level and the hard floor, and saves a new level', async () => {
-    vi.spyOn(api, 'autonomy').mockResolvedValue({ level: 'headless', levels: ['headless', 'risk_gated', 'approve_all'], hard_floor: floor })
+  const levels = ['headless', 'risk_gated', 'approve_all']
+  it('shows the level and the hard floor, and saves a new level with auto-deploy kept', async () => {
+    vi.spyOn(api, 'autonomy').mockResolvedValue({ level: 'headless', auto_deploy: true, levels, hard_floor: floor })
     const save = vi
       .spyOn(api, 'saveAutonomy')
-      .mockResolvedValue({ level: 'risk_gated', levels: ['headless', 'risk_gated', 'approve_all'], hard_floor: floor })
+      .mockResolvedValue({ level: 'risk_gated', auto_deploy: true, levels, hard_floor: floor })
     wrap(<AutonomyTab />)
     expect(await screen.findByRole('radio', { name: /Headless/ })).toBeChecked()
     expect(screen.getByText('Reading secrets')).toBeInTheDocument()
-    const button = screen.getByRole('button', { name: 'Save' })
-    expect(button).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /Deploy ai-org by itself/ })).toBeChecked()
     await userEvent.click(screen.getByRole('radio', { name: /Risk gated/ }))
-    await userEvent.click(button)
-    expect(save).toHaveBeenCalledWith('risk_gated')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(save).toHaveBeenCalledWith('risk_gated', true)
+  })
+
+  it('turns auto-deploy off', async () => {
+    vi.spyOn(api, 'autonomy').mockResolvedValue({ level: 'headless', auto_deploy: true, levels, hard_floor: floor })
+    const save = vi
+      .spyOn(api, 'saveAutonomy')
+      .mockResolvedValue({ level: 'headless', auto_deploy: false, levels, hard_floor: floor })
+    wrap(<AutonomyTab />)
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Deploy ai-org by itself/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(save).toHaveBeenCalledWith('headless', false)
   })
 })
 
