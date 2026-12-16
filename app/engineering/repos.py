@@ -24,7 +24,7 @@ _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _SCP = re.compile(r"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._/~-]+$")
 # directories every sandbox mounts read-only (sandbox.argv): a key there would be readable inside
 _SANDBOX_VISIBLE = ("/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/proc", "/dev")
-_HOME_VISIBLE = (".claude", ".claude.json", ".local/bin", ".local/share/claude")
+_HOME_VISIBLE = (".claude", ".claude.json", ".local/bin", ".local/share/claude", ".local/share/uv")
 
 
 class RepoError(ValueError):
@@ -118,7 +118,8 @@ def remote_kind(url: str) -> str:
 def check_key_location(path: str, workspaces_dir: str) -> Path:
     """Rules on the path's text alone (the API runs in a container that cannot see host files;
     the worker runs `check_key_path` at every use): absolute, no '..', not where a sandbox can
-    see it. Stricter than the file check: any `.claude*` or `.local/bin|share/claude` part."""
+    see it. Stricter than the file check: any `.claude*` or `.local/bin|share/claude|share/uv`
+    part."""
     if len(path) > 500 or any(c in path for c in "\0\n\r"):
         raise RepoError("deploy key path is not allowed")
     p = Path(path)
@@ -129,7 +130,7 @@ def check_key_location(path: str, workspaces_dir: str) -> Path:
         raise RepoError("deploy key must not live under the workspaces directory")
     text = p.as_posix() + "/"
     seen = any(part in (".claude", ".claude.json") for part in p.parts) or any(
-        s in text for s in ("/.local/bin/", "/.local/share/claude/")
+        s in text for s in ("/.local/bin/", "/.local/share/claude/", "/.local/share/uv/")
     )
     if seen or any(p == Path(t) or Path(t) in p.parents for t in _SANDBOX_VISIBLE):
         raise RepoError("deploy key must not live where a sandbox can see it")

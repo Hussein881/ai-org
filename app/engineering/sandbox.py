@@ -52,6 +52,11 @@ _CLAUDE_HIDDEN_DIRS = (
     "backups",
 )
 _CLAUDE_HIDDEN_FILES = ("history.jsonl",)
+# S21: the toolchain a registered repository's install/lint/test commands use (uv and the Python
+# builds it manages; a uv venv links to them by absolute path), bound read-only at the host path
+# in every sandbox. Binaries only: no uv config, cache or credentials.
+_TOOLCHAIN = (".local/bin/uv", ".local/bin/uvx", ".local/share/uv/python")
+IN_SANDBOX_ENV = "AIORG_IN_SANDBOX"
 _MAX_OUTPUT = 5_000_000
 # Resource caps (a fork bomb or memory hog in the coder's tests must not take the host down).
 # The process cap counts only this sandbox's processes (its own user namespace). The memory cap
@@ -72,6 +77,10 @@ class SandboxUnavailable(ProviderError):
 
 
 def available(network: bool = False) -> bool:
+    """False inside a sandbox (S21: a repo's own tests run there and cannot nest one; tests
+    that need it skip instead of failing)."""
+    if os.environ.get(IN_SANDBOX_ENV) == "1":
+        return False
     tools = os.access(BWRAP, os.X_OK) and os.access(PRLIMIT, os.X_OK)
     return tools and (not network or shutil.which(SLIRP) is not None)
 
@@ -211,6 +220,8 @@ def argv(
         a += ["--size", str(TMPFS_BYTES), "--tmpfs", str(home)]
     if claude_runtime:
         a += _claude_runtime(home, sessions)
+    for t in _TOOLCHAIN:
+        a += ["--ro-bind-try", str(home / t), str(home / t)]
     a += ["--bind" if writable else "--ro-bind", str(wd), str(wd)]
     a += extra + setenv
     a += [
@@ -222,6 +233,15 @@ def argv(
         "--setenv",
         "TMPDIR",
         SANDBOX_TMP,
+        "--setenv",
+        "PATH",
+        f"{home}/.local/bin:/usr/local/bin:/usr/bin:/bin",
+        "--setenv",
+        "UV_PYTHON_DOWNLOADS",
+        "never",
+        "--setenv",
+        IN_SANDBOX_ENV,
+        "1",
         "--setenv",
         "PYTHONDONTWRITEBYTECODE",
         "1",

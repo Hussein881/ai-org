@@ -204,13 +204,40 @@ def test_git_is_limited_to_safe_transports_and_the_repos_own_key(tmp_path, s):
 
 def test_a_key_where_the_coders_cli_runtime_is_bound_is_refused(tmp_path, s, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    for rel in (".claude/k", ".local/bin/k", ".local/share/claude/k"):
+    for rel in (".claude/k", ".local/bin/k", ".local/share/claude/k", ".local/share/uv/python/k"):
         key = tmp_path / "home" / rel
         key.parent.mkdir(parents=True, exist_ok=True)
         key.write_text("x")
         key.chmod(0o600)
         with pytest.raises(RepoError, match="sandbox can see"):
             repos.check_key_path(str(key), s.workspaces_dir)
+
+
+def test_a_key_location_under_the_uv_toolchain_is_refused(s):
+    with pytest.raises(RepoError, match="sandbox can see"):
+        repos.check_key_location("/home/x/.local/share/uv/python/k", s.workspaces_dir)
+
+
+def test_sandboxes_get_the_uv_toolchain_read_only_and_cannot_nest(tmp_path, monkeypatch):
+    a = sandbox.argv(tmp_path, ["true"], network=False, home=Path("/home/h"))
+    for rel in (".local/bin/uv", ".local/share/uv/python"):
+        i = a.index(f"/home/h/{rel}")
+        assert a[i - 1] == "--ro-bind-try" and a[i + 1] == f"/home/h/{rel}"
+    assert "/home/h/.local/share/uv" not in a  # no uv config, cache or credentials
+    i = a.index("PATH")
+    assert a[i - 1] == "--setenv" and a[i + 1].startswith("/home/h/.local/bin:")
+    assert a[a.index(sandbox.IN_SANDBOX_ENV) + 1] == "1"
+    monkeypatch.setenv(sandbox.IN_SANDBOX_ENV, "1")
+    assert not sandbox.available() and not sandbox.available(network=True)
+
+
+@pytest.mark.skipif(not (Path.home() / ".local/bin/uv").exists(), reason="uv not installed")
+def test_uv_runs_in_the_offline_sandbox_and_cannot_write_its_python(tmp_path):
+    py = Path.home() / ".local/share/uv/python"
+    cmd = f"uv --version && touch {py}/x 2>/dev/null || echo READONLY; echo NEST=$AIORG_IN_SANDBOX"
+    code, out, _ = sandbox.run(tmp_path, ["/bin/sh", "-c", cmd], timeout_s=30)
+    assert code == 0 and out.startswith(b"uv ") and b"NEST=1" in out, out
+    assert b"READONLY" in out or not py.exists()
 
 
 def test_the_install_step_keeps_a_memory_cap(tmp_path):
@@ -334,6 +361,35 @@ def test_install_step_reaches_an_allowed_host_through_the_proxy(tmp_path, echo_s
     }
     out = _probe(tmp_path, f"index.test:{echo_server}", kw)
     assert "STATUS HTTP/1.1 200" in out and "ECHO ping" in out, out
+
+
+def test_proxy_tries_each_vetted_address_when_the_first_is_unreachable(tmp_path, echo_server):
+    """A host without an IPv6 route lists AAAA answers first: IPv4 is tried first, and an address
+    that refuses (127.0.0.2: nothing listens there) falls through to the next vetted one.
+    Every address is still vetted (no unvetted fallback)."""
+    tried = []
+
+    async def v6_first(host, port):
+        return ["::1", "10.9.9.9", "127.0.0.2", "127.0.0.1"]
+
+    def ok(a):
+        tried.append(a)
+        return a != "10.9.9.9"  # a refused address is never connected to
+
+    kw = {
+        "hosts": frozenset({"index.test"}),
+        "ports": frozenset({echo_server}),
+        "resolve": v6_first,
+        "address_ok": ok,
+    }
+    out = _probe(tmp_path, f"index.test:{echo_server}", kw)  # echo listens on IPv4 only
+    assert "STATUS HTTP/1.1 200" in out and "ECHO ping" in out, out
+    assert set(tried) == {"::1", "10.9.9.9", "127.0.0.2", "127.0.0.1"}
+
+
+def test_install_step_caps_parallel_downloads_below_the_proxy_limit():
+    assert int(egress.PROXY_ENV["UV_CONCURRENT_DOWNLOADS"]) < egress.MAX_CONNECTIONS
+    assert int(egress.PROXY_ENV["npm_config_maxsockets"]) < egress.MAX_CONNECTIONS
 
 
 def test_install_step_proxy_refuses_other_hosts_ports_and_private_addresses(tmp_path):

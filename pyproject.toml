@@ -51,3 +51,4 @@ strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["live: real providers and network; skipped unless selected with -m live"]

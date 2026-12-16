@@ -46,6 +46,9 @@ PROXY_ENV = {
     "npm_config_proxy": PROXY_URL,
     "npm_config_https_proxy": PROXY_URL,
     "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+    # stay below MAX_CONNECTIONS: a refused (503) tunnel fails the whole install
+    "UV_CONCURRENT_DOWNLOADS": "8",
+    "npm_config_maxsockets": "8",
 }
 
 Resolver = Callable[[str, int], Awaitable[list[str]]]
@@ -157,15 +160,28 @@ class Proxy:
                 await self._deny(writer, "403 No public address", target)
                 return
             try:
-                up_r, up_w = await asyncio.wait_for(
-                    asyncio.open_connection(addrs[0], port), CONNECT_TIMEOUT_S
-                )
+                up_r, up_w = await asyncio.wait_for(_connect_any(addrs, port), CONNECT_TIMEOUT_S)
             except (OSError, TimeoutError):
                 await self._deny(writer, "502 Unreachable", target)
                 return
             writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
             await writer.drain()
             await asyncio.gather(_pipe(reader, up_w), _pipe(up_r, writer))
+
+
+async def _connect_any(
+    addrs: list[str], port: int
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Connect to the first vetted address that answers, IPv4 first (a host often has no IPv6
+    route while DNS lists AAAA answers first). Only addresses from `addrs` are ever tried."""
+    ordered = sorted(addrs, key=lambda a: ":" in a)
+    last: OSError = OSError("no address")
+    for addr in ordered:
+        try:
+            return await asyncio.open_connection(addr, port)
+        except OSError as e:
+            last = e
+    raise last
 
 
 async def _pipe(src: asyncio.StreamReader, dst: asyncio.StreamWriter) -> None:
