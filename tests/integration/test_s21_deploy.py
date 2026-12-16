@@ -379,3 +379,12 @@ def test_autonomy_api_keeps_auto_deploy_unless_sent_and_health_shows_the_deploy(
     d = c.get("/api/system/health").json()["deploy"]
     assert d["state"] == "failed" and d["last_state"] == "failed"
     assert "rehearsal failed" in d["last_note"] and d["last_finished_at"]
+    assert d["held"] is True  # new deploys wait for the founder's save
+    c.put("/api/settings/autonomy", json={"level": "headless"}, headers=h)
+    assert c.get("/api/system/health").json()["deploy"]["held"] is False
+    with Session(engine()) as db:  # an odd stored finish time never breaks the page
+        cur = deploy.load(db)
+        cur["last"]["finished_at"] = "not a time"
+        db.merge(AppSetting(key=deploy.KEY, value=cur, actor="x"))
+        db.commit()
+    assert c.get("/api/system/health").json()["deploy"]["held"] is False

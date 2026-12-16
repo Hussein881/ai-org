@@ -28,7 +28,18 @@ const budgets = {
 
 describe('AutonomyTab', () => {
   const levels = ['headless', 'risk_gated', 'approve_all']
+  const health = (held: boolean) =>
+    vi.spyOn(api, 'systemHealth').mockResolvedValue({
+      snapshot: null,
+      worker_alive: true,
+      heartbeat_at: null,
+      last_backup: null,
+      last_restore_test: null,
+      alerts: [],
+      deploy: held ? { state: 'requested', last_state: 'rolled_back', held: true } : null,
+    })
   it('shows the level and the hard floor, and saves a new level with auto-deploy kept', async () => {
+    health(false)
     vi.spyOn(api, 'autonomy').mockResolvedValue({ level: 'headless', auto_deploy: true, levels, hard_floor: floor })
     const save = vi
       .spyOn(api, 'saveAutonomy')
@@ -37,12 +48,27 @@ describe('AutonomyTab', () => {
     expect(await screen.findByRole('radio', { name: /Headless/ })).toBeChecked()
     expect(screen.getByText('Reading secrets')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /Deploy ai-org by itself/ })).toBeChecked()
+    const button = screen.getByRole('button', { name: 'Save' })
+    expect(button).toBeDisabled()
     await userEvent.click(screen.getByRole('radio', { name: /Risk gated/ }))
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await userEvent.click(button)
     expect(save).toHaveBeenCalledWith('risk_gated', true)
   })
 
+  it('offers the save that releases a held deploy, with nothing changed', async () => {
+    health(true)
+    vi.spyOn(api, 'autonomy').mockResolvedValue({ level: 'headless', auto_deploy: true, levels, hard_floor: floor })
+    const save = vi
+      .spyOn(api, 'saveAutonomy')
+      .mockResolvedValue({ level: 'headless', auto_deploy: true, levels, hard_floor: floor })
+    wrap(<AutonomyTab />)
+    expect(await screen.findByText(/new deploys wait/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(save).toHaveBeenCalledWith('headless', true)
+  })
+
   it('turns auto-deploy off', async () => {
+    health(false)
     vi.spyOn(api, 'autonomy').mockResolvedValue({ level: 'headless', auto_deploy: true, levels, hard_floor: floor })
     const save = vi
       .spyOn(api, 'saveAutonomy')

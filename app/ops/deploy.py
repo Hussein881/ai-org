@@ -145,8 +145,9 @@ def request(db: Session, task_id: str, commit: str) -> None:
     db.add(Event(kind="deploy.requested", actor=ACTOR, payload=payload))
 
 
-def _held(db: Session, cur: dict[str, Any]) -> bool:
-    """After a failed or rolled-back deploy, wait until the founder saves Settings > Autonomy."""
+def held(db: Session, cur: dict[str, Any]) -> bool:
+    """After a failed or rolled-back deploy, wait until the founder saves Settings > Autonomy.
+    (Also read by the Health API so the Autonomy page can offer the save that releases it.)"""
     last = cur.get("last")
     if not isinstance(last, dict) or last.get("state") not in HOLDING:
         return False
@@ -218,7 +219,7 @@ def tick(
     if not org_settings.autonomy(db).auto_deploy:
         _wait(db, cur, "auto-deploy is off in Settings > Autonomy")
         return None
-    if _held(db, cur):
+    if held(db, cur):
         _wait(db, cur, "held after the last deploy failed: save Settings > Autonomy to resume")
         return None
     if control.get(db).stopped:

@@ -102,6 +102,8 @@ class DeployStatus(BaseModel):
     last_note: str | None = None
     last_commit: str | None = None
     last_finished_at: datetime | None = None
+    # new deploys wait for the founder to save Settings > Autonomy (after failed / rolled back)
+    held: bool = False
 
 
 class SystemHealth(BaseModel):
@@ -219,5 +221,16 @@ def system_health(db: Session = Depends(get_db)) -> SystemHealth:
             OpsAlert(id=a.id, title=a.title, body=a.body, created_at=a.created_at)
             for a in open_alerts
         ],
-        deploy=_deploy(deploy.load(db)),
+        deploy=_deploy_status(db),
     )
+
+
+def _deploy_status(db: Session) -> DeployStatus | None:
+    raw = deploy.load(db)
+    out = _deploy(raw)
+    if out is not None and raw is not None:
+        try:
+            out.held = deploy.held(db, raw)
+        except (TypeError, ValueError):  # an odd stored finish time: show what we can
+            out.held = False
+    return out

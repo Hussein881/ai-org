@@ -37,9 +37,15 @@ function AutonomyForm({ current }: { current: AutonomyOut }) {
   const qc = useQueryClient()
   const [level, setLevel] = useState<AutonomyLevel>(current.level)
   const [autoDeploy, setAutoDeploy] = useState(current.auto_deploy)
+  // after a failed or rolled-back deploy, new deploys wait until this page is saved (D-055)
+  const health = useQuery({ queryKey: ['system-health'], queryFn: api.systemHealth })
+  const held = health.data?.deploy?.held ?? false
   const save = useMutation({
     mutationFn: () => api.saveAutonomy(level, autoDeploy),
-    onSuccess: (v) => qc.setQueryData(['settings', 'autonomy'], v),
+    onSuccess: (v) => {
+      qc.setQueryData(['settings', 'autonomy'], v)
+      void qc.invalidateQueries({ queryKey: ['system-health'] })
+    },
   })
   const dirty = level !== current.level || autoDeploy !== current.auto_deploy
   return (
@@ -87,12 +93,20 @@ function AutonomyForm({ current }: { current: AutonomyOut }) {
             <span className="block font-medium">Deploy ai-org by itself after a merge</span>
             <span className="block text-sm text-muted-foreground">
               Only when no task is running: backup, rehearsal, deploy, health check, and an automatic rollback if the
-              check fails. Saving here also releases a deploy held after a failure. The result shows on Health.
+              check fails. The result shows on System health.
             </span>
           </Label>
         </div>
+        {held && (
+          <Alert className="mt-3">
+            <AlertDescription>
+              The last deploy failed or was rolled back, so new deploys wait. Check System health, then save this page to
+              let them run again.
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={save.isPending}>
+          <Button type="submit" disabled={(!dirty && !held) || save.isPending}>
             {save.isPending ? 'Saving…' : 'Save'}
           </Button>
           <span role="status" className="text-sm text-muted-foreground">

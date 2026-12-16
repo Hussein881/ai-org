@@ -1707,6 +1707,11 @@ export interface components {
         DeployStatus: {
             /** Commit */
             commit?: string | null;
+            /**
+             * Held
+             * @default false
+             */
+            held: boolean;
             /** Last Commit */
             last_commit?: string | null;
             /** Last Finished At */

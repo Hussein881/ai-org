@@ -93,6 +93,7 @@ describe('DeployCard', () => {
           last_note: 'health check failed; rolled back',
           last_commit: '1234567890abcdef',
           last_finished_at: '2026-12-16T10:00:00Z',
+          held: false,
         }}
       />,
     )
