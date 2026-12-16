@@ -59,7 +59,11 @@ def test_live_coder_and_qa_merge_a_change_on_a_throwaway_repo(eng, remote):  # n
         if req.workspace is None:
             return canned(req)
         fake.calls.append(req)
-        return real.call(req)
+        resp = real.call(req)
+        answered.append(("code" if req.workspace.writable else "qa", resp.output_tokens))
+        return resp
+
+    answered: list[tuple[str, int | None]] = []
 
     fake.call = call
     eid = founder_request(
@@ -84,6 +88,9 @@ def test_live_coder_and_qa_merge_a_change_on_a_throwaway_repo(eng, remote):  # n
     assert "def slugify" in g(remote, "show", f"{merged}:toy/slug.py")
     assert "private.txt" not in g(remote, "ls-tree", "-r", "--name-only", merged)
     assert rows(AuditLog, AuditLog.task_id == code.id, AuditLog.action == "repo.merged")
+    kinds = [k for k, _ in answered]
+    assert "code" in kinds and "qa" in kinds and all(t for _, t in answered), answered
+    print("LIVE calls (kind, output tokens):", answered)
 
 
 def test_live_ai_org_seeded_commands_run_in_the_sandbox(eng):  # noqa: F811
