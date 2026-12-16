@@ -38,6 +38,8 @@ ENV
     echo $! > "$D/worker.pid"
     # the fake provider has a 5h call limit: start each run with an empty ledger
     docker exec aiorg-e2e-postgres-1 psql -U aiorg -d aiorg -qc "delete from model_usage; delete from provider_quota;"
+    # the e2e database outlives runs: 100+ unread alerts would trip an a11y rule on the bell (post-implementation-checks)
+    docker exec aiorg-e2e-postgres-1 psql -U aiorg -d aiorg -qc "update alerts set read_at = now() where read_at is null;"
     # S17: the specs written before S17 walk the Board + founder path (autonomy approve_all); the
     # S17 spec switches levels itself and puts this back
     docker exec aiorg-e2e-postgres-1 psql -U aiorg -d aiorg -qc "insert into app_settings (key, value, actor, updated_at) values ('autonomy', '{\"level\": \"approve_all\"}', 'e2e', now()) on conflict (key) do update set value = excluded.value, updated_at = now();"

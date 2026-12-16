@@ -319,7 +319,9 @@ def test_roles_activity_counts_calls_and_latest_event(client):
     assert rows["ceo"]["calls_today"] == 2
     assert rows["ceo"]["last_event_kind"] == "message"
     empty = {"slug": "qa", "calls_today": 0, "last_event_kind": None, "last_event_at": None}
-    assert rows["qa"] == empty
+    # S18 added the live state; an idle role with nothing to show carries the same four values
+    assert {k: rows["qa"][k] for k in empty} == empty
+    assert rows["qa"]["state"] == "idle" and rows["qa"]["substeps"] == []
     assert client.get("/api/roles/ceo").status_code == 200  # /{slug} still routes
 
 

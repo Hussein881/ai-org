@@ -104,6 +104,23 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
   stdout) reads model/tool text in a failed call, so text like "usage limit" in a reply can mark a provider rate-limited. Same class as
   the S16 sign-in fix: use only CLI-authored text.
 
+## S18 accepted lows (D-043, 2026-12-16; Claude reviewer r1 FAIL -> r2 PASS_WITH_NOTES)
+- CLI stream fixtures (`tests/fixtures/cli/*.jsonl`) are written to the documented shape of Claude `stream-json` and Codex `--json`,
+  not recorded from a live CLI (no live calls in the slice). The answer path (`type == "result"`) does not depend on the tool-event
+  shapes, so a mismatch only hides steps. **Check once after the deploy:** run one coder task, then look at Activity for `run.step`
+  lines; if there are none, record a real stream (`claude -p --output-format stream-json --verbose`) and fix `StepTracker`.
+- "Waiting: sandbox" is only set for a ready task whose reason mentions the sandbox. Today an unavailable sandbox fails the task
+  (`_Fail`), so no production path shows that reason yet. Show it (or route that failure to a wait) in S20/S21.
+- Command targets are redacted by `redact.py` plus `_ARG_SECRET` (secret-named flags, `-pSECRET`); a secret passed in another form
+  (a bare positional argument, an env assignment with an unusual name) can still be shown on the founder-only Activity page. The
+  coder sandbox holds no secrets, which bounds this.
+- Org cards show the first sub-step plus a count (fixed card height); the full nested list is on the phone list and the role drawer
+  does not show it yet.
+- PRE-EXISTING (found by S18's Playwright run, not changed): `web/src/features/alerts/AlertBell.tsx` labels the bell "Alerts, N unread"
+  but shows "99+" above 99, so axe `label-content-name-mismatch` (serious) fails every page once the e2e database holds 100 or
+  more unread alerts. Use the same text in the label (`Alerts, 99+ unread`). The e2e database was cleaned (alerts marked read).
+- Flake: `s05b` desktop light hit its 30 s test limit once on a cold start (21 s normally; passes alone and in the rerun).
+
 ## S17 accepted lows (D-043, 2026-12-16; Claude reviewer r1 FAIL -> r2 FAIL -> r3 PASS_WITH_NOTES)
 - Hard-floor over-match: the broad word pairs put some ordinary UI plans on the floor ("Clear the search box ...", "Remove the
   unused data field ...", "Post the form data to the API", "Add an email field to the contact form", "Open the settings page on

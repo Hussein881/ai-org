@@ -263,7 +263,7 @@ Skills: plan K4 · TDD · review K2 K3 · finish K18
 **Acceptance:** governance table test (every level × every risk + each hard-floor item); prompt version pinning test; budget validation tests; Playwright for the three Settings tabs; a headless-mode plan runs with no approval row created.
 **What you'll see:** Settings > Autonomy / Budgets / Prompts; tasks show "auto-approved (headless)".
 
-### S18: Activity page and live agent detail `[ ]`
+### S18: Activity page and live agent detail `[x]`
 Tier **T1** · Model `sonnet` · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S17
 Read: plan §H2; `app/gateway/providers/live.py`, `app/gateway/subproc.py`, `app/workers/echo.py` (`_emit`), `app/api/tasks.py`, `web/src/features/live/*`, `web/src/features/org/*` (code)
 Skills: TDD · react-best-practices · review K2 · finish K18

@@ -4,8 +4,11 @@ import os
 import re
 import subprocess
 import tempfile
-from collections.abc import Sequence
+import threading
+from collections.abc import Callable, Sequence
+from contextlib import suppress
 from pathlib import Path
+from typing import IO
 
 from app.gateway.procs import REGISTRY
 from app.gateway.redact import SECRET_NAME_RE
@@ -37,9 +40,93 @@ def scrubbed_env() -> dict[str, str]:
     return env
 
 
-def run_cli(argv: Sequence[str], stdin: str, timeout_s: float) -> tuple[int, str, str]:
-    """No shell; prompt on stdin (never argv); empty temp cwd; killed on timeout."""
+def _read_lines(stream: IO[str], buf: list[str], on_line: Callable[[str], None] | None) -> None:
+    """Read to EOF; keep at most `_MAX_OUTPUT` characters; hand each line to `on_line`."""
+    kept = 0
+    try:
+        for line in stream:
+            if kept < _MAX_OUTPUT:
+                buf.append(line[: _MAX_OUTPUT - kept])
+                kept += len(line)
+            if on_line is not None:
+                try:
+                    on_line(line)
+                except Exception:  # noqa: BLE001, S110 (a watcher bug must not break the call)
+                    pass
+    except (OSError, ValueError):
+        pass
+
+
+def _feed_text(stream: IO[str], data: str) -> None:
+    try:
+        stream.write(data)
+    except OSError:
+        pass
+    finally:
+        with suppress(OSError):
+            stream.close()
+
+
+def _run_streaming(
+    argv: Sequence[str],
+    stdin: str,
+    timeout_s: float,
+    env: dict[str, str],
+    cwd: str,
+    on_line: Callable[[str], None],
+) -> tuple[int, str, str]:
+    try:
+        proc = REGISTRY.spawn(
+            list(argv),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+            cwd=cwd,
+            shell=False,
+        )
+    except FileNotFoundError:
+        raise ProviderError("binary_missing") from None
+    assert proc.stdin and proc.stdout and proc.stderr  # noqa: S101 (all three are pipes)
+    out: list[str] = []
+    err: list[str] = []
+    threads = [
+        threading.Thread(target=_read_lines, args=(proc.stdout, out, on_line), daemon=True),
+        threading.Thread(target=_read_lines, args=(proc.stderr, err, None), daemon=True),
+        threading.Thread(target=_feed_text, args=(proc.stdin, stdin), daemon=True),
+    ]
+    for t in threads:
+        t.start()
+    try:
+        proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        REGISTRY.terminate([proc], TIMEOUT_KILL_GRACE_S).join()
+        REGISTRY.forget(proc)
+        raise ProviderError("timeout") from None
+    except BaseException:
+        REGISTRY.terminate([proc], 0).join()
+        REGISTRY.forget(proc)
+        raise
+    for t in threads:
+        t.join(TIMEOUT_KILL_GRACE_S)
+    if REGISTRY.forget(proc):
+        raise ProviderError("killed")
+    return proc.returncode, "".join(out), "".join(err)
+
+
+def run_cli(
+    argv: Sequence[str],
+    stdin: str,
+    timeout_s: float,
+    on_line: Callable[[str], None] | None = None,
+) -> tuple[int, str, str]:
+    """No shell; prompt on stdin (never argv); empty temp cwd; killed on timeout. With `on_line`
+    each stdout line is passed on as it arrives (S18: live tool steps)."""
     env = scrubbed_env()
+    if on_line is not None:
+        with tempfile.TemporaryDirectory(prefix="aiorg-cli-") as cwd:
+            return _run_streaming(argv, stdin, timeout_s, env, cwd, on_line)
     with tempfile.TemporaryDirectory(prefix="aiorg-cli-") as cwd:
         try:
             proc = REGISTRY.spawn(

@@ -4,12 +4,14 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 
 from app.gateway.providers.base import Provider
+from app.gateway.steps import StepTracker
 from app.gateway.subproc import env_is_clean, run_cli
 from app.gateway.types import (
     AUTH_FAILED,
@@ -74,6 +76,53 @@ def _precheck() -> None:
 CODER_TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 
 
+def _claude_result(out: str) -> tuple[dict[str, Any] | None, bool]:
+    """The CLI's final answer and whether the output was an event stream. `--output-format
+    stream-json` prints one JSON event per line and ends with `{"type": "result", ...}`, whose
+    fields are what the single JSON object used to carry. A single object (the old format) is
+    accepted too."""
+    try:
+        whole = json.loads(out)
+    except json.JSONDecodeError:
+        whole = None
+    if isinstance(whole, dict) and whole.get("type") != "result" and "type" in whole:
+        whole = None  # a lone event, not an answer
+    if isinstance(whole, dict):
+        return whole, False
+    result: dict[str, Any] | None = None
+    stream = False
+    for line in out.splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(ev, dict) and "type" in ev:
+            stream = True
+            if ev["type"] == "result":
+                result = ev
+    return result, stream
+
+
+class _FinalResult:
+    """A stdout line watcher that keeps the stream's last `{"type": "result"}` event and passes
+    every line on to `inner` (the step tracker)."""
+
+    def __init__(self, inner: Callable[[str], None] | None) -> None:
+        self._inner = inner
+        self.event: dict[str, Any] | None = None
+
+    def __call__(self, line: str) -> None:
+        if '"result"' in line and line.lstrip().startswith("{"):
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                ev = None
+            if isinstance(ev, dict) and ev.get("type") == "result":
+                self.event = ev
+        if self._inner is not None:
+            self._inner(line)
+
+
 class ClaudeCli:
     name = "claude_cli"
     supports_workspace = True  # only the gateway's coder role can ask for it
@@ -83,7 +132,7 @@ class ClaudeCli:
 
     def argv(self, req: ProviderRequest) -> list[str]:
         ws = req.workspace
-        argv = ["claude", "-p", "--model", req.model, "--output-format", "json"]
+        argv = ["claude", "-p", "--model", req.model, "--output-format", "stream-json", "--verbose"]
         if ws is None:
             argv += ["--tools", ""]
         else:
@@ -110,35 +159,49 @@ class ClaudeCli:
 
     def call(self, req: ProviderRequest) -> ProviderResponse:
         _precheck()
-        if req.workspace is None:
-            code, out, err = run_cli(self.argv(req), req.prompt, req.timeout_s)
-        else:
-            from app.engineering import sandbox  # deferred: engineering imports gateway modules
-
-            # sandboxed: own clone only, throwaway CLI config, network without host loopback
-            bcode, bout, berr = sandbox.run(
-                req.workspace.path,
-                self.argv(req),
-                timeout_s=req.timeout_s,
-                network=True,
-                claude_runtime=True,
-                stdin=req.prompt.encode(),
-            )
-            code = bcode
-            out = bout.decode("utf-8", errors="replace")
-            err = berr.decode("utf-8", errors="replace")
-        failed_diag = code != 0 and _LIMIT_TEXT.search(out[:2000] + err[:2000])
+        ws = req.workspace
+        tracker = (
+            StepTracker(req.on_step, workspace=ws.path if ws else None) if req.on_step else None
+        )
+        # The captured stdout is capped, and a long coding session's transcript (every tool result)
+        # can fill it before the final result line arrives. That line is kept here as it streams.
+        final = _FinalResult(tracker.feed_claude if tracker else None)
+        on_line = final
         try:
-            data = json.loads(out)
-        except json.JSONDecodeError:
+            if ws is None:
+                code, out, err = run_cli(self.argv(req), req.prompt, req.timeout_s, on_line)
+            else:
+                from app.engineering import sandbox  # deferred: engineering imports gateway modules
+
+                # sandboxed: own clone only, throwaway CLI config, network without host loopback
+                bcode, bout, berr = sandbox.run(
+                    ws.path,
+                    self.argv(req),
+                    timeout_s=req.timeout_s,
+                    network=True,
+                    claude_runtime=True,
+                    stdin=req.prompt.encode(),
+                    on_line=on_line,
+                )
+                code = bcode
+                out = bout.decode("utf-8", errors="replace")
+                err = berr.decode("utf-8", errors="replace")
+        finally:
+            if tracker is not None:
+                tracker.close()
+        data, stream = _claude_result(out)
+        if final.event is not None:  # the streamed line is complete; `out` may have been cut off
+            data, stream = final.event, True
+        # a stream's early events (init, rate-limit notices) are not an error message
+        diag_src = "" if stream else out[:2000]
+        failed_diag = code != 0 and _LIMIT_TEXT.search(diag_src + err[:2000])
+        if data is None:
             if failed_diag:
-                raise RateLimited(None) from None
+                raise RateLimited(None)
             # plain stdout is the CLI's own message; JSON-shaped text may carry a model reply
             plain = "" if out.lstrip().startswith(("{", "[")) else out
             if code != 0 and _auth_failure(plain, err):
-                raise ProviderError(AUTH_FAILED) from None
-            raise MalformedOutput() from None
-        if not isinstance(data, dict):
+                raise ProviderError(AUTH_FAILED)
             raise MalformedOutput()
         # limit wording only counts in errors: a normal reply may talk about "rate limits"
         if data.get("is_error") or code != 0:
@@ -177,7 +240,14 @@ class CodexCli:
             "--json",
             "-",
         ]
-        code, out, err = run_cli(argv, req.prompt, req.timeout_s)
+        tracker = StepTracker(req.on_step) if req.on_step else None
+        try:
+            code, out, err = run_cli(
+                argv, req.prompt, req.timeout_s, tracker.feed_codex if tracker else None
+            )
+        finally:
+            if tracker is not None:
+                tracker.close()
         if code != 0 and _LIMIT_TEXT.search(err[:2000] + out[:2000]):
             raise RateLimited(None)
         if code != 0 and _auth_failure(err, _codex_error_text(out)):

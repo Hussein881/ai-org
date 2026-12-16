@@ -40,6 +40,12 @@ export type BudgetsOut = components['schemas']['BudgetsOut']
 export type PromptSummary = components['schemas']['PromptSummary']
 export type PromptDetail = components['schemas']['PromptDetail']
 export type PromptVersion = components['schemas']['PromptVersionOut']
+export type ActivityItem = components['schemas']['ActivityItem']
+export type ActivityPage = components['schemas']['ActivityPage']
+export type BuildRun = components['schemas']['BuildRunOut']
+export type RunTimeline = components['schemas']['RunOut']
+export type RunSegment = components['schemas']['SegmentOut']
+export type ActivityFilter = { role?: string; task?: string; kind?: string; severity?: string }
 
 export class ApiError extends Error {
   status: number
@@ -102,6 +108,13 @@ export const api = {
   transition: (id: string, to: string) =>
     request<Task>(`/api/tasks/${encodeURIComponent(id)}/transition`, { method: 'POST', body: JSON.stringify({ to }) }),
   events: () => request<OrgEvent[]>('/api/events?limit=30'),
+  activity: (f: ActivityFilter, before?: number) => {
+    const q = new URLSearchParams({ limit: '50' })
+    for (const [k, v] of Object.entries(f)) if (v) q.set(k, v)
+    if (before) q.set('before', String(before))
+    return request<ActivityPage>(`/api/activity?${q.toString()}`)
+  },
+  buildRuns: () => request<BuildRun[]>('/api/activity/builds'),
   usage: () => request<UsageOut>('/api/usage'),
   adminStatus: () => request<AdminStatus>('/api/admin/status'),
   stop: (reason: string) => request<AdminStatus>('/api/admin/stop', { method: 'POST', body: JSON.stringify({ reason }) }),

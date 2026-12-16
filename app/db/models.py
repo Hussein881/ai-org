@@ -105,7 +105,7 @@ class Event(_Row, Base):
     kind: Mapped[str] = mapped_column(String(64))
     actor: Mapped[str] = mapped_column(String(64))
     task_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -274,6 +274,20 @@ class PromptVersion(_Row, Base):
     sha256: Mapped[str] = mapped_column(String(64))
     source: Mapped[str] = mapped_column(String(16))  # default | founder | reset
     actor: Mapped[str] = mapped_column(String(255))
+
+
+class BuildRun(_Row, Base):
+    """S18: one start..end of a slice in the build runner, read from its log (the runner script is
+    root-installed and cannot write to the database itself)."""
+
+    __tablename__ = "build_runs"
+    __table_args__ = (UniqueConstraint("slice_id", "started_at"),)
+    slice_id: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(16), default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rc: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    outcome: Mapped[str] = mapped_column(String(48), default="running")  # running | the status
 
 
 class ProviderQuota(_Row, Base):

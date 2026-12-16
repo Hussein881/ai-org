@@ -53,6 +53,8 @@ class ProviderRequest:
     timeout_s: float = 120.0
     max_output_tokens: int = 1024
     workspace: Workspace | None = None
+    # S18: called with a `steps.Step` for each tool use as a CLI streams it (from its reader thread)
+    on_step: Callable[[Any], None] | None = None
 
 
 @dataclass(frozen=True)

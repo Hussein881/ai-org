@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Activity */
+        get: operations["activity_api_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity/builds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Builds */
+        get: operations["builds_api_activity_builds_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/dead-letter": {
         parameters: {
             query?: never;
@@ -903,6 +937,48 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActivityItem */
+        ActivityItem: {
+            /** Actor */
+            actor: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Kind */
+            kind: string;
+            /** Link */
+            link: string | null;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Role */
+            role: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Seq */
+            seq: number;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "info" | "warn" | "error";
+            /** Task Id */
+            task_id: string | null;
+            /** Task Title */
+            task_title: string | null;
+        };
+        /** ActivityPage */
+        ActivityPage: {
+            /** Items */
+            items: components["schemas"]["ActivityItem"][];
+            /** Kinds */
+            kinds: string[];
+            /** Next Before */
+            next_before: number | null;
+        };
         /** AdminStatus */
         AdminStatus: {
             /** Dead Letter Count */
@@ -1170,6 +1246,26 @@ export interface components {
             route_options: {
                 [key: string]: string[];
             };
+        };
+        /** BuildRunOut */
+        BuildRunOut: {
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string;
+            /** Model */
+            model: string;
+            /** Outcome */
+            outcome: string;
+            /** Rc */
+            rc: number | null;
+            /** Slice Id */
+            slice_id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
         };
         /** ChatAction */
         ChatAction: {
@@ -1467,6 +1563,8 @@ export interface components {
             payload: {
                 [key: string]: unknown;
             };
+            /** Run Id */
+            run_id?: string | null;
             /** Seq */
             seq: number;
             /** Task Id */
@@ -1932,8 +2030,31 @@ export interface components {
             last_event_at: string | null;
             /** Last Event Kind */
             last_event_kind: string | null;
+            /** Since */
+            since?: string | null;
             /** Slug */
             slug: string;
+            /**
+             * State
+             * @default idle
+             * @enum {string}
+             */
+            state: "idle" | "working" | "waiting";
+            /** Step */
+            step?: string | null;
+            /**
+             * Substeps
+             * @default []
+             */
+            substeps: components["schemas"]["SubStep"][];
+            /** Task Id */
+            task_id?: string | null;
+            /** Task Title */
+            task_title?: string | null;
+            /** Waiting */
+            waiting?: ("quota" | "approval" | "question" | "sandbox" | "retry") | null;
+            /** Waiting Until */
+            waiting_until?: string | null;
         };
         /** RoleDetail */
         RoleDetail: {
@@ -1989,6 +2110,51 @@ export interface components {
             status: string;
             /** Version */
             version: number;
+        };
+        /** RunOut */
+        RunOut: {
+            /** Attempt */
+            attempt: number;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string;
+            /** Segments */
+            segments: components["schemas"]["SegmentOut"][];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * SegmentOut
+         * @description S18: one model call of a run, for the timeline strip.
+         */
+        SegmentOut: {
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Latency Ms */
+            latency_ms: number | null;
+            /** Model */
+            model: string;
+            /** Outcome */
+            outcome: string;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Provider */
+            provider: string;
+            /** Purpose */
+            purpose: string;
+            /** Role */
+            role: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
         };
         /** SessionOut */
         SessionOut: {
@@ -2049,6 +2215,22 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * SubStep
+         * @description A running piece of a role's work (the coder, the tests and QA of a code task).
+         */
+        SubStep: {
+            /** Label */
+            label: string;
+            /** Since */
+            since: string | null;
+            /** Step */
+            step: string | null;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+        };
         /** SystemHealth */
         SystemHealth: {
             /** Alerts */
@@ -2087,6 +2269,11 @@ export interface components {
             plan_approval?: string | null;
             /** Retry At */
             retry_at?: string | null;
+            /**
+             * Runs
+             * @default []
+             */
+            runs: components["schemas"]["RunOut"][];
             /** Status */
             status: string;
             /** Status Reason */
@@ -2179,6 +2366,62 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    activity_api_activity_get: {
+        parameters: {
+            query?: {
+                role?: string | null;
+                task?: string | null;
+                kind?: string | null;
+                severity?: ("info" | "warn" | "error") | null;
+                before?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    builds_api_activity_builds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildRunOut"][];
+                };
+            };
+        };
+    };
     dead_letter_api_admin_dead_letter_get: {
         parameters: {
             query?: never;

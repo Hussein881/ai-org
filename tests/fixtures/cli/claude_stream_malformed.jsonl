@@ -1,0 +1,9 @@
+not json at all
+{"type":"assistant","message":{"role":"assistant","content":"a string, not a list"}}
+{"type":"assistant","message":{"role":"assistant","content":[42,null,{"type":"tool_use"},{"type":"tool_use","id":"toolu_9","name":7,"input":{}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_10","name":"Edit","input":"not an object"}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_unknown","content":"x"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_11","name":"Bash","input":{"command":"sleep 99"}}]}}
+[1,2,3]
+{"type":"item.completed","item":"nope"}
+{"truncated":

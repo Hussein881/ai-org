@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import IO
@@ -263,13 +263,46 @@ def _start_net(pid: int) -> tuple[subprocess.Popen[bytes], int]:
     return slirp, exit_w
 
 
-def _keep(stream: IO[bytes], buf: bytearray, limit: int) -> None:
-    """Read `stream` to EOF, keeping its first `limit` bytes and dropping the rest."""
+# a longer unfinished line is dropped from the live feed (not from `buf`); as large as the whole
+# capture, so a final answer is never lost to this limit
+_MAX_LINE = _MAX_OUTPUT
+
+
+def _keep(
+    stream: IO[bytes],
+    buf: bytearray,
+    limit: int,
+    on_line: Callable[[str], None] | None = None,
+) -> None:
+    """Read `stream` to EOF, keeping its first `limit` bytes and dropping the rest. `on_line`
+    (S18) gets each complete line as soon as it arrives; its errors are ignored."""
     fd = stream.fileno()
+    parts: list[bytes] = []  # the unfinished line, joined only when its end arrives
+    size = 0
+
+    def hand(raw: bytes) -> None:
+        if on_line is not None:
+            with suppress(Exception):
+                on_line(raw.decode("utf-8", errors="replace"))
+
     try:
         while chunk := os.read(fd, 65536):
             if (room := limit - len(buf)) > 0:
                 buf += chunk[:room]
+            if on_line is None:
+                continue
+            if b"\n" not in chunk:
+                parts.append(chunk)
+                size += len(chunk)
+                if size > _MAX_LINE:
+                    parts, size = [], 0
+                continue
+            *lines, rest = b"".join([*parts, chunk]).split(b"\n")
+            for raw in lines:
+                hand(raw)
+            parts, size = ([rest], len(rest)) if rest else ([], 0)
+        if parts:
+            hand(b"".join(parts))
     except OSError:
         pass
     finally:
@@ -290,11 +323,19 @@ class _Capture:
     """The program's output, read as it comes and capped in memory: an untrusted program that
     prints without end can't fill the worker's memory (`communicate` would buffer it all)."""
 
-    def __init__(self, proc: subprocess.Popen[bytes], stdin: bytes, limit: int) -> None:
+    def __init__(
+        self,
+        proc: subprocess.Popen[bytes],
+        stdin: bytes,
+        limit: int,
+        on_line: Callable[[str], None] | None = None,
+    ) -> None:
         assert proc.stdin and proc.stdout and proc.stderr  # noqa: S101 (all three are pipes)
         self.out, self.err = bytearray(), bytearray()
         self._threads = [
-            threading.Thread(target=_keep, args=(proc.stdout, self.out, limit), daemon=True),
+            threading.Thread(
+                target=_keep, args=(proc.stdout, self.out, limit, on_line), daemon=True
+            ),
             threading.Thread(target=_keep, args=(proc.stderr, self.err, limit), daemon=True),
             threading.Thread(target=_feed, args=(proc.stdin, stdin), daemon=True),
         ]
@@ -317,10 +358,12 @@ def run(
     stdin: bytes = b"",
     home: Path | None = None,
     max_output: int = _MAX_OUTPUT,
+    on_line: Callable[[str], None] | None = None,
 ) -> tuple[int, bytes, bytes]:
     """Run `inner` in the sandbox; killed (whole process group) on timeout or a stop. With
     `network`, the program starts only after its user-mode network is up (fails closed). Each
-    output stream keeps at most `max_output` bytes (the rest is dropped as it arrives)."""
+    output stream keeps at most `max_output` bytes (the rest is dropped as it arrives). `on_line`
+    receives each complete stdout line as it arrives (S18)."""
     if not available(network):
         raise SandboxUnavailable()
     home = home or Path.home()
@@ -357,7 +400,8 @@ def run(
                 )
             except FileNotFoundError:
                 raise SandboxUnavailable() from None
-            cap = _Capture(proc, stdin, max_output)  # bwrap waits on block-fd until the net is up
+            # bwrap waits on block-fd until the net is up
+            cap = _Capture(proc, stdin, max_output, on_line)
             try:
                 if network:
                     fds = [info_r, blk_w]
