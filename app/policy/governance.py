@@ -276,13 +276,14 @@ def _floor_hit(entry: str, plain: str, blob: str, parts: list[str]) -> bool:
     return re.fullmatch(r"[a-z0-9 ]+", entry.lower()) is not None and _names(entry, plain)
 
 
-def hard_floor(gov: Governance, texts: list[str]) -> list[str]:
-    """D-055: the hard-floor items a plan names ("hard floor: <item> (<entry>)"). Fails closed:
-    text the English lists cannot read (letters outside a-z) and an item with no entries are on
-    the floor too."""
+def hard_floor(gov: Governance, texts: list[str], blocks: list[str] | None = None) -> list[str]:
+    """D-055: the hard-floor items a plan names ("hard floor: <item> (<entry>)"). Word pairs are
+    looked for inside each of `blocks` (the request; each step with its title and description),
+    default each text. Fails closed: text the English lists cannot read (letters outside a-z)
+    and an item with no entries are on the floor too."""
     plain = _plain("\n".join(texts))
     blob = plain.lower()
-    parts = [_plain(t) for t in texts]
+    parts = [_plain(t) for t in (texts if blocks is None else [*blocks, *texts])]
     out: list[str] = []
     if _unreadable(plain):
         out.append("hard floor: letters outside a-z, not checked")

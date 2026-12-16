@@ -392,7 +392,10 @@ def apply_plan(db: Session, task: Task, out: PlanOut, model: str) -> Plan:
         floor.reasons.append(change_why)
     # D-054/D-055: the founder's autonomy setting, read now; the hard floor waits at every level
     level = org_settings.autonomy(db).level
-    hard = governance.hard_floor(gov, texts)
+    blocks = ["\n".join(texts[:3])] + [
+        "\n".join([c.key, c.title, c.description]) for c in out.tasks
+    ]  # a step's verb and its object may sit in its title and description
+    hard = governance.hard_floor(gov, texts, blocks)
     to_founder = governance.needs_founder(level, floor.risk, hard)
     summary = redact_text(out.summary)
     cards: list[dict[str, Any]] = [

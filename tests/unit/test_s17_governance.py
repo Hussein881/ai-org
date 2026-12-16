@@ -190,6 +190,13 @@ def test_a_malformed_floor_entry_does_not_load(entry):
         governance.Planning.model_validate({"hard_floor": {**floor, "root": [entry]}})
 
 
+def test_a_word_pair_split_over_a_steps_title_and_description_is_on_the_floor():
+    texts = ["Tidy up", "Clear everything", "in the users table"]
+    assert governance.hard_floor(GOV, texts) == []  # each text alone has half the pair
+    reasons = governance.hard_floor(GOV, texts, ["Tidy up", "Clear everything\nin the users table"])
+    assert any(r.startswith("hard floor: delete_production_data (") for r in reasons), reasons
+
+
 def test_a_floor_emptied_after_loading_still_waits():
     gov = GOV.model_copy(deep=True)
     gov.planning.hard_floor = {}

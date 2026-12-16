@@ -136,6 +136,11 @@ def test_a_hard_floor_phrase_inside_a_step_also_waits(org):
     assert_founder_path()
 
 
+def test_a_floor_pair_split_over_a_steps_title_and_description_waits(org):
+    plan_with(cards=[{**card("a", title="Clear everything"), "description": "in the users table"}])
+    assert_founder_path()
+
+
 @pytest.mark.parametrize("stored", [{"level": "yolo"}, {}])
 def test_an_invalid_stored_level_fails_closed_to_approve_all(org, stored):
     with Session(engine()) as db:
