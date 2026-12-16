@@ -1,11 +1,10 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
 ## Next: S21 IN PROGRESS (`[~]`) on branch `slice/S21-real-repos` (checkout it; never restart the worker from it).
-- Session 1: plan + chunk A (registry, workspace, egress proxy); session 2: chunk B (pipeline on the task's repo,
-  install, CLAUDE.md, PR/local-merge); session 3: chunk C backend (`app/ops/deploy.py` auto-deploy + rollback,
-  `auto_deploy` setting, deploy on `/api/system/health`; commit 9d2b172). `docs/state/slices/S21.md` "Remaining"
-  lists C-web, D, E in order: do them from there; don't re-plan. Read that record first, then only the files it
-  names (D: `app/ctl.py`, `app/api/settings.py`, web Settings/Tasks/Health pages, `web/e2e/s18.spec.ts` pattern).
+- Sessions 1-3: chunks A-C backend. Session 4: C-web + D (repos API + Settings > Repositories, repo picker,
+  PR link/merged commit, `aiorgctl import-slices`, auto-deploy switch, Health "Last deploy"; commit c4a399d).
+  Only E remains: `docs/state/slices/S21.md` "Remaining" (live smoke, review, full suites once, merge). Don't re-plan.
+  The e2e stack is up on the S21 image (rebuilt this session).
 
 ## S20 DONE 2026-12-16, merged to main, not deployed (record slices/S20.md).
 - S20: cheap checks before QA, QA on claude_cli read-only (no test tool), verify rounds, fingerprints (repeat → failed_qa +
