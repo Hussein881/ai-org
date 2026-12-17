@@ -9,7 +9,7 @@ Rules: one fresh Claude Code session per slice (the runner starts it). Read only
 | C. Organization basics | S05, S05b, S07 | Constitution, status briefing and alerts in Notion; a Today dashboard; you can chat with the org |
 | D. Governs itself | S08 to S12 (S11 merged into S10) | CEO/Board debate, chain of command, coding+QA, corrections → policy with a weekly review, and the flow you use to add departments and projects |
 | E. Hardened and audited | S13 to S14 | Backups, private access, final evidence report |
-| G. Headless | S16 to S24 | Autonomy dial, Activity page, CEO + Codex CoS deliberation, loop-proof QA, real repos, context metrics |
+| G. Headless | S16 to S25 | Autonomy dial, Activity page, CEO + Codex CoS deliberation, loop-proof QA, real repos, context metrics |
 
 ---
 ## Phase A: See it
@@ -343,6 +343,15 @@ Skills: official GSAP skills (`gsap-core`, `gsap-react`, `gsap-timeline`, `gsap-
 - [x] Header counts (working / waiting / idle) tween on change; live feed slides new events in; GSAP entrance; reduced motion respected.
 **Acceptance:** unit tests for sparks, handoffs, conversation edges; pytest for the thread endpoint (auth, both ways, redaction, secret, cap); Playwright S24 (desktop + phone, axe).
 **What you'll see:** an animated org chart where requests move as red dots and each conversation opens from a chat bubble.
+
+### S25: Role visibility to the T `[~]`
+Tier **T1** · Model `opus` (supervisor session, founder request 2026-12-17) · Review `reviewer` (Claude, D-048) (D-047 budget) · Depends S24
+Read: `web/src/features/org/*`, `app/api/roles.py`, `app/api/activity.py`, `app/api/messages.py`, `web/src/features/tasks/DeliberationTab.tsx` (code)
+- [ ] A card opens the role's workspace: live state on top; tabs Work (recent tasks + outputs), Plans / Feedback / Verdicts (CEO, Chief of Staff, Board: each plan, its steps, the CoS point counts, the full CEO ↔ CoS exchange), Files (files created/edited, code changes with +/− and a coloured diff), Messages, Log, About (the role card). `GET /api/roles/{slug}/workspace` (session, redacted, secret tasks and dangling links hidden).
+- [ ] A collapsible transaction log under the chart (and per role in its panel): every event, newest first, paged; a row opens to all its fields and payload. The Activity role filter also matches steps a role ran on another role's task.
+- [ ] The chat bubble no longer pulses: one stable edge per pair, bubbles drawn in their own layer keyed by pair, pop-in once per pair, hover changes colour only.
+**Acceptance:** pytest for the workspace endpoint (auth, 404, plans per role + CoS counts, secret plan, files created/edited/failed/secret/other role, code changes counts + redaction + secret, outputs, messages, dangling link, activity filter); unit tests for the stable peer edge; Playwright S25 (desktop + phone, axe) incl. a bubble re-mount probe.
+**What you'll see:** click the CEO for its plans and the Chief of Staff's feedback; click any role for its files, diffs, messages and log; open the transaction log under the chart.
 
 ---
 ## Build runner (`scripts/build-runner.sh`, written in S00)
