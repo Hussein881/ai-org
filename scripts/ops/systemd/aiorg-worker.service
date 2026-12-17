@@ -7,6 +7,7 @@ Wants=network-online.target
 User=aiorg
 EnvironmentFile=/srv/aiorg/secrets/providers.env
 EnvironmentFile=/srv/aiorg/secrets/notify.env
+EnvironmentFile=-/srv/aiorg/worker.env
 Environment=XDG_RUNTIME_DIR=/run/user/1001 DOCKER_HOST=unix:///run/user/1001/docker.sock
 ExecStart=/home/aiorg/ai-org/scripts/run-worker.sh
 Restart=on-failure
