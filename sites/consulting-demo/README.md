@@ -6,6 +6,13 @@ Vite, React, TypeScript, Tailwind and shadcn/ui. Content plan: [BRIEF.md](BRIEF.
 `package-lock.json`, and lint, typecheck, build, Vitest, Playwright, axe and Lighthouse have not run.
 `@lhci/cli` 0.15.1 is the only version not copied from `web/package-lock.json`; confirm it on install.
 
+## Design system
+
+- Tokens (color for both themes, type, spacing, motion): [src/index.css](src/index.css).
+- Font: Geist (OFL-1.1). Icons: lucide (ISC).
+- Navigation and page sections come from [src/sections.ts](src/sections.ts). Section bodies are not written yet.
+- Smooth scroll applies only without a reduced-motion preference.
+
 ## First run (needs npm registry access)
 
 ```sh

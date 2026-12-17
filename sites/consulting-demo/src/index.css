@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -8,11 +9,15 @@
   --background: oklch(1 0 0);
   --foreground: oklch(0.2 0 0);
   --muted: oklch(0.96 0 0);
+  --muted-foreground: oklch(0.45 0 0);
   --border: oklch(0.9 0 0);
   --input: oklch(0.9 0 0);
   --ring: oklch(0.5 0.09 195);
   --primary: oklch(0.45 0.08 195);
   --primary-foreground: oklch(0.99 0 0);
+
+  /* Height of the sticky header, so anchored sections are not hidden under it. */
+  --header-height: 4rem;
 }
 
 .dark {
@@ -20,6 +25,7 @@
   --background: oklch(0.17 0 0);
   --foreground: oklch(0.95 0 0);
   --muted: oklch(0.27 0 0);
+  --muted-foreground: oklch(0.73 0 0);
   --border: oklch(0.32 0 0);
   --input: oklch(0.35 0 0);
   --ring: oklch(0.75 0.1 195);
@@ -31,11 +37,56 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+}
+
+@theme {
+  /* Typography: Geist (OFL) for text, the system monospace for data labels. */
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --text-display: clamp(2rem, 1.4rem + 2.6vw, 3.25rem);
+  --text-display--line-height: 1.1;
+  --text-display--letter-spacing: -0.02em;
+  --text-title: clamp(1.5rem, 1.3rem + 0.9vw, 2rem);
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.01em;
+  --text-lead: 1.125rem;
+  --text-lead--line-height: 1.6;
+
+  /* Spacing: Tailwind's 4px scale, plus the page gutter, section rhythm and width. */
+  --spacing-gutter: clamp(1rem, 4vw, 2rem);
+  --spacing-section: clamp(3rem, 8vw, 6rem);
+  --container-page: 64rem;
+
+  /* Motion */
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+html {
+  scroll-padding-top: var(--header-height);
+}
+
+/* Motion is opt-in: nothing moves for people who ask for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation: none !important;
+  }
 }
 
 body {
