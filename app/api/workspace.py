@@ -165,16 +165,23 @@ _DIFF_HEAD = re.compile(r"^diff --git a/(.+?) b/(.+)$")
 
 
 def diff_files(diff: str) -> list[DiffFile]:
-    """Per file in a unified git diff: lines added and removed."""
+    """Per file in a unified git diff: lines added and removed. `---`/`+++` are file headers only
+    before a file's first hunk; inside a hunk they are content (a removed `-- comment`)."""
     out: list[DiffFile] = []
     cur: DiffFile | None = None
+    in_hunk = False
     for line in diff.splitlines():
         m = _DIFF_HEAD.match(line)
         if m:
             cur = DiffFile(path=m.group(2), added=0, removed=0)
             out.append(cur)
-        elif cur is None or line.startswith(("+++", "---")):
+            in_hunk = False
+        elif cur is None:
             continue
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif not in_hunk:
+            continue  # ---, +++, index, new file mode ...
         elif line.startswith("+"):
             cur.added += 1
         elif line.startswith("-"):

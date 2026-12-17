@@ -244,3 +244,11 @@ def test_diff_files_counts_lines_per_file():
     rows = [(f.path, f.added, f.removed) for f in diff_files(DIFF)]
     assert rows == [("site/index.html", 2, 1), ("site/app.css", 1, 0)]
     assert diff_files("") == []
+
+
+def test_diff_files_counts_dash_and_plus_lines_inside_a_hunk_as_content():
+    diff = (
+        "diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n"
+        "--- old comment\n+++ new heading\n context\n"
+    )
+    assert [(f.path, f.added, f.removed) for f in diff_files(diff)] == [("q.sql", 1, 1)]

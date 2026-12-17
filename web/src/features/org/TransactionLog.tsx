@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { describe, SEVERITY_DOT, SEVERITY_LABEL } from '@/features/activity/describe'
@@ -14,8 +14,9 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-d
 /** One transaction: a summary row that opens to every field of the event, payload included. */
 function Row({ item, name }: { item: ActivityItem; name: (slug: string) => string }) {
   const [open, setOpen] = useState(false)
+  const uid = useId() // the same event can be open in the chart's log and a role's Log tab
   const who = item.role ?? item.actor
-  const id = `txn-${item.seq}`
+  const id = `txn-${item.seq}-${uid}`
   return (
     <li className="border-b last:border-b-0" data-kind={item.kind}>
       <button

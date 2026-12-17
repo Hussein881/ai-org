@@ -4,7 +4,7 @@ import { Background, Controls, MiniMap, ReactFlow, ViewportPortal, type Node } f
 import '@xyflow/react/dist/style.css'
 import { useGSAP } from '@gsap/react'
 import gsap from 'gsap'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useId } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -125,6 +125,7 @@ const LOG_KEY = 'aiorg.org.log'
 /** The collapsible transaction log under the chart (S25): closed by default, remembers its state;
  *  open, it lists every event and each row opens to the event's full details. */
 function OrgLog({ className = '' }: { className?: string }) {
+  const panelId = useId() // the page mounts a phone and a desktop copy: ids must differ
   const [open, setOpen] = useState(() => localStorage.getItem(LOG_KEY) === 'open')
   const toggle = () =>
     setOpen((o) => {
@@ -136,7 +137,7 @@ function OrgLog({ className = '' }: { className?: string }) {
       <button
         type="button"
         aria-expanded={open}
-        aria-controls="org-log"
+        aria-controls={panelId}
         onClick={toggle}
         className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
       >
@@ -146,7 +147,7 @@ function OrgLog({ className = '' }: { className?: string }) {
         <ChevronUp aria-hidden className={`ml-auto size-4 text-muted-foreground transition-transform ${open ? '' : 'rotate-180'}`} />
       </button>
       {open && (
-        <div id="org-log" className="max-h-[38vh] overflow-y-auto border-t">
+        <div id={panelId} className="max-h-[38vh] overflow-y-auto border-t">
           <TransactionLog />
         </div>
       )}
