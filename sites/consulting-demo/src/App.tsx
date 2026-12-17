@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 
+import { CaseStudies } from '@/case-studies/CaseStudies'
 import { SiteFooter } from '@/components/SiteFooter'
 import { SiteHeader } from '@/components/SiteHeader'
+import { Demos } from '@/demos/Demos'
 import { SECTIONS } from '@/sections'
 import { applyTheme, initialTheme, saveTheme, type Theme } from '@/theme'
 
@@ -35,6 +37,8 @@ export function App() {
             <h2 id={`${id}-title`} className="text-title font-semibold">
               {title}
             </h2>
+            {id === 'demos' && <Demos />}
+            {id === 'case-studies' && <CaseStudies />}
           </section>
         ))}
       </main>

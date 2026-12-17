@@ -10,7 +10,7 @@ Vite, React, TypeScript, Tailwind and shadcn/ui. Content plan: [BRIEF.md](BRIEF.
 
 - Tokens (color for both themes, type, spacing, motion): [src/index.css](src/index.css).
 - Font: Geist (OFL-1.1). Icons: lucide (ISC).
-- Navigation and page sections come from [src/sections.ts](src/sections.ts). Section bodies are not written yet.
+- Navigation and page sections come from [src/sections.ts](src/sections.ts). The demos and case studies are written ([src/demos](src/demos), [src/case-studies](src/case-studies)); the other section bodies are not.
 - Smooth scroll applies only without a reduced-motion preference.
 
 ## First run (needs npm registry access)
