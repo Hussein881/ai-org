@@ -26,7 +26,10 @@ describe('message edges', () => {
   it('draws a temporary edge between peers, once per pair, in the latest direction', () => {
     const out = messageEdges(lines, [pulse('ceo', 'board'), pulse('board', 'ceo')])
     expect(out).toHaveLength(lines.length + 1)
-    expect(out.at(-1)).toMatchObject({ id: 'msg:board->ceo', source: 'board', target: 'ceo', targetHandle: 'msg-in' })
+    // one edge per pair, in name order; the latest message (board -> ceo) runs against it
+    expect(out.at(-1)).toMatchObject({ id: 'peer:board|ceo', source: 'board', target: 'ceo', targetHandle: 'msg-in', data: { reverse: false } })
+    const back = messageEdges(lines, [pulse('board', 'ceo'), pulse('ceo', 'board')]).at(-1)
+    expect(back).toMatchObject({ id: 'peer:board|ceo', source: 'board', target: 'ceo', data: { reverse: true } })
   })
 
   it('marks an escalation red and labelled, even if an ordinary message follows', () => {

@@ -805,6 +805,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/roles/{slug}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Role Workspace */
+        get: operations["role_workspace_api_roles__slug__workspace_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/autonomy": {
         parameters: {
             query?: never;
@@ -1477,6 +1494,32 @@ export interface components {
             /** State */
             state: string;
         };
+        /** CodeChange */
+        CodeChange: {
+            /** Branch */
+            branch: string;
+            /** Commit Sha */
+            commit_sha: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Diff */
+            diff: string;
+            /** Files */
+            files: components["schemas"]["DiffFile"][];
+            /** Round */
+            round: number;
+            /** Task Id */
+            task_id: string;
+            /** Task Title */
+            task_title: string;
+            /** Truncated */
+            truncated: boolean;
+            /** Verdict */
+            verdict: string;
+        };
         /** ConstitutionIn */
         ConstitutionIn: {
             /** Text */
@@ -1590,6 +1633,25 @@ export interface components {
             step: string;
             /** Suggestion */
             suggestion: string;
+        };
+        /** CosSummary */
+        CosSummary: {
+            /** Accepted */
+            accepted: number;
+            /** Changed */
+            changed: boolean;
+            /** Points */
+            points: number;
+            /** Reason */
+            reason: string | null;
+            /** Rejected */
+            rejected: number;
+            /** Rounds */
+            rounds: number;
+            /** Status */
+            status: string;
+            /** Vendor */
+            vendor: string | null;
         };
         /** DeadLetter */
         DeadLetter: {
@@ -1786,6 +1848,15 @@ export interface components {
             /** Waiting */
             waiting?: string | null;
         };
+        /** DiffFile */
+        DiffFile: {
+            /** Added */
+            added: number;
+            /** Path */
+            path: string;
+            /** Removed */
+            removed: number;
+        };
         /** Disk */
         Disk: {
             /** Free Mb */
@@ -1880,6 +1951,27 @@ export interface components {
             id: string;
             /** Kind */
             kind: string;
+        };
+        /** FileTouch */
+        FileTouch: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "created" | "edited";
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Path */
+            path: string;
+            /** Task Id */
+            task_id: string | null;
+            /** Task Title */
+            task_title: string | null;
+            /** Times */
+            times: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2074,7 +2166,7 @@ export interface components {
             /** Summary */
             summary: string;
             /** Tasks */
-            tasks: components["schemas"]["PlanStep"][];
+            tasks: components["schemas"]["app__api__deliberations__PlanStep"][];
         };
         /** PlanDetailOut */
         PlanDetailOut: {
@@ -2101,16 +2193,37 @@ export interface components {
             /** Tasks */
             tasks: components["schemas"]["PlanTaskOut"][];
         };
-        /** PlanStep */
-        PlanStep: {
-            /** Assignee */
-            assignee: string;
-            /** Depends On */
-            depends_on: string[];
-            /** Description */
-            description: string;
-            /** Key */
-            key: string;
+        /** PlanItem */
+        PlanItem: {
+            /** Approval Mode */
+            approval_mode: string | null;
+            /** Board Rationale */
+            board_rationale: string | null;
+            /** Board Verdict */
+            board_verdict: string | null;
+            cos: components["schemas"]["CosSummary"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden: boolean;
+            /** Id */
+            id: string;
+            /** Request Task Id */
+            request_task_id: string;
+            /** Risk */
+            risk: string | null;
+            /** Status */
+            status: string;
+            /** Steps */
+            steps: components["schemas"]["app__api__workspace__PlanStep"][];
+            /** Summary */
+            summary: string;
             /** Title */
             title: string;
         };
@@ -2609,6 +2722,23 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** RoleWorkspace */
+        RoleWorkspace: {
+            /** Changes */
+            changes: components["schemas"]["CodeChange"][];
+            /** Files */
+            files: components["schemas"]["FileTouch"][];
+            /** Hidden Items */
+            hidden_items: number;
+            /** Messages */
+            messages: components["schemas"]["WorkspaceMessage"][];
+            /** Plans */
+            plans: components["schemas"]["PlanItem"][];
+            /** Slug */
+            slug: string;
+            /** Tasks */
+            tasks: components["schemas"]["WorkItem"][];
+        };
         /** RunOut */
         RunOut: {
             /** Attempt */
@@ -2886,6 +3016,76 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** WorkItem */
+        WorkItem: {
+            /** From Role */
+            from_role: string;
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden: boolean;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Output */
+            output: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** WorkspaceMessage */
+        WorkspaceMessage: {
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Escalation */
+            escalation: boolean;
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden: boolean;
+            /** Id */
+            id: string;
+            /** Purpose */
+            purpose: string;
+            /** Recipient */
+            recipient: string;
+            /** Sender */
+            sender: string;
+        };
+        /** PlanStep */
+        app__api__deliberations__PlanStep: {
+            /** Assignee */
+            assignee: string;
+            /** Depends On */
+            depends_on: string[];
+            /** Description */
+            description: string;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
+        /** PlanStep */
+        app__api__workspace__PlanStep: {
+            /** Assignee */
+            assignee: string;
+            /** Title */
+            title: string;
         };
     };
     responses: never;
@@ -4340,6 +4540,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoleDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    role_workspace_api_roles__slug__workspace_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleWorkspace"];
                 };
             };
             /** @description Validation Error */

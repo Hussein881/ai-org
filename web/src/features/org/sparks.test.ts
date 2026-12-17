@@ -48,12 +48,22 @@ describe('conversation bubbles', () => {
   })
   it('gives a peer pair with no line a quiet curve (no dots) to hold the bubble, once', () => {
     const out = messageEdges(lines, [{ from: 'cos', to: 'ceo', escalation: false, until: 1 }], [convo('ceo', 'cos')])
-    const peer = out.filter((e) => e.id.startsWith('msg:') || e.id.startsWith('convo:'))
+    const peer = out.filter((e) => e.id.startsWith('peer:'))
     expect(peer).toHaveLength(1)
     expect(peer[0]).toMatchObject({ targetHandle: 'msg-in', data: { kind: 'message', convo: { key: 'ceo|cos' } } })
     const quiet = messageEdges(lines, [], [convo('ceo', 'cos')]).at(-1)
-    expect(quiet).toMatchObject({ id: 'convo:ceo|cos', data: { shape: 'curve' } })
+    expect(quiet).toMatchObject({ id: 'peer:ceo|cos', data: { shape: 'curve' } })
     expect((quiet?.data as { kind?: string }).kind).toBeUndefined()
+  })
+  it('keeps the bubble on one edge (same id, ends and handle) through a message, its reply and after', () => {
+    const at = (pulses: Parameters<typeof messageEdges>[1]) => {
+      const e = messageEdges(lines, pulses, [convo('ceo', 'cos')]).find((x) => (x.data as { convo?: unknown } | undefined)?.convo)
+      return e && { id: e.id, source: e.source, target: e.target, targetHandle: e.targetHandle }
+    }
+    const sent = at([{ from: 'cos', to: 'ceo', escalation: false, until: 1 }])
+    expect(sent).toBeDefined()
+    expect(at([{ from: 'ceo', to: 'cos', escalation: false, until: 2 }])).toEqual(sent)
+    expect(at([])).toEqual(sent)
   })
   it('skips roles that are not on the chart', () => {
     expect(messageEdges(lines, [], [convo('ceo', 'ghost')])).toHaveLength(2)

@@ -1,5 +1,6 @@
+import { ChevronUp, ScrollText } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
-import { Background, Controls, MiniMap, ReactFlow, type Node } from '@xyflow/react'
+import { Background, Controls, MiniMap, ReactFlow, ViewportPortal, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useGSAP } from '@gsap/react'
 import gsap from 'gsap'
@@ -17,6 +18,10 @@ import { useCountTween, useOrgEntrance, useSparkPlayer } from './motion'
 import { resolveSparks } from './sparks'
 import { FounderNode, RoleCardBody, RoleNode, type CardInfo } from './RoleCard'
 import { RoleDrawer } from './RoleDrawer'
+import { TransactionLog } from './TransactionLog'
+import { ConvoBubble } from './ConvoBubble'
+import { useSpot } from './convoSpots'
+import type { ConvoView } from './messages'
 import { RoleIcon } from './roleIcon'
 import { stateOf } from './roleState'
 
@@ -93,6 +98,59 @@ function Legend() {
       {item('org-legend-handoff', 'Task handoff')}
       {item('org-legend-escalation', 'Escalation')}
     </div>
+  )
+}
+
+/** One conversation's bubble at the middle of its line: the cloud just above it, the open thread
+ *  hanging below so the chart never cuts its header. Keyed by pair, so it is never rebuilt while
+ *  the conversation lasts (S25). */
+function ConvoSpot({ c }: { c: ConvoView }) {
+  const spot = useSpot(c.key)
+  if (!spot) return null
+  return (
+    <div
+      className="absolute top-0 left-0"
+      style={{
+        transform: c.open ? `translate(-50%, 0) translate(${spot.x}px, ${spot.y + 8}px)` : `translate(-50%, -100%) translate(${spot.x}px, ${spot.y - 6}px)`,
+        zIndex: c.open ? 30 : 10,
+      }}
+    >
+      <ConvoBubble c={c} />
+    </div>
+  )
+}
+
+const LOG_KEY = 'aiorg.org.log'
+
+/** The collapsible transaction log under the chart (S25): closed by default, remembers its state;
+ *  open, it lists every event and each row opens to the event's full details. */
+function OrgLog({ className = '' }: { className?: string }) {
+  const [open, setOpen] = useState(() => localStorage.getItem(LOG_KEY) === 'open')
+  const toggle = () =>
+    setOpen((o) => {
+      localStorage.setItem(LOG_KEY, o ? 'closed' : 'open')
+      return !o
+    })
+  return (
+    <section aria-label="Transaction log" className={`rounded-xl border bg-card shadow-xs ${className}`}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="org-log"
+        onClick={toggle}
+        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <ScrollText aria-hidden className="size-4 text-muted-foreground" />
+        Transaction log
+        <span className="text-xs font-normal text-muted-foreground max-sm:hidden">every event, newest first; open one for its details</span>
+        <ChevronUp aria-hidden className={`ml-auto size-4 text-muted-foreground transition-transform ${open ? '' : 'rotate-180'}`} />
+      </button>
+      {open && (
+        <div id="org-log" className="max-h-[38vh] overflow-y-auto border-t">
+          <TransactionLog />
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -282,6 +340,7 @@ export function OrgPage() {
           </li>
         ))}
       </ul>
+      <OrgLog className="mt-4" />
       </div>
       <div className="hidden h-[calc(100%-2.5rem)] flex-col md:flex">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 pt-5">
@@ -293,7 +352,7 @@ export function OrgPage() {
           </div>
           <div className="ml-auto flex flex-col items-end gap-1">
             <Legend />
-            <p className="text-[11px] text-muted-foreground">Select a role for its card, route and usage.</p>
+            <p className="text-[11px] text-muted-foreground">Select a role for its work, plans, files, messages and log.</p>
           </div>
         </div>
         {loadNote && <div className="px-5 pt-2">{loadNote}</div>}
@@ -319,6 +378,11 @@ export function OrgPage() {
               proOptions={{ hideAttribution: true }}
             >
               <Background gap={22} size={1.2} color="var(--org-grid)" />
+              <ViewportPortal>
+                {convoViews.map((c) => (
+                  <ConvoSpot key={c.key} c={c} />
+                ))}
+              </ViewportPortal>
               <Controls showInteractive={false} />
               {laidOut.length > 12 && (
                 <MiniMap
@@ -334,9 +398,15 @@ export function OrgPage() {
             </ReactFlow>
           </div>
         )}
+        <OrgLog className="mx-5 mt-2 mb-2 shrink-0" />
       </div>
       <Ticker events={ticker} />
-      <RoleDrawer slug={selected} onClose={() => setSelected(null)} />
+      <RoleDrawer
+        slug={selected}
+        role={roles.data.find((r) => r.slug === selected)}
+        info={selected ? info.get(selected) : undefined}
+        onClose={() => setSelected(null)}
+      />
     </>
   )
 }

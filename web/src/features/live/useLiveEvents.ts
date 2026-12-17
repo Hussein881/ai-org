@@ -44,6 +44,7 @@ export function useLiveEvents() {
         burst = undefined
         void qc.invalidateQueries({ queryKey: ['activity'] })
         void qc.invalidateQueries({ queryKey: ['roles', 'activity'] })
+        void qc.invalidateQueries({ queryKey: ['workspace'] }) // an open role panel (S25)
       }, 400)
     }
     es.addEventListener('aiorg', (m) => {
