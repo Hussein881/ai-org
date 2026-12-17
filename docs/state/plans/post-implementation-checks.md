@@ -200,3 +200,8 @@ the key-holding service runs working-tree code (S00, needs founder acceptance).
 - Org chart "done" spark: resolved via `/api/tasks` (newest 200); a run finishing on an older task shows no spark.
 - `e2e/s24.spec.ts` leaves a few purpose-tagged events (`s24_e2e`) in the e2e DB; events are append-only by trigger.
 - Phone: the org list has no dots or conversation bubbles (canvas is desktop only); the live feed shows the same events.
+
+## S25 (2026-12-17)
+- PRE-EXISTING (LOW): `/api/activity` returns a secret task's raw `task_title` to the logged-in founder (Activity page since S18). The S25 role panel's Log tab therefore shows it while the panel's other tabs show SECRET_TITLE. Consider applying `shown_title` in activity.py.
+- Peer-pair chat bubbles (no reporting line) can sit over the edge of a card (placement from S24).
+

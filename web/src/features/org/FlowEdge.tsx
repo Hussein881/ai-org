@@ -1,5 +1,6 @@
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, type EdgeProps } from '@xyflow/react'
-import { ConvoBubble } from './ConvoBubble'
+import { useLayoutEffect } from 'react'
+import { reportSpot } from './convoSpots'
 import type { FlowData } from './messages'
 
 const DOTS = 3
@@ -8,7 +9,8 @@ const DUR_S = 1.6
 /** Reporting lines are quiet rounded steps. A live link brightens in its kind's colour (message,
  *  handoff, escalation) and a red request dot runs from sender to recipient, trailed by two smaller
  *  ones; a reply runs back the other way. With reduced motion the dots are hidden (CSS) and the
- *  coloured line alone shows the link. A conversation's chat bubble sits at the line's middle. */
+ *  coloured line alone shows the link. It reports its middle for a
+ *  conversation's chat bubble, which the bubble layer draws (S25). */
 export function FlowEdge(props: EdgeProps) {
   const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, label, markerEnd } = props
   const data = (props.data ?? {}) as FlowData
@@ -16,6 +18,11 @@ export function FlowEdge(props: EdgeProps) {
   const [path, labelX, labelY] =
     data.shape === 'curve' ? getBezierPath({ ...args, curvature: 0.5 }) : getSmoothStepPath({ ...args, borderRadius: 14 })
   const live = Boolean(data.kind)
+  // the pair's bubble is drawn by the bubble layer (OrgPage); the line only says where its middle is
+  const convoKey = data.convo?.key
+  useLayoutEffect(() => {
+    if (convoKey) reportSpot(convoKey, labelX, labelY)
+  }, [convoKey, labelX, labelY])
   const colour = (style?.stroke as string | undefined) ?? 'var(--status-working)'
   return (
     <>
@@ -42,22 +49,6 @@ export function FlowEdge(props: EdgeProps) {
             </circle>
           ))}
         </g>
-      )}
-      {data.convo && (
-        <EdgeLabelRenderer>
-          <div
-            className="absolute z-10"
-            // the cloud sits just above the line; the open thread hangs below it so the chart edge never cuts its header
-            style={{
-              transform: data.convo.open
-                ? `translate(-50%, 0) translate(${labelX}px, ${labelY + 8}px)`
-                : `translate(-50%, -100%) translate(${labelX}px, ${labelY - 6}px)`,
-              zIndex: data.convo.open ? 30 : 10,
-            }}
-          >
-            <ConvoBubble c={data.convo} />
-          </div>
-        </EdgeLabelRenderer>
       )}
       {label && !data.convo && (
         <EdgeLabelRenderer>

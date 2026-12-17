@@ -46,6 +46,17 @@ const shown = (hits: Pulse[]) => hits.findLast((p) => p.escalation) ?? hits.find
 
 export const pairKey = (a: string, b: string) => [a, b].sort().join('|')
 
+/** The one edge between two roles with no reporting line (S25): the same id and orientation for a
+ *  message, its reply and the quiet curve that holds the pair's bubble afterwards, so the bubble on it
+ *  is never re-mounted (it used to pop in again on every message: "the bubble pulses"). The founder
+ *  node only has a bottom handle, so its links start there; peers run in name order and arc below. */
+export function peerEdge(a: string, b: string): Edge {
+  const founder = a === 'founder' || b === 'founder'
+  const [lo, hi] = a < b ? [a, b] : [b, a]
+  const [source, target] = founder ? ['founder', a === 'founder' ? b : a] : [lo, hi]
+  return { id: `peer:${pairKey(a, b)}`, source, target, ...(!founder && { targetHandle: 'msg-in' }) }
+}
+
 /** Every edge is drawn by the `flow` edge; `data` says whether (and which way) it is live. */
 const flow = (e: Edge, shape: FlowData['shape'], p?: Pulse, reverse = false): Edge => ({
   ...e,
@@ -71,12 +82,8 @@ export function messageEdges(lines: Edge[], pulses: Pulse[], convos: ConvoView[]
   for (const hits of byPair.values()) {
     const p = shown(hits)
     if (!p || p.from === p.to || !known.has(p.from) || !known.has(p.to)) continue
-    // the founder node only has a bottom handle, so its links always start there; peers arc below
-    const founder = p.from === 'founder' || p.to === 'founder'
-    const source = founder ? 'founder' : p.from
-    const target = source === p.from ? p.to : p.from
-    const base: Edge = { id: `msg:${p.from}->${p.to}`, source, target, ...(!founder && { targetHandle: 'msg-in' }) }
-    out.push({ ...flow(base, 'curve', p, source !== p.from), ...look(p, source !== p.from) })
+    const base = peerEdge(p.from, p.to)
+    out.push({ ...flow(base, 'curve', p, base.source !== p.from), ...look(p, base.source !== p.from) })
   }
   return withConvos(out, convos, known)
 }
@@ -94,17 +101,7 @@ function withConvos(edges: Edge[], convos: ConvoView[], known: Set<string>): Edg
   })
   for (const c of byPair.values()) {
     if (!known.has(c.a) || !known.has(c.b)) continue
-    const founder = c.a === 'founder' || c.b === 'founder'
-    const source = founder ? 'founder' : c.from
-    const target = source === c.a ? c.b : c.a
-    out.push({
-      id: `convo:${c.key}`,
-      source,
-      target,
-      type: 'flow',
-      ...(!founder && { targetHandle: 'msg-in' }),
-      data: { shape: 'curve', convo: c } satisfies FlowData,
-    })
+    out.push({ ...peerEdge(c.a, c.b), type: 'flow', data: { shape: 'curve', convo: c } satisfies FlowData })
   }
   return out
 }

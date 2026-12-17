@@ -38,14 +38,14 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page).toHaveURL(/\/org$/)
     const phone = info.project.name === 'phone'
     const card = phone
-      ? page.getByRole('list', { name: 'Roles' }).getByRole('button', { name: /CEO/ })
-      : page.getByRole('button', { name: /CEO/ })
+      ? page.getByRole('list', { name: 'Roles' }).getByRole('button', { name: /^CEO/ })
+      : page.getByRole('button', { name: /^CEO/ })
     await expect(card).toBeVisible()
     // all seven roles render
     const names = ['CEO', 'Board Advisor', 'Chief of Staff', 'Engineering Director', 'Coding Workers', 'QA', 'Efficiency Assurance']
     for (const n of names) {
       await expect(
-        phone ? page.getByRole('list', { name: 'Roles' }).getByText(n, { exact: true }) : page.getByRole('button', { name: new RegExp(n) }),
+        phone ? page.getByRole('list', { name: 'Roles' }).getByText(n, { exact: true }) : page.getByRole('button', { name: new RegExp(`^${n}`) }),
       ).toBeVisible()
     }
     await page.waitForTimeout(500)
@@ -55,7 +55,9 @@ for (const scheme of ['light', 'dark'] as const) {
     await card.focus()
     await page.keyboard.press('Enter') // keyboard path
     const drawer = page.getByRole('dialog')
-    await expect(drawer.getByText('Responsibilities')).toBeVisible()
+    // S25: the role card (responsibilities, model, route) sits under the panel's About tab
+    await drawer.getByRole('tab', { name: 'About' }).click()
+    await expect(drawer.getByText('Responsibilities (role card)')).toBeVisible()
     await page.waitForTimeout(600) // let the slide-in finish
     await page.screenshot({ path: `${SHOTS}/drawer-${info.project.name}-${scheme}.png` })
     expect((await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact ?? ''))).toEqual([])

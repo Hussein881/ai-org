@@ -48,8 +48,8 @@ for (const scheme of ['light', 'dark'] as const) {
     // desktop draws the org chart as buttons, the phone lists them
     const roleCard = (name: string) =>
       isPhone(info)
-        ? page.getByRole('list', { name: 'Roles' }).getByRole('button', { name: new RegExp(name) })
-        : page.getByRole('button', { name: new RegExp(name) })
+        ? page.getByRole('list', { name: 'Roles' }).getByRole('button', { name: new RegExp(`^${name}`) })
+        : page.getByRole('button', { name: new RegExp(`^${name}`) })
     const noOverflow = async () =>
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
 

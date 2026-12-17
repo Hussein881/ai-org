@@ -7,13 +7,13 @@ import { api, type Deliberation, type PointRating } from '@/lib/api'
 import { callLabel, planFieldChanges, ratingKey, reviewLine, stepDiff, type StepChange } from './deliberation'
 
 const SEVERITY: Record<string, string> = {
-  blocker: 'bg-status-blocked/15 text-status-blocked',
+  blocker: 'bg-status-blocked/15 text-foreground',
   major: 'bg-status-waiting/20 text-foreground',
   minor: 'bg-muted text-muted-foreground',
 }
 const MARK: Record<string, string> = {
   accepted: 'bg-status-ok/20 text-foreground',
-  rejected: 'bg-status-blocked/15 text-status-blocked',
+  rejected: 'bg-status-blocked/15 text-foreground',
   unanswered: 'bg-status-waiting/20 text-foreground',
 }
 const CHANGE: Record<StepChange['kind'], { label: string; cls: string }> = {

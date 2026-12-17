@@ -7,6 +7,9 @@ import { api, THREAD_LIMIT } from '@/lib/api'
 import { ago } from '@/lib/time'
 import type { ConvoView } from './messages'
 
+/** Pairs whose bubble already popped in during this page's life. */
+export const popped = new Set<string>()
+
 const fallback = (slug: string) => slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 
 /** The conversation between two roles, on the line that joins them. Collapsed it is a small cloud
@@ -23,9 +26,12 @@ export function ConvoBubble({ c }: { c: ConvoView }) {
   const last = msgs.at(-1)
   const listRef = useRef<HTMLOListElement>(null)
 
-  // pop in once; on open, the panel grows out of the cloud
+  // pop in only the first time this pair's bubble appears on the page (S25: a re-render or re-mount
+  // must not replay it, or the bubble seems to pulse while you read it); on open, the panel grows
   useGSAP(
     () => {
+      if (popped.has(c.key)) return
+      popped.add(c.key)
       const mm = gsap.matchMedia()
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         const cloud = ref.current?.querySelector('.convo-cloud')
@@ -114,16 +120,24 @@ export function ConvoBubble({ c }: { c: ConvoView }) {
           ref={cloudRef}
           type="button"
           aria-expanded={false}
-          aria-label={`Conversation: ${title}. ${last ? `Latest from ${name(last.sender)}: ${last.body}` : ''} Open`}
           onClick={() => c.onToggle(c.key)}
           className={`convo-cloud ${c.escalation ? 'convo-escalation' : ''}`}
         >
+          {/* the accessible name is the visible text plus hidden words around it (S25: an aria-label
+              that left out the visible count failed axe's label-in-name check) */}
+          <span className="sr-only">Conversation: {title}. {last ? 'Latest from ' : ''}</span>
           <MessageCircle aria-hidden className="size-3.5 shrink-0 text-[var(--org-request)]" />
           <span className="min-w-0 truncate">
             <span className="font-semibold">{name(last?.sender ?? c.from)}:</span>{' '}
             {last ? last.body : thread.isPending ? '…' : 'sent a message'}
           </span>
-          {msgs.length > 1 && <span className="convo-count">{more ? `${THREAD_LIMIT}+` : msgs.length}</span>}
+          {msgs.length > 1 && (
+            <span className="convo-count">
+              {more ? `${THREAD_LIMIT}+` : msgs.length}
+              <span className="sr-only"> messages</span>
+            </span>
+          )}
+          <span className="sr-only">. Open</span>
         </button>
       )}
     </div>

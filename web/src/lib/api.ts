@@ -7,6 +7,12 @@ export type Task = components['schemas']['TaskOut']
 export type TaskDetail = components['schemas']['TaskDetail']
 export type OrgEvent = components['schemas']['EventOut']
 export type ThreadMessage = components['schemas']['ThreadMessage']
+export type RoleWorkspace = components['schemas']['RoleWorkspace']
+export type WorkItem = components['schemas']['WorkItem']
+export type PlanItem = components['schemas']['PlanItem']
+export type FileTouch = components['schemas']['FileTouch']
+export type CodeChange = components['schemas']['CodeChange']
+export type WorkspaceMessage = components['schemas']['WorkspaceMessage']
 /** How many messages a chat bubble shows; it fetches one more to know whether there are more. */
 export const THREAD_LIMIT = 12
 export type UsageOut = components['schemas']['UsageOut']
@@ -152,6 +158,7 @@ export const api = {
   retryDeadLetter: (id: string) =>
     request<void>(`/api/admin/dead-letter/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
   role: (slug: string) => request<RoleDetail>(`/api/roles/${encodeURIComponent(slug)}`),
+  workspace: (slug: string) => request<RoleWorkspace>(`/api/roles/${encodeURIComponent(slug)}/workspace`),
   constitution: () => request<Constitution>('/api/constitution'),
   saveConstitution: (text: string) =>
     request<Constitution>('/api/constitution', { method: 'PUT', body: JSON.stringify({ text }) }),

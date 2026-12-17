@@ -26,6 +26,7 @@ from app.api import (
     system,
     tasks,
     usage,
+    workspace,
 )
 from app.api import settings as settings_api
 from app.config import get_settings
@@ -68,6 +69,7 @@ app.include_router(settings_api.router)
 app.include_router(activity.router)
 app.include_router(deliberations.router)
 app.include_router(repos.router)
+app.include_router(workspace.router)
 
 
 @app.get("/api/health", tags=["ops"])
