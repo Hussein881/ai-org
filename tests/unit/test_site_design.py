@@ -13,7 +13,7 @@ CSS = (SITE / "src/index.css").read_text(encoding="utf-8")
 def tokens(selector: str) -> dict[str, tuple[float, float, float]]:
     block = re.search(rf"^{re.escape(selector)} \{{(.*?)^\}}", CSS, re.M | re.S).group(1)
     found = re.findall(r"--([\w-]+): oklch\(([\d.]+) ([\d.]+) ([\d.]+)\);", block)
-    return {name: (float(l), float(c), float(h)) for name, l, c, h in found}
+    return {name: (float(light), float(chroma), float(hue)) for name, light, chroma, hue in found}
 
 
 def luminance(color: tuple[float, float, float]) -> float:
@@ -72,7 +72,8 @@ class SiteDesignTest(unittest.TestCase):
         self.assertEqual(titles, [{"Demo contact": "Request a demo"}.get(h, h) for h in headings])
 
     def test_font_and_icons_are_free_packages(self):
-        dependencies = json.loads((SITE / "package.json").read_text(encoding="utf-8"))["dependencies"]
+        package = json.loads((SITE / "package.json").read_text(encoding="utf-8"))
+        dependencies = package["dependencies"]
         self.assertIn("@fontsource-variable/geist", dependencies)  # OFL-1.1
         self.assertIn("lucide-react", dependencies)  # ISC
 
