@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Neutral greys with one deep teal accent (BRIEF.md, visual direction). */
+:root {
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.2 0 0);
+  --muted: oklch(0.96 0 0);
+  --border: oklch(0.9 0 0);
+  --input: oklch(0.9 0 0);
+  --ring: oklch(0.5 0.09 195);
+  --primary: oklch(0.45 0.08 195);
+  --primary-foreground: oklch(0.99 0 0);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.17 0 0);
+  --foreground: oklch(0.95 0 0);
+  --muted: oklch(0.27 0 0);
+  --border: oklch(0.32 0 0);
+  --input: oklch(0.35 0 0);
+  --ring: oklch(0.75 0.1 195);
+  --primary: oklch(0.78 0.1 195);
+  --primary-foreground: oklch(0.17 0 0);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+}
+
+body {
+  @apply bg-background text-foreground font-sans antialiased;
+}
