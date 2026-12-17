@@ -1,6 +1,9 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Next: no open slice. S00 to S24 are all done (S06, S11 `[-]`). Phase G DEPLOYED 2026-12-16 19:36 UTC; S24 merged, NOT deployed.
+## Next: no open slice. S00 to S24 are all done (S06, S11 `[-]`). Everything through S24 DEPLOYED.
+## Deploy 2026-12-17 14:25 UTC (S24, founder said "deploy"; RUNBOOK §4): backup `20261217T142349Z`; rehearsal OK
+  (0016, rollback OK, 6375 rows); rehearsed image re-tagged `ai-org-api:latest`; rollback image `ai-org-api:pre-deploy`
+  (= Phase G). API healthy, `/api/messages/thread` live (401 without login), worker restarted (epoch 18).
 ## S24 DONE 2026-12-16 (supervisor session, founder request; record slices/S24.md): animated org chart (GSAP skills in
   ~/.claude/skills), red request dots, conversation bubbles, `GET /api/messages/thread`. No migration, no config change.
   Review R1 FAIL, R2 FAIL, R3 PASS_WITH_NOTES; full pytest 1575 + 2 skip, Playwright 81 + 1 skip.
