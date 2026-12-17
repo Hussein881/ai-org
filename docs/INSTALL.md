@@ -12,7 +12,7 @@ dashboard. This guide takes you from a fresh server to a running org. Most of it
 | An admin user with `sudo` on it | yes | only the install itself uses root |
 | **Claude subscription** (Pro or Max) | yes | every role runs on Claude Code, signed in with your subscription. Max is recommended: the org makes many calls a day |
 | ChatGPT account (for **Codex**) | optional | the Chief of Staff challenges the CEO's plans with a second model. Without it, that role falls back to Claude and the dashboard marks it "same vendor" |
-| Anthropic API key | optional, **paid** | with a key set, some roles use it routinely (Engineering Director, Chief of Staff chat, news scout, QA summaries), and more roles switch to it once Claude usage passes 70% (`config/model_policy.yaml`). Set a monthly spend limit in the Anthropic Console before adding it. Leave it out to run on the subscription alone |
+| Anthropic API key | optional, **paid** | with a key set, some roles use it routinely (Engineering Director, Chief of Staff chat, news scout), and QA summaries switch to it once Claude usage passes 70% (`config/model_policy.yaml`). Set a monthly spend limit in the Anthropic Console before adding it. Leave it out to run on the subscription alone |
 | Gemini / OpenRouter keys | optional | free models for public research (news scout) |
 | Tailscale | optional, recommended | opens the dashboard from your phone and laptop without exposing it to the internet |
 | Notion integration, ntfy | optional | inbox and push alerts. The dashboard shows everything without them |
@@ -145,7 +145,7 @@ sudo -iu aiorg bash -c 'cd ~/ai-org && docker compose down -v'   # -v deletes th
 sudo rm -f /etc/systemd/system/{aiorg-worker,aiorg-keycheck,build-runner}.service /etc/sudoers.d/aiorg
 sudo rm -rf /usr/local/lib/aiorg
 grep -l "AI Org installer" /etc/apparmor.d/* 2>/dev/null | xargs -r sudo rm -f   # profiles the installer wrote
-sudo systemctl reload apparmor
+sudo systemctl reload apparmor        # already-loaded profiles go away at the next reboot
 sudo loginctl disable-linger aiorg && sudo deluser --remove-home aiorg
 sudo rm -rf /srv/aiorg       # backups and keys too: copy anything you want first
 ```

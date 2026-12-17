@@ -235,7 +235,7 @@ folders() {
 GEMINI_API_KEY=
 OPENROUTER_API_KEY=
 # PAID. With a key set, some roles use it routinely (Engineering Director, Chief of Staff chat, news
-# scout, QA summaries) and more roles switch to it once Claude usage passes 70% (config/model_policy.yaml).
+# scout) and QA summaries switch to it once Claude usage passes 70% (config/model_policy.yaml).
 # Set a monthly spend limit for its workspace in the Anthropic Console before adding it.
 ANTHROPIC_API_KEY=
 EOF
