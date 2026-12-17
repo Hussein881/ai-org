@@ -1,6 +1,10 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
-## Next: no open slice. S00 to S24 are all done (S06, S11 `[-]`). Everything through S24 DEPLOYED.
+## Next: no open slice. S00 to S25 are all done (S06, S11 `[-]`). Deployed through S24; S25 merged, NOT deployed.
+## S25 DONE 2026-12-17 (supervisor, founder request; slices/S25.md): role panel (Work, Plans+CoS exchange, Files+diffs,
+  Messages, Log, About), `GET /api/roles/{slug}/workspace`, collapsible transaction log, bubbles in their own layer (no
+  pulse). No migration, no config change. R1 PASS_WITH_NOTES (2 LOW, fixed). pytest 1583 (+1 load flake, passes alone),
+  Playwright 84 + 2 skip. The e2e suite is serial (`--workers=1`); parallel runs fail on the shared fake worker.
 ## Deploy 2026-12-17 14:25 UTC (S24, founder said "deploy"; RUNBOOK §4): backup `20261217T142349Z`; rehearsal OK
   (0016, rollback OK, 6375 rows); rehearsed image re-tagged `ai-org-api:latest`; rollback image `ai-org-api:pre-deploy`
   (= Phase G). API healthy, `/api/messages/thread` live (401 without login), worker restarted (epoch 18).
