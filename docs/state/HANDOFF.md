@@ -1,6 +1,11 @@
 # HANDOFF (state carried between fresh sessions; keep ≤60 lines; overwrite, don't append)
 
 ## Next: no open slice. S00 to S25 are all done (S06, S11 `[-]`). Everything on main is DEPLOYED (DB at 0016).
+## 2026-12-17 ~23:00 UTC installer for others (founder: "prepare a install script ... push it" to ai-org):
+  - `scripts/install.sh` + `docs/INSTALL.md` (fresh Ubuntu -> running org), README for outside readers. Reviewed
+    (Opus, fresh context): R1 FAIL (2 serious, fixed), R2 PASS_WITH_NOTES. Fresh-machine run NOT tested (no VM/root).
+  - Study-tracker request cancelled (backup `20261217T225650Z`), workspaces + `sites/` + 5 spec tests removed. Known gap,
+    founder said leave it: coding tasks can't install npm packages; a failed step stops a plan with no auto-recovery.
 ## 2026-12-17 17:00 UTC deploy of S25 + full data reset (founder: "deploy it and clean all old data"):
   - Deploy (RUNBOOK §4): backup `20261217T165837Z`, rehearsal OK, rehearsed image re-tagged `ai-org-api:latest`,
     rollback image `ai-org-api:pre-deploy` (= the S24 image). `/api/roles/{slug}/workspace` live.
