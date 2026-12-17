@@ -42,9 +42,10 @@ for (const scheme of ['light', 'dark'] as const) {
     // role drawer shows the route and today's calls
     if (!phone) {
       await page.goto('/org')
-      await page.getByRole('button', { name: /CEO/ }).click()
+      await page.getByRole('button', { name: /^CEO/ }).click()
       const drawer = page.getByRole('dialog')
-      await expect(drawer.getByText('Calls today')).toBeVisible()
+      await drawer.getByRole('tab', { name: 'About' }).click() // S25: route and calls sit under About
+      await expect(drawer.getByText('Calls today', { exact: true })).toBeVisible()
       await expect(drawer.getByText('codex_cli / default')).toBeVisible()
     }
     expect(problems).toEqual([])

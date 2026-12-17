@@ -70,7 +70,7 @@ test('CEO card pulses while the task runs', async ({ page }, info) => {
   })
   expect(res).toBe(true)
   const working = page.getByRole('img', { name: 'Status: Working' })
-  await expect(page.getByRole('button', { name: /CEO/ }).getByRole('img', { name: 'Status: Working' })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('button', { name: /^CEO/ }).getByRole('img', { name: 'Status: Working' })).toBeVisible({ timeout: 10_000 })
   await page.screenshot({ path: `${SHOTS}/org-working-desktop.png` })
   // the CEO's plan then puts other roles to work; every ring stops in the end
   await expect(working).toHaveCount(0, { timeout: 20_000 })
