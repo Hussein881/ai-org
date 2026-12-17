@@ -31,6 +31,20 @@ it('links every navigation item to a section on the page', () => {
   }
 })
 
+it('tabs through the header in its visual order: brand, links, theme', async () => {
+  render(<App />)
+  await userEvent.tab() // skip link
+  await userEvent.tab()
+  expect(screen.getByRole('link', { name: 'Acme AI Partners' })).toHaveFocus()
+  await userEvent.tab() // menu button, hidden by CSS from md up
+  for (const { label } of SECTIONS) {
+    await userEvent.tab()
+    expect(screen.getByRole('link', { name: label })).toHaveFocus()
+  }
+  await userEvent.tab()
+  expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toHaveFocus()
+})
+
 it('opens the phone menu and closes it on Escape or a choice', async () => {
   render(<App />)
   const menu = screen.getByRole('button', { name: 'Menu' })

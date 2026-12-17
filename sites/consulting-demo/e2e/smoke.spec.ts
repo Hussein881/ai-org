@@ -26,6 +26,20 @@ test('the theme toggle works from the keyboard and survives a reload', async ({ 
   await expect(page.locator('html')).toHaveClass(/dark/)
 })
 
+test('the desktop header reads brand, links, theme from left to right', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/')
+  const left = async (role: 'link' | 'button', name: string) =>
+    (await page.getByRole('banner').getByRole(role, { name }).boundingBox())!.x
+  const brand = await left('link', 'Acme AI Partners')
+  const first = await left('link', 'Demos')
+  const last = await left('link', 'Contact')
+  const theme = await left('button', 'Switch to dark mode')
+  expect(brand).toBeLessThan(first)
+  expect(last).toBeLessThan(theme)
+})
+
 test('a phone can open the menu and jump to a section', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 })
   await page.goto('/')

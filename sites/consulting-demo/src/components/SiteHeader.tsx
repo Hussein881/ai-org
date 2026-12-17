@@ -23,9 +23,7 @@ export function SiteHeader({ theme, onToggleTheme }: { theme: Theme; onToggleThe
         <a href="#top" className="mr-auto rounded-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring">
           Acme AI Partners
         </a>
-        <Button variant="outline" aria-label={`Switch to ${next} mode`} onClick={onToggleTheme}>
-          <ThemeIcon aria-hidden="true" className="size-4" />
-        </Button>
+        {/* DOM order is the visual order, so keyboard focus follows what is on screen. */}
         <Button
           variant="outline"
           className="md:hidden"
@@ -40,7 +38,7 @@ export function SiteHeader({ theme, onToggleTheme }: { theme: Theme; onToggleThe
         <nav
           id="site-nav"
           aria-label="Page sections"
-          className={`${open ? 'block' : 'hidden'} absolute inset-x-0 top-full border-b border-border bg-background px-gutter py-2 md:static md:order-first md:block md:border-0 md:p-0`}
+          className={`${open ? 'block' : 'hidden'} absolute inset-x-0 top-full border-b border-border bg-background px-gutter py-2 md:static md:block md:border-0 md:p-0`}
         >
           <ul className="flex flex-col md:mr-4 md:flex-row md:gap-4">
             {SECTIONS.map(({ id, label }) => (
@@ -56,6 +54,9 @@ export function SiteHeader({ theme, onToggleTheme }: { theme: Theme; onToggleThe
             ))}
           </ul>
         </nav>
+        <Button variant="outline" aria-label={`Switch to ${next} mode`} onClick={onToggleTheme}>
+          <ThemeIcon aria-hidden="true" className="size-4" />
+        </Button>
       </div>
     </header>
   )

@@ -71,6 +71,15 @@ class SiteDesignTest(unittest.TestCase):
         titles = re.findall(r"title: '([^']+)'", sections)
         self.assertEqual(titles, [{"Demo contact": "Request a demo"}.get(h, h) for h in headings])
 
+    def test_header_order_is_brand_links_theme(self):
+        header = (SITE / "src/components/SiteHeader.tsx").read_text(encoding="utf-8")
+        self.assertNotRegex(header, r"\border-(first|last|\d)")  # CSS must not reorder the row
+        brand, links, theme = (
+            header.index(part) for part in ('href="#top"', "<nav", "onClick={onToggleTheme}")
+        )
+        self.assertLess(brand, links)
+        self.assertLess(links, theme)
+
     def test_font_and_icons_are_free_packages(self):
         package = json.loads((SITE / "package.json").read_text(encoding="utf-8"))
         dependencies = package["dependencies"]
