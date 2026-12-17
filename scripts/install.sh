@@ -75,11 +75,13 @@ say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 note() { printf '   %s\n' "$*"; }
 warn() { printf '   \033[33mWARNING:\033[0m %s\n' "$*"; }
 die()  { printf '\n\033[31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
-interactive() { [[ -t 0 && -t 1 ]]; }
+# stdin and stderr: read_password runs inside $(...), where stdout is a pipe; prompts go to stderr
+interactive() { [[ -t 0 && -t 2 ]]; }
+valid_email() { [[ $1 =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ || $1 == founder@localhost ]]; }
 
 [[ $PORT =~ ^[0-9]+$ ]] && (( PORT > 0 && PORT < 65536 )) || die "--port must be a number from 1 to 65535"
 [[ -z $BIND_IP || $BIND_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "--bind-ip must be an IPv4 address"
-[[ -z $EMAIL || $EMAIL =~ ^[^[:space:]\'\"@|]+@[^[:space:]\'\"@|]+$ ]] || die "--email does not look like an email address"
+[[ -z $EMAIL ]] || valid_email "$EMAIL" || die "--email does not look like an email address (letters, digits and . _ % + - only)"
 [[ -z $PASSWORD_FILE || -r $PASSWORD_FILE ]] || die "--password-file $PASSWORD_FILE is not readable"
 
 # ---------------------------------------------------------------------------------------------
@@ -168,6 +170,10 @@ packages() {
   if ! command -v docker >/dev/null; then
     note "installing Docker Engine"
     curl -fsSL https://get.docker.com | sh
+    # AI Org uses rootless Docker only; the root daemon get.docker.com starts is not needed.
+    # (A Docker that was already installed is left as it is: other things may use it.)
+    systemctl disable --now docker.service docker.socket >/dev/null 2>&1 || true
+    note "root Docker daemon turned off (AI Org runs Docker rootless as aiorg)"
   fi
   apt-get -y -q install docker-ce-rootless-extras docker-compose-plugin \
     || warn "docker-ce-rootless-extras or docker-compose-plugin not found in apt (Docker not from get.docker.com?)"
@@ -228,7 +234,9 @@ folders() {
 # anywhere else (chat, prompts, Markdown, git).
 GEMINI_API_KEY=
 OPENROUTER_API_KEY=
-# Paid overflow only. Set a monthly spend limit for its workspace in the Anthropic Console first.
+# PAID. With a key set, some roles use it routinely (Engineering Director, Chief of Staff chat, news
+# scout, QA summaries) and more roles switch to it once Claude usage passes 70% (config/model_policy.yaml).
+# Set a monthly spend limit for its workspace in the Anthropic Console before adding it.
 ANTHROPIC_API_KEY=
 EOF
     note "created $SECRETS/providers.env (empty)"
@@ -284,7 +292,7 @@ repository() {
   # the org commits its own work; give it an identity in this repository only
   as_aiorg "cd '$DEST' && { git config user.name >/dev/null || git config user.name 'AI Org'; } \
     && { git config user.email >/dev/null || git config user.email 'aiorg@localhost'; } \
-    && git config --global --add safe.directory '$DEST' 2>/dev/null; git rev-parse --abbrev-ref HEAD" \
+    && git rev-parse --abbrev-ref HEAD" \
     | sed 's/^/   branch: /'
 }
 
@@ -370,14 +378,20 @@ env_file() {
       [[ -n $EMAIL ]] && sed -i "s|^AIORG_FOUNDER_EMAIL=.*|AIORG_FOUNDER_EMAIL=$EMAIL|" "$env"
       if [[ -n $PASSWORD_FILE ]]; then
         local hash; hash=$(read_password)
-        grep -v '^AIORG_FOUNDER_PASSWORD_HASH=' "$env" > "$env.tmp"
-        echo "AIORG_FOUNDER_PASSWORD_HASH='$hash'" >> "$env.tmp"; mv "$env.tmp" "$env"
+        ( umask 077
+          grep -v '^AIORG_FOUNDER_PASSWORD_HASH=' "$env" > "$env.tmp"
+          echo "AIORG_FOUNDER_PASSWORD_HASH='$hash'" >> "$env.tmp" )
+        mv "$env.tmp" "$env"
       fi
       note "login updated"
     fi
   else
     if [[ -z $EMAIL ]]; then
-      if interactive; then read -rp "   Dashboard login email: " EMAIL; fi
+      while interactive; do
+        read -rp "   Dashboard login email: " EMAIL
+        valid_email "$EMAIL" && break
+        echo "   That does not look like an email address; try again." >&2
+      done
       EMAIL=${EMAIL:-founder@localhost}
     fi
     local hash
@@ -498,8 +512,8 @@ EOF
   Logs:       $SRV/artifacts/logs/aiorg-worker.log
 
 Left for you (docs/INSTALL.md explains each):
-  1. Tell the org who you are: edit $DEST/constitution/founder.md (agents read it on every call)
-     and $DEST/config/career.yaml, then: sudo systemctl restart aiorg-worker
+  1. Tell the org who you are: rewrite $DEST/constitution/founder.md (agents read it on
+     every call; the one in the repository is the original founder's), then: sudo systemctl restart aiorg-worker
   2. Optional keys: sudo nano $SECRETS/providers.env  and  $SECRETS/notify.env,
      then: sudo systemctl restart aiorg-worker  and  sudo systemctl start aiorg-keycheck
   3. If you skipped a sign-in: sudo -iu $AIORG claude auth login   /   sudo -iu $AIORG codex login --device-auth

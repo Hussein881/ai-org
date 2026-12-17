@@ -12,7 +12,7 @@ dashboard. This guide takes you from a fresh server to a running org. Most of it
 | An admin user with `sudo` on it | yes | only the install itself uses root |
 | **Claude subscription** (Pro or Max) | yes | every role runs on Claude Code, signed in with your subscription. Max is recommended: the org makes many calls a day |
 | ChatGPT account (for **Codex**) | optional | the Chief of Staff challenges the CEO's plans with a second model. Without it, that role falls back to Claude and the dashboard marks it "same vendor" |
-| Anthropic API key | optional | paid overflow when the subscription limit is reached. Set a monthly spend limit in the Anthropic Console first |
+| Anthropic API key | optional, **paid** | with a key set, some roles use it routinely (Engineering Director, Chief of Staff chat, news scout, QA summaries), and more roles switch to it once Claude usage passes 70% (`config/model_policy.yaml`). Set a monthly spend limit in the Anthropic Console before adding it. Leave it out to run on the subscription alone |
 | Gemini / OpenRouter keys | optional | free models for public research (news scout) |
 | Tailscale | optional, recommended | opens the dashboard from your phone and laptop without exposing it to the internet |
 | Notion integration, ntfy | optional | inbox and push alerts. The dashboard shows everything without them |
@@ -36,7 +36,7 @@ When it finishes it prints the dashboard address. Open it and log in.
 
 ### What the script does for you
 1. Checks the machine. 2. Installs git, bubblewrap (the coder sandbox), Node.js LTS, Docker Engine
-with rootless mode and Compose, and, on Ubuntu, the AppArmor profiles that bubblewrap and rootless
+with rootless mode and Compose (a Docker it installs fresh has its root daemon turned off), and, on Ubuntu, the AppArmor profiles that bubblewrap and rootless
 Docker need. 3. Creates the service user `aiorg` (no password, no general sudo). 4. Creates
 `/srv/aiorg` (workspaces, backups, logs) and empty key files in `/srv/aiorg/secrets` (root only).
 5. Puts the code at `/home/aiorg/ai-org`. 6. Installs uv with Python 3.12, Claude Code and the Codex
@@ -74,8 +74,7 @@ The dashboard is plain HTTP on purpose. Don't publish its port to the internet.
 
 1. **Tell the org who you are.** Edit `/home/aiorg/ai-org/constitution/founder.md`: who you are, what
    you're building, your principles and standards. Every agent reads it on every call, so be specific.
-   The file in the repository is the original founder's: rewrite it. `config/career.yaml` is optional.
-   Then `sudo systemctl restart aiorg-worker`.
+   The file in the repository is the original founder's: rewrite it. Then `sudo systemctl restart aiorg-worker`.
 2. **Keys (optional):** `sudo nano /srv/aiorg/secrets/providers.env` and `.../notify.env`, then
    `sudo systemctl restart aiorg-worker` and `sudo systemctl start aiorg-keycheck`. The result (PASS or
    FAIL per provider, never the key) is in `/srv/aiorg/artifacts/keycheck.txt`.
@@ -131,7 +130,7 @@ backup, and restart the worker.
 
 | Symptom | Fix |
 |---|---|
-| `rootless Docker does not answer` | Log in as `aiorg` once over SSH (`ssh aiorg@server` needs your key in `/home/aiorg/.ssh/authorized_keys`), or check `sudo -iu aiorg systemctl --user status docker`. On Ubuntu, `/etc/apparmor.d/` needs a profile for `/usr/bin/rootlesskit` (the installer writes one when it's missing) |
+| `rootless Docker does not answer` | Log in as `aiorg` once over SSH (`ssh aiorg@server` needs your key in `/home/aiorg/.ssh/authorized_keys`), or check `sudo -u aiorg XDG_RUNTIME_DIR=/run/user/$(id -u aiorg) systemctl --user status docker`. On Ubuntu, `/etc/apparmor.d/` needs a profile for `/usr/bin/rootlesskit` (the installer writes one when it's missing) |
 | `bubblewrap cannot create a sandbox` | the same AppArmor profile for `/usr/bin/bwrap`. Coding tasks refuse to run unsandboxed |
 | Dashboard not healthy | `sudo -iu aiorg docker compose -f ~/ai-org/docker-compose.yml logs api` |
 | Worker errors | `/srv/aiorg/artifacts/logs/aiorg-worker.log` |
@@ -145,6 +144,8 @@ sudo systemctl disable --now aiorg-worker build-runner
 sudo -iu aiorg bash -c 'cd ~/ai-org && docker compose down -v'   # -v deletes the database
 sudo rm -f /etc/systemd/system/{aiorg-worker,aiorg-keycheck,build-runner}.service /etc/sudoers.d/aiorg
 sudo rm -rf /usr/local/lib/aiorg
+grep -l "AI Org installer" /etc/apparmor.d/* 2>/dev/null | xargs -r sudo rm -f   # profiles the installer wrote
+sudo systemctl reload apparmor
 sudo loginctl disable-linger aiorg && sudo deluser --remove-home aiorg
 sudo rm -rf /srv/aiorg       # backups and keys too: copy anything you want first
 ```
