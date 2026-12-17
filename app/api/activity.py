@@ -107,7 +107,14 @@ def activity(
     q = select(Event).order_by(Event.seq.desc()).limit(limit + 1)
     if role:
         mine = select(Task.id).where(Task.assignee == role)
-        q = q.where(or_(Event.actor == role, Event.task_id.in_(mine)))
+        # S25: also the steps a role ran on another role's task (QA on a code task)
+        q = q.where(
+            or_(
+                Event.actor == role,
+                Event.task_id.in_(mine),
+                Event.payload["role"].as_string() == role,
+            )
+        )
     if task:
         q = q.where(Event.task_id == task)
     if kind:  # `run` matches every run.* kind; `run.step` only that one
