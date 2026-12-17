@@ -2,6 +2,8 @@
 Generated in S14 on 2026-12-15 from `docs/state/slices/*.md`, the test logs, the review files and `docs/state/plans/post-implementation-checks.md`. **Updated 2026-12-16** (supervisor) after the deploy, slice S15 and two live end-to-end runs. Anything not measured says NOT RUN or NOT COLLECTED. Nothing here comes from memory.
 Note: the raw test logs and review files under `artifacts/` (not in git) were deleted in the 2026-12-16 clean-up the founder asked for. The numbers quoted here are also recorded in each slice record.
 
+**Update 2026-12-17 (supervisor):** Phase G (S16 to S25) is done and DEPLOYED: everything on `main` runs live, database at migration 0016, last deploy 2026-12-17 17:00 UTC (backup `20261217T165837Z`, rehearsal OK). Each of S16 to S25 records its review verdict (Claude reviewer, D-048) and full-suite results in `docs/state/slices/S16.md` to `S25.md`. The founder asked for a second fresh start: all run history was wiped again after backup `20261217T170405Z` (see HANDOFF). The S00 to S15 text below is kept as written; where it says "S00 to S15 deployed" or "migration 0010", read the line above.
+
 ## Executive result
 **Overall acceptance: PARTIAL.** The code on `main` passes every automated check named in this report and runs live on the Lenovo. Live end-to-end runs with real models passed for chat, planning, Board review, approval, plan steps, the coding pipeline, corrections, emergency stop and the weekly review. It is not COMPLETE because of review gaps in early slices and acceptance items that are only partly provable (see Final verdict).
 

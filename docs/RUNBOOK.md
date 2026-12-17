@@ -50,12 +50,14 @@ Logs over 20 MB are rotated by the worker (`.1.gz` .. `.5.gz`). Database rows ar
 Never migrate while the old worker runs (it ignores newer gates). In this order:
 1. `uv run python -m app.ops.backup run` (the pre-deploy set; note its stamp)
 2. `docker tag ai-org-api ai-org-api:pre-deploy` (the image to roll back to)
-3. Rehearse on a copy of that set: `docker build -t aiorg-rehearse:new .` then
+3. Rehearse on a copy of that set: `docker build --network host -t aiorg-rehearse:new .` then
    `uv run python -m app.ops.rehearse --new-image aiorg-rehearse:new --old-image ai-org-api:pre-deploy`
    (must end `REHEARSAL OK`; nothing live is touched)
 4. `sudo -n systemctl stop aiorg-worker.service`
-5. `docker compose up -d --build` (the API container runs `alembic upgrade head` on start)
+5. `docker tag aiorg-rehearse:new ai-org-api:latest` then `docker compose up -d --no-build` (deploy the image that was
+   rehearsed; `--build` fails on DNS behind the G8 firewall; the API container runs `alembic upgrade head` on start)
 6. `sudo -n systemctl start aiorg-worker.service`; check System health, the worker log, one task end to end.
+7. Afterwards: `docker rmi aiorg-rehearse:new` (same image as `latest`), `docker builder prune -f` now and then.
 
 ## 5. Rollback (a deploy went wrong)
 Migrations 0007 and 0009 refuse to downgrade once data exists, so rollback = restore the pre-deploy set + previous code:
